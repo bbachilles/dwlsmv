@@ -103,6 +103,7 @@ struct dwlsmv_stage1 scalar dwls_sample_stats(real matrix Y, real colvector K,
     struct dwlsmv_pairfit scalar f
     struct dwlsmv_pairfit colvector pairs
     real matrix psi_tau, n
+    pointer(real matrix) colvector tabs
     real colvector tau_i, tau_j, cls, ecell, rep
     real rowvector r
     real scalar j, c, k, pos, vi, vj, kb, nbad, nkeep, nbad2, allkeepable, nrep
@@ -157,6 +158,11 @@ struct dwlsmv_stage1 scalar dwls_sample_stats(real matrix Y, real colvector K,
     ecell = J(st.map.P, 1, 0)
     // rep: the one-empty-cell pairs, from the table (dwlsmv_emptycell_pairs.mata).
     rep   = dwlsmv_emptycell_pairs(Y, st.map)
+    // tabs: each pair's RAW table, counted once for the fit and the centring
+    // diagnostic (dwlsmv_pairtabs(), spec 5.1). Every variable was validated
+    // in steps 1 and 2, so no pair is validated again. The one-empty-cell
+    // repair below works on a local copy; the shared tables stay raw.
+    tabs  = dwlsmv_pairtabs(Y, st.map)
 
     for (k = 1; k <= st.map.P; k++) {
         pos = st.map.T + k
@@ -170,9 +176,9 @@ struct dwlsmv_stage1 scalar dwls_sample_stats(real matrix Y, real colvector K,
         tau_i = st.s[|st.map.Coff[vi] + 1 \ st.map.Coff[vi] + st.map.C[vi]|]
         tau_j = st.s[|st.map.Coff[vj] + 1 \ st.map.Coff[vj] + st.map.C[vj]|]
 
-        f = dwls_polychoric(Y[., vi], Y[., vj], tau_i, tau_j)
+        f = dwlsmv_polychoric_tab(*tabs[k], tau_i, tau_j)
 
-        // dwls_polychoric() is not told which variables it was handed, which
+        // The pair fit is not told which variables it was handed, which
         // is deliberate -- a pair estimator has no business knowing its
         // position in the model. The assembler fills them, and this is the
         // assembler.
@@ -183,7 +189,7 @@ struct dwlsmv_stage1 scalar dwls_sample_stats(real matrix Y, real colvector K,
         // weights (construction (a)). The raw fit above is kept only as the
         // classification it would have had; it is replaced here.
         if (rep[k]) {
-            n = dwlsmv_crosstab(Y[., vi], Y[., vj], 2, 2)
+            n = *tabs[k]
             r = dwlsmv_rootfind(&dwlsmv_rf_eval(), dwlsmv_emptycell_repair(n),
                                 tau_i, tau_j, (., .), 0.999, 40, 54)
             f.rho        = r[1]
@@ -211,7 +217,7 @@ struct dwlsmv_stage1 scalar dwls_sample_stats(real matrix Y, real colvector K,
             // one-cell case was repaired above, so here it is the diagonal
             // pair: the perfect-association pair, never kept.
             if (st.map.K[vi] == 2 & st.map.K[vj] == 2) {
-                n = dwlsmv_crosstab(Y[., vi], Y[., vj], 2, 2)
+                n = *tabs[k]
                 ecell[k] = any(n :== 0)
             }
             if (!ecell[k] & kb) {
@@ -282,8 +288,7 @@ struct dwlsmv_stage1 scalar dwls_sample_stats(real matrix Y, real colvector K,
                strofreal(nrep), strofreal(st.map.P))
         for (k = 1; k <= st.map.P; k++) {
             if (!rep[k]) continue
-            n = dwlsmv_crosstab(Y[., st.map.var_i[st.map.T + k]],
-                                Y[., st.map.var_j[st.map.T + k]], 2, 2)
+            n = *tabs[k]
             printf("  %s: rho-hat %s, table (%s, %s \\ %s, %s)\n",
                    st.map.label[st.map.T + k], strtrim(strofreal(pairs[k].rho, "%9.4f")),
                    strofreal(n[1, 1]), strofreal(n[1, 2]), strofreal(n[2, 1]),
@@ -297,7 +302,7 @@ struct dwlsmv_stage1 scalar dwls_sample_stats(real matrix Y, real colvector K,
 
     // ---- 4. Gamma, and the diagnostic --------------------------------------
     st.Gamma  = dwls_gamma(Y, st.map, pairs, psi_tau)
-    st.psibar = dwlsmv_psibar(Y, st.map, pairs, psi_tau)
+    st.psibar = dwlsmv_psibar(Y, st.map, pairs, psi_tau, tabs)
 
     return(st)
 }

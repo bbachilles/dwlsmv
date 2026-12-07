@@ -35,6 +35,7 @@
 *!     lambda  <F> <y>      free [<start>] | fixed <value>
 *!     beta    <to> <from>  free [<start>] | fixed <value>
 *!     psi     <F> <F>      free [<start>] | fixed <value>
+*!     rescov  <y> <y>      free [<start>] | fixed <value>     (ptype 10; 2026-11-23)
 *!     metric  marker <F> <y>  |  unitvariance <F>
 *!     covariate <x>                 (conditional mode; one binary covariate, one group)
 *!     gamma   <F> <x>  free [<start>] | fixed <value>     x -> F   (ptype 8)
@@ -67,7 +68,9 @@
 *!
 *! THETA'S ORDERING: thresholds first, in Section 4.2's index-map order, then
 *! lambda, beta, gamma, kappa and psi, each ascending by (row, col); gamma
-*! and kappa are empty without a covariate. The table itself is
+*! and kappa are empty without a covariate. Last comes rescov (ptype 10,
+*! spec 4.8 D2), lower triangle over 'ind' order, empty without rescov lines,
+*! so no existing model's theta moves. The table itself is
 *! built in that order with fixed rows interleaved in place, and fidx numbers
 *! only the free ones. Thresholds first is what makes Delta's leading block a
 *! literal identity of order T, needing no computation and no permutation to
@@ -240,7 +243,8 @@ struct dwlsmv_parmap scalar dwls_identify(string scalar modelspec,
     dwlsmv_id_cx(lcx, lcxno, cvn, covno, fac, ind, eptype, erow, ecol, efree, eval, gmat, kmat)
 
     // =====================================================================
-    // Build the table, in theta order: tau, then lambda, beta, psi.
+    // Build the table, in theta order: tau, then lambda, beta, gamma, kappa,
+    // psi, and last rescov (ptype 10, spec 4.8 D2).
     // =====================================================================
     nel  = rows(eptype)
     nall = map.T + nel + rows(gmat) + rows(kmat)
@@ -367,6 +371,29 @@ struct dwlsmv_parmap scalar dwls_identify(string scalar modelspec,
                 pos            = pos + 1
                 par.name[pos]  = "psi[" + fac[r] + "," + fac[c] + "]"
                 par.ptype[pos] = 2
+                par.row[pos]   = r
+                par.col[pos]   = c
+                par.free[pos]  = efree[hit]
+                par.value[pos] = eval[hit]
+            }
+        }
+    }
+
+    // Rescov, last (spec 4.8 D2): lower triangle over 'ind' order, ascending by
+    // (row, col), row > col. ptype 10. Empty without rescov lines, so every
+    // existing model's theta is unchanged.
+    for (r = 2; r <= map.p; r++) {
+        for (c = 1; c < r; c++) {
+            hit = 0
+            for (i = 1; i <= nel; i++) {
+                if (eptype[i] == 10 & erow[i] == r & ecol[i] == c) {
+                    hit = i
+                }
+            }
+            if (hit > 0) {
+                pos            = pos + 1
+                par.name[pos]  = "rescov[" + ind[r] + "," + ind[c] + "]"
+                par.ptype[pos] = 10
                 par.row[pos]   = r
                 par.col[pos]   = c
                 par.free[pos]  = efree[hit]

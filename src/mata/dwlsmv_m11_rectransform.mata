@@ -32,6 +32,7 @@
 *!     gamma_fk  -> gamma_fk * c_f           (ptype 8, row = factor f, col = covariate k; conditional fits,
 *!                                            derivation @sec-condx-recovery Result C1; owner 2026-11-15)
 *!     kappa_jk  -> unchanged                (ptype 9: a direct effect on y*, which is not rescaled)
+*!     theta_jk  -> unchanged                (ptype 10, rescov: on y*'s scale; D7, owner 2026-11-23)
 *!     tau       -> unchanged
 *! Outputs (overwritten): thetam, npar x 1 in parm's theta order; c, nfac x 1.
 *!
@@ -143,6 +144,11 @@ real scalar dwlsmv_m11_rectransform(struct dwlsmv_parmap scalar parm,
                 thetam[parm.fidx[i]] = u * c[r]
             }
             else if (parm.ptype[i] == 9) {
+                thetam[parm.fidx[i]] = u
+            }
+            else if (parm.ptype[i] == 10) {
+                // a residual covariance among indicators: theta_jk is on y*'s scale and
+                // invariant under factor rescaling (D7, owner 2026-11-23; @sec-rescov)
                 thetam[parm.fidx[i]] = u
             }
             else if (parm.ptype[i] == 2) {

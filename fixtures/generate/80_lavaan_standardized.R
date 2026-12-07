@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------
-# dwlsmv fixture generation -- tier 2: lavaan standardizedSolution(), Case E
+# dwlsmv fixture generation -- tier 2: lavaan standardizedSolution(), Cases E and I
 #
 # Module 11 D7, step (2): the reference for the standardization map g(theta)
 # and its delta-method SEs (derivation @sec-standardize, whose verification
@@ -56,11 +56,19 @@ M_STR <- "f1 =~ y1 + y2 + y3
           f2 =~ y4 + y5 + y6
           f2 ~  f1"
 
-fit_E <- function(model, ...)          # identical to 20_lavaan_reference.R
+# The robust.sem bread, pinned (2026-12-03). lavaan 0.7-3 changed its default
+# to "observed" (option information.bread, new in 0.7-3; 99p_'s header);
+# "expected" is the (Delta'W Delta)^-1 bread of the spec's estimator and
+# lavaan 0.7-2's only behaviour. Left at 0.7-3's default, the Case E SEs move
+# by up to 2.4e-3 relative (points bit-identical) and test_standardized.do
+# misses its SE tier 230-fold (measured 2026-12-03, before pinning).
+BREAD <- "expected"
+
+fit_E <- function(model, ...)          # 20_lavaan_reference.R's options, bread pinned
   lavaan::sem(model, data = datE, ordered = names(datE),
               estimator = "WLSMV", parameterization = "delta",
               test = "scaled.shifted", zero.add = c(0.5, 0.0),
-              zero.keep.margins = TRUE, ...)
+              zero.keep.margins = TRUE, information.bread = BREAD, ...)
 
 fits <- list(cor_unitvar = fit_E(M_COR, std.lv = TRUE),
              str_unitvar = fit_E(M_STR, std.lv = TRUE),
@@ -125,13 +133,138 @@ f <- file.path(OUT, "lavaan_case_E_standardized.csv")
 write_csv_lf(std, f)
 written <- c(written, f)
 
+# ---------------------------------------------------------------------------
+# Case I, two ENDOGENOUS factors and their ~~ row (point 10, step 2; added
+# 2026-12-03). The D7 off-diagonal factor ~~ row is the disturbance
+# correlation rho_fg = psi_fg / sqrt(psi_ff psi_gg), lavaan's default std.all
+# (cov.std = TRUE); spec D7 "Factor ~~ rows", derivation @sec-standardize-psi.
+# Case E has one factor pair and it is exogenous, where rho, the factor
+# correlation and the superseded total-SD row psi_fg / (s_f s_g) coincide
+# (H9 there), so Case E cannot tell them apart. Case I fitted as F2 <- F1,
+# F3 <- F1, f2 ~~ f3 can: rho_23 = -0.604, the old row -0.252 (derivation,
+# lavaan 0.7.3). The equivalent correlated model is fitted too, as in Case E;
+# the four fits are the derivation's psi_fits.
+#
+#   lavaan_case_I_standardized.csv  same columns as the Case E file
+#     fit      cor_unitvar | str_unitvar | cor_marker | str_marker
+#
+# A separate file, so the Case E file and its reader (test_standardized.do,
+# whose name map is Case E's) are unchanged. The SE trap above applies here
+# too: the derivation measured lavaan's SEs within 1.3e-8 to 2.8e-8 relative
+# of the analytic delta method (H3), not at floating-point agreement. H3 ran
+# at 0.7-3's default bread, with lavaan's own vcov on both sides; the SEs
+# here use the pinned expected bread and differ from those fits' by about
+# 6e-4 relative on f2~~f3 (0.11695 against 0.11702, measured 2026-12-03).
+# ---------------------------------------------------------------------------
+
+datI <- read.csv(file.path("fixtures", "data", "case_I.csv"))
+datI[] <- lapply(datI, ordered)
+
+M3_COR <- "f1 =~ y1 + y2 + y3
+           f2 =~ y4 + y5 + y6
+           f3 =~ y7 + y8 + y9
+           f1 ~~ f2
+           f1 ~~ f3
+           f2 ~~ f3"
+M3_STR <- "f1 =~ y1 + y2 + y3
+           f2 =~ y4 + y5 + y6
+           f3 =~ y7 + y8 + y9
+           f2 ~  f1
+           f3 ~  f1
+           f2 ~~ f3"
+
+fit_I <- function(model, ...)          # fit_E's options, Case I's data
+  lavaan::sem(model, data = datI, ordered = names(datI),
+              estimator = "WLSMV", parameterization = "delta",
+              test = "scaled.shifted", zero.add = c(0.5, 0.0),
+              zero.keep.margins = TRUE, information.bread = BREAD, ...)
+
+# Warnings are recorded and printed, not suppressed and not acted on (the
+# derivation's fits raised none).
+warnI <- character(0)
+fit_Iw <- function(tag, model, ...) withCallingHandlers(fit_I(model, ...),
+  warning = function(w) {
+    warnI <<- c(warnI, paste0(tag, ": ", conditionMessage(w)))
+    invokeRestart("muffleWarning") })
+fitsI <- list(cor_unitvar = fit_Iw("cor_unitvar", M3_COR, std.lv = TRUE),
+              str_unitvar = fit_Iw("str_unitvar", M3_STR, std.lv = TRUE),
+              cor_marker  = fit_Iw("cor_marker",  M3_COR),
+              str_marker  = fit_Iw("str_marker",  M3_STR))
+stopifnot(all(vapply(fitsI, lavInspect, logical(1), "converged")))
+stopifnot(identical(lavInspect(fitsI[[1]], "options")$se, se_type))
+cat(sprintf("Case I warnings: %s\n", if (length(warnI)) paste(warnI, collapse = " | ") else "none"))
+
+stdI <- do.call(rbind, Map(function(tag, fit) {
+  s <- standardizedSolution(fit, type = "std.all")
+  s <- s[s$op %in% c("=~", "~", "~~", "|"), ]
+  data.frame(fit = tag, label = paste0(s$lhs, s$op, s$rhs),
+             lhs = s$lhs, op = s$op, rhs = s$rhs,
+             est_std = s$est.std, se = s$se)
+}, names(fitsI), fitsI))
+rownames(stdI) <- NULL
+stopifnot(!anyNA(stdI$est_std), !anyNA(stdI$se))
+
+# Metric invariance, as for Case E; tolerances the Case E ones (chosen after
+# measuring there), which the derivation's H5 inherits: 4.5e-8 structural,
+# 5.1e-8 correlated, lavaan 0.7.3.
+for (m in c("cor", "str")) {
+  u <- stdI[stdI$fit == paste0(m, "_unitvar"), ]
+  k <- stdI[stdI$fit == paste0(m, "_marker"), ]
+  stopifnot(identical(u$label, k$label))
+  d_est <- max(abs(u$est_std - k$est_std))
+  d_se  <- max(abs(u$se - k$se))
+  cat(sprintf("Case I %s metric invariance: max|est_std gap| %.2e, max|se gap| %.2e\n",
+              m, d_est, d_se))
+  stopifnot(d_est < 1e-6, d_se < 1e-5)
+}
+
+# The row the fixture exists for, asserted in each structural fit:
+# (a) lavaan's default f2~~f3 is psi_23 / sqrt(psi_22 psi_33) from its own
+#     estimates (1e-12: same theta-hat, same arithmetic; derivation H1);
+# (b) the superseded total-SD row, which is lavaan's cov.std = FALSE (1e-12,
+#     H4b), misses it by more than 1e-2 (H4a; measured 0.352), so a fixture
+#     comparison can fail if the old row is coded;
+# (c) rho_23 is the partial correlation of eta_2, eta_3 given eta_1 from the
+#     same fit's factor correlations (1e-12, identity; H6a), and equals the
+#     partial correlation from the equivalent correlated fit in the same
+#     metric (1e-6, separately converged; H6b).
+pcor23 <- function(fit) {
+  r <- cov2cor(lavInspect(fit, "cov.lv"))
+  (r[2, 3] - r[1, 2] * r[1, 3]) / sqrt((1 - r[1, 2]^2) * (1 - r[1, 3]^2))
+}
+for (m in c("unitvar", "marker")) {
+  tag <- paste0("str_", m); fit <- fitsI[[tag]]
+  s   <- stdI[stdI$fit == tag, ]
+  rho <- s$est_std[s$label == "f2~~f3"]
+  P   <- lavInspect(fit, "est")$psi
+  Phi <- lavInspect(fit, "cov.lv")
+  old <- P["f2", "f3"] / sqrt(Phi["f2", "f2"] * Phi["f3", "f3"])
+  lf  <- standardizedSolution(fit, type = "std.all", cov.std = FALSE)
+  lf  <- lf$est.std[lf$lhs == "f2" & lf$op == "~~" & lf$rhs == "f3"]
+  pc_cor <- pcor23(fitsI[[paste0("cor_", m)]])
+  cat(sprintf("Case I %s f2~~f3: rho %.6f, old row %.6f (cov.std = FALSE %.6f), cor-fit partial %.6f\n",
+              tag, rho, old, lf, pc_cor))
+  stopifnot(length(rho) == 1L, length(lf) == 1L,
+            abs(rho - P["f2", "f3"] / sqrt(P["f2", "f2"] * P["f3", "f3"])) < 1e-12,
+            abs(old - lf) < 1e-12, abs(rho - old) > 1e-2,
+            abs(rho - pcor23(fit)) < 1e-12, abs(rho - pc_cor) < 1e-6)
+}
+
+f <- file.path(OUT, "lavaan_case_I_standardized.csv")
+write_csv_lf(stdI, f)
+written <- c(written, f)
+
 write_manifest(MAN, written,
-  seeds = "none (deterministic given case_E.csv)",
+  seeds = "none (deterministic given case_E.csv and case_I.csv)",
   extra = list(packages = c(
     paste("lavaan", as.character(packageVersion("lavaan"))),
     paste("se type:", se_type),
     "standardizedSolution(type = 'std.all'); se by lavaan's forward-difference Jacobian (complex step fails), ~1.5e-8 relative vs analytic",
     "zero.keep.margins = TRUE (pinned, as 20_)",
+    "information.bread = expected (pinned; lavaan 0.7-3 default is observed, see generator header)",
+    "case_I: F2 <- F1, F3 <- F1, f2 ~~ f3 and the equivalent correlated model; f2~~f3 is lavaan's default cov.std = TRUE (disturbance correlation)",
+    paste("data md5 (input): case_E", unname(tools::md5sum(file.path("fixtures", "data", "case_E.csv"))),
+          "; case_I", unname(tools::md5sum(file.path("fixtures", "data", "case_I.csv")))),
     R.version.string)))
 
 cat(sprintf("%d standardized reference file(s) written; %s written.\n", length(written), MAN))

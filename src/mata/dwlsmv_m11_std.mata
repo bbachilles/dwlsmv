@@ -1,6 +1,8 @@
 *! dwlsmv -- Module 11: the standardized solution (dwlsmv_m11_std)
 *!
 *! Executed under StataMP 18 on 2026-10-05: tests/unit/test_standardized.do.
+*! The disturbance-correlation row (2026-12-03) executed under StataMP 18 on
+*! 2026-12-03: tests/unit/test_standardized.do checks 1I, 2I, 6, 7.
 *!
 *!   dwlsmv_m11_std(bn, vn, cn)
 *!       D7 step (3). From e(b), e(V) and e(indicators) alone, so replay needs
@@ -12,7 +14,14 @@
 *!       nfixs holds that row count.
 *!
 *! The parameter table is rebuilt from e(b)'s stripe (D6): y:F a loading,
-*! T:F a path, /var(F) /var(e.F) /cov(.,.) a psi entry, /y:cutk a threshold.
+*! T:F a path, /var(F) /var(e.F) /cov(.,.) a psi entry, /y:cutk a threshold,
+*! and /cov(e.y1,e.y2) between two indicators a residual covariance (ptype 10),
+*! whose standardized row is the residual correlation (2026-11-24,
+*! derivation @sec-standardize-rescov; missing where theta_jj or theta_kk <= 0).
+*! An off-diagonal psi row is the disturbance correlation
+*! psi_fg / sqrt(psi_ff psi_gg) (2026-12-03, stop/go B point 10, derivation
+*! @sec-standardize-psi, spec D7 Factor ~~ rows; missing where psi_ff or
+*! psi_gg <= 0); for an exogenous pair it is the factor correlation.
 *! Every factor has a psi_ff entry, which fixes the factor order. Fixed
 *! parameters keep their e(b) value and have zero rows in e(V) (D5), so the
 *! full-table J_g gives the free-block result. v1 is recursive (spec 4.8):
@@ -57,7 +66,7 @@ void dwlsmv_m11_std(string scalar bn, string scalar vn, string scalar cn)
     }
     nf = cols(fac)
 
-    // kind: 1 loading, 2 path, 3 psi, 4 threshold; r1, r2 its row and column
+    // kind: 1 loading, 2 path, 3 psi, 4 threshold, 5 rescov; r1, r2 its row and column
     kind = J(1, q, 0)
     r1   = J(1, q, 0)
     r2   = J(1, q, 0)
@@ -66,6 +75,19 @@ void dwlsmv_m11_std(string scalar bn, string scalar vn, string scalar cn)
         nm = stp[i, 2]
         if (eq == "/") {
             kind[i] = 3
+            // a residual covariance among indicators, /cov(e.yc,e.yr) (ptype 10, D6):
+            // kind 5, r1 the row (later) and r2 the column (earlier) indicator
+            if (substr(nm, 1, 4) == "cov(") {
+                x = substr(nm, 5, strlen(nm) - 5)
+                y = subinstr(substr(x, strpos(x, ",") + 1, .), "e.", "")
+                x = subinstr(substr(x, 1, strpos(x, ",") - 1), "e.", "")
+                if (anyof(ind, x)) {
+                    kind[i] = 5
+                    r1[i]   = selectindex(ind :== y)
+                    r2[i]   = selectindex(ind :== x)
+                    continue
+                }
+            }
             if (substr(nm, 1, 4) == "var(") {
                 x = subinstr(substr(nm, 5, strlen(nm) - 5), "e.", "")
                 y = x
@@ -139,14 +161,40 @@ void dwlsmv_m11_std(string scalar bn, string scalar vn, string scalar cn)
             g[i] = b[i] * s[r2[i]] / s[r1[i]]
         }
         else if (kind[i] == 3) {
-            g[i] = b[i] / (s[r1[i]] * s[r2[i]])
+            if (r1[i] == r2[i]) {
+                g[i] = b[i] / (s[r1[i]] * s[r2[i]])
+            }
+            // off-diagonal: the disturbance correlation psi_fg / sqrt(psi_ff psi_gg),
+            // a function of Psi alone (@sec-standardize-psi, owner 2026-12-03);
+            // missing unless psi_ff and psi_gg are each positive, tested separately
+            // (both negative would give a finite product)
+            else if (P[r1[i], r1[i]] > 0) {
+                if (P[r2[i], r2[i]] > 0) {
+                    g[i] = b[i] / sqrt(P[r1[i], r1[i]] * P[r2[i], r2[i]])
+                }
+            }
         }
-        else {
+        else if (kind[i] == 4) {
             g[i] = b[i]
         }
+        // kind 5 (rescov) stays missing here; it is set below, after the Theta rows,
+        // and only where theta_jj and theta_kk are both positive
     }
     for (j = 1; j <= nI; j++) {
         g[q + j] = 1 - LPhi[j, .] * L[j, .]'
+    }
+    // the residual correlation g_jk = theta_jk / sqrt(theta_jj theta_kk)
+    // (@sec-standardize-rescov, owner 2026-11-24); missing unless each of
+    // theta_jj, theta_kk is positive, tested separately (both negative would
+    // give a finite product)
+    for (i = 1; i <= q; i++) {
+        if (kind[i] == 5) {
+            if (g[q + r1[i]] > 0) {
+                if (g[q + r2[i]] > 0) {
+                    g[i] = b[i] / sqrt(g[q + r1[i]] * g[q + r2[i]])
+                }
+            }
+        }
     }
 
     // J_g, one column per e(b) entry (derivation @sec-standardize)
@@ -154,6 +202,17 @@ void dwlsmv_m11_std(string scalar bn, string scalar vn, string scalar cn)
     for (c = 1; c <= q; c++) {
         if (kind[c] == 4) {
             Jg[c, c] = 1
+            continue
+        }
+        // a rescov column: theta_jj contains no theta_jk, so only its own row
+        // (missing where g is); every other row is zero (@sec-standardize-rescov)
+        if (kind[c] == 5) {
+            if (missing(g[c])) {
+                Jg[c, c] = .
+            }
+            else {
+                Jg[c, c] = 1 / sqrt(g[q + r1[c]] * g[q + r2[c]])
+            }
             continue
         }
         dL = J(nI, nf, 0)
@@ -186,13 +245,36 @@ void dwlsmv_m11_std(string scalar bn, string scalar vn, string scalar cn)
             else if (kind[i] == 3) {
                 f   = r1[i]
                 t   = r2[i]
-                ss  = s[f] * s[t]
-                dss = s[t] * ds[f] + s[f] * ds[t]
-                Jg[i, c] = dP[f, t] / ss - b[i] * dss / ss^2
+                if (f == t) {
+                    ss  = s[f] * s[t]
+                    dss = s[t] * ds[f] + s[f] * ds[t]
+                    Jg[i, c] = dP[f, t] / ss - b[i] * dss / ss^2
+                }
+                // the disturbance correlation: only the psi_fg, psi_ff, psi_gg
+                // columns can be nonzero, every tau, lambda, beta column exactly 0
+                else if (missing(g[i])) {
+                    Jg[i, c] = .
+                }
+                else {
+                    Jg[i, c] = dP[f, t] / sqrt(P[f, f] * P[t, t]) -
+                               (g[i] / 2) * (dP[f, f] / P[f, f] + dP[t, t] / P[t, t])
+                }
             }
         }
         for (j = 1; j <= nI; j++) {
             Jg[q + j, c] = -2 * LPhi[j, .] * dL[j, .]' - L[j, .] * dPhi * L[j, .]'
+        }
+        // a rescov row, through theta_jj and theta_kk (the Theta rows just built)
+        for (i = 1; i <= q; i++) {
+            if (kind[i] == 5) {
+                if (missing(g[i])) {
+                    Jg[i, c] = .
+                }
+                else {
+                    Jg[i, c] = -(g[i] / 2) * (Jg[q + r1[i], c] / g[q + r1[i]] +
+                                              Jg[q + r2[i], c] / g[q + r2[i]])
+                }
+            }
         }
     }
     // an exogenous factor's psi_ff / Phi_ff is identically 1 (Phi_ff = psi_ff):

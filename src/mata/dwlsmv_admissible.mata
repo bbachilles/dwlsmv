@@ -1,6 +1,6 @@
 *! dwlsmv -- is a solution admissible? (Module 7, spec Section 5)
 *!
-*! Executed under StataMP 18 on 2026-09-23. tests/unit/test_fit.do check 12: all six conditions pass on five fitted solutions, and five hand-built inadmissible points each report their known value (to 1e-15 where it is a computed number), row 4 included since 12f.
+*! Executed under StataMP 18 on 2026-09-23. tests/unit/test_fit.do check 12: all six conditions pass on five fitted solutions, and five hand-built inadmissible points each report their known value (to 1e-15 where it is a computed number), row 4 included since 12f. Row 7 and row 4 with residual covariances: tests/unit/test_admissible_rescov.do, executed 2026-11-24.
 *!
 *!     real matrix dwlsmv_admissible(real colvector theta,
 *!                                   struct dwlsmv_parmap  scalar par,
@@ -12,7 +12,7 @@
 *! and SURFACE them as diagnostics rather than silently accepting the solution.
 *!
 *! CONDITIONAL MODE (one 0/1 covariate, one group). Tested by tests/unit/test_condx_admissible.do.
-*! The six conditions are on the conditional quantities (derivation @sec-condx-full C6): Var(y*|x) = 1, so
+*! The conditions are on the conditional quantities (derivation @sec-condx-full C6): Var(y*|x) = 1, so
 *! Theta_jj = 1 - (Lambda Phi Lambda')_jj with Phi the conditional (residual) factor covariance, and gamma
 *! and kappa (ptype 8, 9) enter none of them. dwlsmv_matrices() and the threshold loop below read ptypes
 *! 1 to 4 only, so those rows are ignored by construction. dwlsmv_cx1_check() replaces the guard.
@@ -25,22 +25,33 @@
 *! It takes theta rather than a fit so it can be asked about any point,
 *! including a non-converged last iterate.
 *!
-*! Returns 6 x 4, one row per condition, always in this order:
+*! Returns 7 x 4, one row per condition, always in this order:
 *!
 *!     row  condition                         value              i, j
 *!      1   a derived Theta_jj < 0             min Theta_jj       indicator, 0
 *!      2   a factor correlation |r| > 1       the largest |r|    factor, factor
 *!      3   Phi_eta not positive definite      min eigenvalue     0, 0
-*!      4   R_y* not positive definite         min eigenvalue     0, 0
+*!      4   Sigma* not positive definite       min eigenvalue     0, 0
 *!      5   (I - B) singular                   missing            0, 0
 *!      6   thresholds not increasing          min gap            indicator, 0
+*!      7   Theta not positive semidefinite    min eigenvalue     0, 0
 *!
 *! Column 1 is the flag: 1 the condition holds (the solution is NOT
 *! admissible on it), 0 it does not, MISSING it could not be evaluated. Rows
-*! 1-4 are missing when (I - B) is singular, because Phi_eta does not exist
-*! then; they are not reported as passing. Row 2 is 0 with a missing value on
+*! 1-4 and 7 are missing when (I - B) is singular, because Phi_eta does not
+*! exist then; they are not reported as passing. Row 2 is 0 with a missing value on
 *! a one-factor model, which has no factor correlation to check. Column 2 is
 *! the worst value found whether or not it fails, so a near miss is visible.
+*!
+*! RESIDUAL COVARIANCES (ptype 10, spec Section 5 D1 (c), derivation @sec-rc-admiss RC6).
+*! Row 4 is on Sigma* = R_y* with each ptype 10 row's theta_jk added to its pair, as
+*! dwlsmv_corrvec() builds it (free or fixed alike); without ptype 10 rows that is R_y*.
+*! Row 7 is on Theta = diag(row 1's Theta_jj) plus the theta_jk off the diagonal, PSD
+*! meaning minimum eigenvalue >= 0, exactly. Row 7 is `.` (flag and value) when the table
+*! holds no ptype 10 row: Theta is then diagonal and row 1 is the whole condition. The two
+*! are separate conditions (RC6): Theta non-PSD with Sigma* PD exists. Rows 1-6 keep the
+*! positions they had before row 7 was appended (2026-11-24); dwlsmv_mg_admissible()'s
+*! omega row moved from 7 to 8 then (owner, 2026-11-24).
 *!
 *! THE DEFINITIONS, each the spec's:
 *!
@@ -82,19 +93,21 @@ real matrix dwlsmv_admissible(real colvector theta,
                               struct dwlsmv_parmap  scalar par,
                               struct dwlsmv_statmap scalar map)
 {
-    real matrix A, Lam, Psi, B, Ai, Phi, C, R
+    real matrix A, Lam, Psi, B, Ai, Phi, C, R, Th
     real colvector vals, t, th
-    real scalar nf, i, j, c, d, w, wi, wj, r
+    real scalar nf, i, j, c, d, w, wi, wj, r, nrc
 
     // One group with one 0/1 covariate is accepted (spec 5.1, @sec-condx-full C6); several covariates
     // and a gamma or kappa row on an unconditional map are refused at rc 3498. Nothing below reads
     // the map's correlation rows or the slopes: every condition is a function of theta and the table.
     (void) dwlsmv_cx1_check(par, map, "dwlsmv_admissible")
 
-    A    = J(6, 4, 0)
+    A    = J(7, 4, 0)
     vals = dwlsmv_parvals(theta, par)
     nf   = dwlsmv_nfac(par)
     dwlsmv_matrices(vals, par, map.p, nf, Lam, Psi, B)
+    nrc  = sum(par.ptype :== 10)
+    A[7, .] = (., ., 0, 0)
 
     // ---- 6. thresholds increasing, within each variable -------------------
     t = J(map.T, 1, .)
@@ -165,9 +178,27 @@ real matrix dwlsmv_admissible(real colvector theta,
     w       = min(symeigenvalues((Phi + Phi') / 2))
     A[3, .] = (w <= 0, w, 0, 0)
 
-    R       = dwlsmv_rystar(Lam, Psi, B)
+    // Sigma*: R_y* plus each ptype 10 row's theta_jk on its pair (row > col, both
+    // indicators; Module 3 validates the pair), as dwlsmv_corrvec() adds it. Th
+    // collects the same theta_jk on top of row 1's derived diagonal.
+    R  = dwlsmv_rystar(Lam, Psi, B)
+    Th = diag(th)
+    for (i = 1; i <= par.nall; i++) {
+        if (par.ptype[i] == 10) {
+            R[par.row[i], par.col[i]]  = R[par.row[i], par.col[i]] + vals[i]
+            R[par.col[i], par.row[i]]  = R[par.row[i], par.col[i]]
+            Th[par.row[i], par.col[i]] = Th[par.row[i], par.col[i]] + vals[i]
+            Th[par.col[i], par.row[i]] = Th[par.row[i], par.col[i]]
+        }
+    }
     w       = min(symeigenvalues(R))
     A[4, .] = (w <= 0, w, 0, 0)
+
+    // ---- 7. Theta positive semidefinite (ptype 10 rows only) ----------------
+    if (nrc > 0) {
+        w       = min(symeigenvalues(Th))
+        A[7, .] = (w < 0, w, 0, 0)
+    }
 
     return(A)
 }

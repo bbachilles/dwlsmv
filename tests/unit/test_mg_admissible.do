@@ -19,8 +19,8 @@
 *!       in group 2 and not in group 1
 *!   a4  a negative omega_1 in group 2: row 6 flags indicator 1 (order of
 *!       sigma, not tau); rows 1 and 4 are unchanged (omega enters squared
-*!       or as D_omega R D_omega); O12's row 7 flags omega_1 there and not
-*!       at the positive omegas (a1 also asserts row 7 at omega = 1)
+*!       or as D_omega R D_omega); O12's row 8 (row 7 before 2026-11-24) flags omega_1 there and not
+*!       at the positive omegas (a1 also asserts row 8 at omega = 1)
 *!   a5  dwlsmv_admissadvice() on a4's result names y1 with its scale factor
 *!       and its threshold order
 *!
@@ -34,8 +34,8 @@
 *!   M4 absent omega read as 0                           killed  a1
 *!   M5 ptypes 5-7 kept in the table                     SURVIVES, EQUIVALENT:
 *!      dwlsmv_matrices() and dwlsmv_admissible() read ptypes 1-4 only
-*!   M6 row 7 never flags                                killed  a4, a5
-*!   M7 row 7 takes the largest omega                    killed  a4, a5
+*!   M6 row 8 never flags                                killed  a4, a5
+*!   M7 row 8 takes the largest omega                    killed  a4, a5
 *!
 *! SPDX-License-Identifier: GPL-3.0-or-later
 *! SPDX-FileCopyrightText: 2026 Erik Ruzek
@@ -100,7 +100,7 @@ real scalar ta_a1()
         sp.npar = n
         A  = dwlsmv_mg_admissible(th, par, g, maps[g])
         A1 = dwlsmv_admissible(th[fr], sp, maps[g])
-        if (A[1::6, .] != A1 | A[7, .] != (0, 1, 1, 0)) {
+        if (A[1::7, .] != A1 | A[8, .] != (0, 1, 1, 0)) {
             printf("{err}a1: group %f is not bitwise the single-group result\n", g)
             A, A1
             nf++
@@ -240,10 +240,10 @@ real scalar ta_a34()
         printf("{err}a4: rows 1 or 4 moved with the sign of omega_1\n")
         nf++
     }
-    // O12's row 7: flagged at the negative omega, not at the positive ones
-    if (A0[7, 1] != 0 | A[7, .] != (1, th2[47], 1, 0)) {
-        printf("{err}a4: row 7 (omega <= 0) wrong: before %g, after %g at %g\n",
-               A0[7, 1], A[7, 2], A[7, 3])
+    // O12's row 8 (row 7 until 2026-11-24): flagged at the negative omega, not at the positive ones
+    if (A0[8, 1] != 0 | A[8, .] != (1, th2[47], 1, 0)) {
+        printf("{err}a4: row 8 (omega <= 0) wrong: before %g, after %g at %g\n",
+               A0[8, 1], A[8, 2], A[8, 3])
         nf++
     }
     // a5: the note names the indicator and the value

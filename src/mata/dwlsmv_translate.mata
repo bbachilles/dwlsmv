@@ -17,10 +17,16 @@
 *! dwlsmv_semnames (sem's stripe for D6's check; uses dwlsmv_tr_pos from
 *! this file) and dwlsmv_benign (D1's dummy-data assertion).
 *!
+*! A residual covariance among indicators, cov(e.y1*e.y2[@v]), is one 'rescov'
+*! line (D9, owner 2026-11-23; sem's stripe /cov(e.y1,e.y2), established by
+*! tools/probe_d9_rescov_stripe.do); with more than one group it is refused by
+*! its own message (dwlsmv_tr_rescov_g, decision 2).
+*!
 *! What sem accepts and v1a does not is refused here at rc 198 (D8a), with the
-*! reason through errprintf(): a constraint tying several coefficients;
-*! covariances among indicator residuals (v1b); a fixed indicator residual
-*! variance (Theta is derived); a constrained intercept; more than one observed
+*! reason through errprintf(): a constraint tying several coefficients (a tie
+*! through residual covariances included); a covariance between an indicator's
+*! residual and a factor; a fixed indicator residual
+*! variance (Theta's diagonal is derived); a constrained intercept; more than one observed
 *! exogenous variable (one binary covariate is read as covariate, gamma and kappa
 *! lines, dwlsmv_tr_cxterm); a path between observed variables; more than one
 *! group; and,
@@ -85,10 +91,38 @@ string colvector dwlsmv_translate(real scalar final)
 
     if (rows(st_numscalar("e(N_groups)")) == 1) {
         if (st_numscalar("e(N_groups)") > 1) {
+            dwlsmv_tr_rescov_g(st, ind)
             dwlsmv_tr_refuse("dwlsmv: more than one group; dwlsmv fits a single group.")
         }
     }
     return(dwlsmv_tr_core(st, st_matrix("e(Cns)"), fac, ind, oxv, final))
+}
+
+// decision 2 (owner, 2026-11-22): a residual covariance among indicators with more
+// than one group is refused by its own check and message, before the general
+// multigroup paths. The message names the scope only: how a grouped residual
+// covariance would be scaled or constrained is open (RC10), so it says nothing
+// about either. Module 3 backs it at rc 3498 (G7). sem's grouped name carries a
+// tag, cov(e.y1,e.y2)#1bn.grp, so the pair is read up to the closing parenthesis.
+void dwlsmv_tr_rescov_g(string matrix st, string colvector ind)
+{
+    real scalar j, p
+    string scalar co, t
+
+    for (j = 1; j <= rows(st); j++) {
+        co = st[j, 2]
+        if (substr(co, 1, 4) != "cov(") {
+            continue
+        }
+        t = substr(co, 5, strpos(co, ")") - 5)
+        p = strpos(t, ",")
+        if (dwlsmv_tr_pos(ind, subinstr(substr(t, 1, p - 1), "e.", ""))) {
+            if (dwlsmv_tr_pos(ind, subinstr(substr(t, p + 1, .), "e.", ""))) {
+                dwlsmv_tr_refuse("dwlsmv: residual covariances among indicators are not " +
+                    "available with more than one group in this version. No model was fitted.")
+            }
+        }
+    }
 }
 
 // the translation proper, from one group's stripe (eq, name) and its Cns rows
@@ -288,9 +322,23 @@ string colvector dwlsmv_tr_core(string matrix st, real matrix C, string colvecto
             t = substr(co, 5, strlen(co) - 5)
             a = substr(t, 1, strpos(t, ",") - 1)
             z = substr(t, strpos(t, ",") + 1, .)
-            if (dwlsmv_tr_pos(ind, subinstr(a, "e.", "")) | dwlsmv_tr_pos(ind, subinstr(z, "e.", ""))) {
-                dwlsmv_tr_refuse("dwlsmv: covariances among indicator residuals are not " +
-                    "supported (planned for a later version).")
+            fa = dwlsmv_tr_pos(ind, subinstr(a, "e.", ""))
+            fz = dwlsmv_tr_pos(ind, subinstr(z, "e.", ""))
+            // D9 (owner, 2026-11-23): a residual covariance among indicators is one
+            // rescov row; sem names it earlier indicator (in e(oyvars)) first, whichever
+            // order the user wrote, and drops a pair fixed at 0 (probe_d9_rescov_stripe.do)
+            if (fa & fz) {
+                a = subinstr(a, "e.", "")
+                z = subinstr(z, "e.", "")
+                out = out \ ("rescov " + a + " " + z +
+                    (fixed[j] ? " fixed " + dwlsmv_tr_num(fixval[j]) : " free"))
+                continue
+            }
+            // sem accepts cov(e.y1*e.F2) beside F2's path; it is not a parameter of
+            // the canonical grammar (D8a)
+            if (fa | fz) {
+                dwlsmv_tr_refuse("dwlsmv: a covariance between an indicator's residual and a " +
+                    "factor (" + co + ") is not supported by dwlsmv.")
             }
             a = subinstr(a, "e.", "")
             z = subinstr(z, "e.", "")

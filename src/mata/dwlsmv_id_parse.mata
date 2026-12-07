@@ -22,6 +22,11 @@
 *!   - a group g >= 2 needs no metric line; a factor there without a psi
 *!     diagonal gets G7's later-group message.
 *!
+*! 'rescov <y> <y>' (ptype 10, spec 4.8 D3, added 2026-11-23) is parsed here
+*! like 'psi', over indicators: lower triangle, same-indicator pair refused.
+*! Under groups it never arrives: dwlsmv_id_groups() refuses any rescov line
+*! before a section reaches this parser (G7; decision 2).
+*!
 *! Outputs: the section's factor and indicator lists and its element rows
 *! (ptype, row, col, free, value), in directive order, metric expanded.
 *! Nothing here builds the table, numbers theta or checks rank.
@@ -251,7 +256,7 @@ void dwlsmv_id_parse(string colvector lines,
             continue
         }
 
-        if (d != "lambda" & d != "beta" & d != "psi") {
+        if (d != "lambda" & d != "beta" & d != "psi" & d != "rescov") {
             if (d == "tau") {
                 errprintf("dwls_identify: 'tau' is not a directive. Threshold rows are generated\n")
                 errprintf("from the index map, which knows K. Constrained thresholds are measurement\n")
@@ -265,12 +270,13 @@ void dwlsmv_id_parse(string colvector lines,
             else if (d == "theta") {
                 errprintf("dwls_identify: 'theta' is not a directive. Under the delta parameterization\n")
                 errprintf("theta_jj = 1 - (Lambda Phi Lambda')_jj is derived, and a free residual\n")
-                errprintf("variance is unidentified from correlations alone.\n")
+                errprintf("variance is unidentified from correlations alone. A residual covariance\n")
+                errprintf("between two indicators is 'rescov <y> <y>'.\n")
             }
             else {
                 errprintf("dwls_identify: line %f: '%s' is not a directive of the canonical form.\n",
                           lnn[nl], d)
-                errprintf("Accepted: factor, ind, lambda, beta, psi, metric.\n")
+                errprintf("Accepted: factor, ind, lambda, beta, psi, rescov, metric.\n")
             }
             _error("dwls_identify: unrecognized directive")
         }
@@ -313,6 +319,30 @@ void dwlsmv_id_parse(string colvector lines,
             ptc    = 3
             r      = a                      // row = TO, col = FROM
             c      = b
+            defval = 0
+        }
+        else if (d == "rescov") {
+            // Spec 4.8 (D3, owner, 2026-11-23): one off-diagonal element of
+            // Theta, ptype 10, stored as the lower triangle (row > col, the
+            // indicators' 'ind' positions). Either spelling; both is the same
+            // element twice, caught by the duplicate loop below. Theta's
+            // diagonal is derived, so a same-indicator pair is refused.
+            a = dwlsmv_canon_find(ind, w[2])
+            b = dwlsmv_canon_find(ind, w[3])
+            if (a == 0 | b == 0) {
+                errprintf("dwls_identify: 'rescov %s %s' names an undeclared indicator.\n", w[2], w[3])
+                _error("dwls_identify: undeclared indicator in a rescov directive")
+            }
+            if (a == b) {
+                errprintf("dwls_identify: 'rescov %s %s' names one indicator twice. A residual variance\n",
+                          w[2], w[3])
+                errprintf("theta_jj = 1 - (Lambda Phi Lambda')_jj is derived, never a parameter; rescov\n")
+                errprintf("names the covariance of two different indicators.\n")
+                _error("dwls_identify: a rescov directive names one indicator twice")
+            }
+            ptc    = 10
+            r      = max((a, b))
+            c      = min((a, b))
             defval = 0
         }
         else {

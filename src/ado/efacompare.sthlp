@@ -1,7 +1,7 @@
 {smcl}
-{* every example run 2026-11-22 on the 0.7.0 release tree (fb6386e plus the version bump), residual diagnostics included, StataMP 18, linesize 80, on build/dwlsmv_example.dta: rc 0 throughout;}
+{* every example run 2026-12-03 on the 0.8.0 release tree (308f051 plus the version bump), residual diagnostics included, StataMP 18, linesize 80, on build/dwlsmv_example.dta: rc 0 throughout;}
 {* the screeplot example included (rc 0); the Scree plot remark checked 2026-11-21 on StataMP 18 (r(301) and the stale e(Ev) as stated).}{...}
-{* *! version 0.7.0  22nov2026}{...}
+{* *! version 0.8.0  03dec2026}{...}
 {vieweralsosee "dwlsmv" "help dwlsmv"}{...}
 {vieweralsosee "[MV] screeplot" "help screeplot"}{...}
 {viewerjumpto "Syntax" "efacompare##syntax"}{...}

@@ -22,7 +22,8 @@
 *!   4  Module 11's refusals exit rc 198 (D8a): a non-unit loading and a
 *!      non-unit variance as scale (D3), a factor with no indicator and no
 *!      path (B3.1; a second-order factor translates, test_translate_second_order.do), a
-*!      residual covariance among indicators, a constraint tying two
+*!      covariance of an indicator residual with a factor (2026-11-24; a residual
+*!      covariance among indicators translates, test_translate_rescov.do), a constraint tying two
 *!      loadings, a fixed indicator residual variance, more than one observed
 *!      exogenous variable (one binary covariate translates, test_translate_cx.do),
 *!      a path between observed variables, and more than one group
@@ -156,8 +157,8 @@ local r2 `"(F1 -> y1 y2 y3) (F2 -> y4 y5 y6)"'
 local o2 "var(F1@2)"
 local r3 `"(F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (G -> F1@0)"'
 local o3 ""
-local r4 `"(F1 -> y1 y2 y3) (F2 -> y4 y5 y6)"'
-local o4 "cov(e.y1*e.y2)"
+local r4 `"(F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (F2 <- F1)"'
+local o4 "cov(e.y1*e.F2)"
 local r5 `"(F1 -> y1 y2@a y3@a) (F2 -> y4 y5 y6)"'
 local o5 ""
 local r6 `"(F1 -> y1 y2 y3) (F2 -> y4 y5 y6)"'
@@ -169,7 +170,7 @@ local o8 ""
 local w1 "non-unit loading as scale (D3)"
 local w2 "non-unit variance as scale (D3)"
 local w3 "a factor with no indicator and no path (B3.1)"
-local w4 "residual covariance among indicators (v1b)"
+local w4 "a covariance of an indicator residual with a factor (D9: sem accepts it)"
 local w5 "a constraint tying two loadings"
 local w6 "a fixed indicator residual variance"
 local w7 "more than one observed exogenous variable"

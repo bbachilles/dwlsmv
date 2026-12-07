@@ -9,6 +9,7 @@
 *! Spec D11 step 4. 'canon' is the marker canonical text, ";"-separated;
 *! parm its parameter table (the first fit's); thetam the transformed point
 *! in parm's theta order (dwlsmv_m11_rectransform()). Every 'lambda', 'beta' or 'psi' line,
+*! every 'rescov' line (ptype 10, 2026-11-24),
 *! and in a conditional fit every 'gamma' or 'kappa' line, whose status is 'free' becomes '<d> <a> <b> free <start>'
 *! (spec 4.8's 'free [<start>]'; an existing start is replaced). Fixed lines,
 *! 'factor', 'ind' and 'metric' lines are carried unchanged, so the result is
@@ -110,6 +111,15 @@ string scalar dwlsmv_m11_recstarts(string scalar canon,
                     ptc = 9
                     r   = dwlsmv_canon_find(ind, t[2])
                     cc  = dwlsmv_canon_find(cvn, t[3])
+                }
+                else if (t[1] == "rescov") {
+                    // a residual covariance (ptype 10): the lower triangle over 'ind', either
+                    // spelling, as psi; its start is its unchanged unit-variance value (D7)
+                    ptc = 10
+                    a   = dwlsmv_canon_find(ind, t[2])
+                    b   = dwlsmv_canon_find(ind, t[3])
+                    r   = max((a, b))
+                    cc  = min((a, b))
                 }
             }
         }

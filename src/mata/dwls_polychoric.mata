@@ -43,6 +43,7 @@
 *!
 *! Requires dwlsmv_types, dwlsmv_cellprob, dwlsmv_dcellprob_rho, dwlsmv_wmat,
 *! dwlsmv_pairinfo, dwlsmv_crosstab and dwlsmv_catcounts to be loaded.
+*! dwlsmv_polychoric_tab() is the core on a counted table (spec 5.1).
 *!
 *! SPDX-License-Identifier: GPL-3.0-or-later
 *! SPDX-FileCopyrightText: 2026 Erik Ruzek
@@ -396,31 +397,25 @@ real rowvector dwlsmv_rootfind(pointer(real rowvector function) scalar fe,
     }
 }
 
-struct dwlsmv_pairfit scalar dwls_polychoric(real colvector yi,
-                                             real colvector yj,
-                                             real colvector tau_i,
-                                             real colvector tau_j)
+// The core of Module 2 on a table already counted: the root, then the
+// information quantities at it. n is the pair's RAW observed table, shape
+// (rows(tau_i)+1) x (rows(tau_j)+1); N is its total, which equals the row
+// count of the data it was counted from. Not part of the locked API:
+// dwls_polychoric() counts and calls it; dwls_sample_stats() calls it on the
+// tables of dwlsmv_pairtabs(), counted once per pair (spec 5.1).
+struct dwlsmv_pairfit scalar dwlsmv_polychoric_tab(real matrix n,
+                                                   real colvector tau_i,
+                                                   real colvector tau_j)
 {
     struct dwlsmv_pairfit scalar f
-    real matrix    n
     real rowvector r
-    real scalar    K1, K2, N
+    real scalar    N
 
-    if (rows(yi) != rows(yj)) {
-        _error("dwls_polychoric: the two variables have different lengths")
-    }
-    if (cols(tau_i) != 1 | cols(tau_j) != 1) {
-        _error("dwls_polychoric: thresholds must be column vectors")
-    }
-    if (rows(tau_i) < 1 | rows(tau_j) < 1) {
-        _error("dwls_polychoric: each variable needs at least one threshold")
+    if (rows(n) != rows(tau_i) + 1 | cols(n) != rows(tau_j) + 1) {
+        _error("dwlsmv_polychoric_tab: table shape disagrees with the thresholds")
     }
 
-    K1 = rows(tau_i) + 1
-    K2 = rows(tau_j) + 1
-    N  = rows(yi)
-
-    n = dwlsmv_crosstab(yi, yj, K1, K2)
+    N = sum(n)
 
     // B = 0.999, the cap 40 (chosen after measuring), the endpoint cap 54 per
     // side (derived): spec Module 2.
@@ -444,6 +439,27 @@ struct dwlsmv_pairfit scalar dwls_polychoric(real colvector yi,
     f.j = 0
 
     return(f)
+}
+
+struct dwlsmv_pairfit scalar dwls_polychoric(real colvector yi,
+                                             real colvector yj,
+                                             real colvector tau_i,
+                                             real colvector tau_j)
+{
+    if (rows(yi) != rows(yj)) {
+        _error("dwls_polychoric: the two variables have different lengths")
+    }
+    if (cols(tau_i) != 1 | cols(tau_j) != 1) {
+        _error("dwls_polychoric: thresholds must be column vectors")
+    }
+    if (rows(tau_i) < 1 | rows(tau_j) < 1) {
+        _error("dwls_polychoric: each variable needs at least one threshold")
+    }
+
+    // Counting validates the coding (dwlsmv_crosstab()); the fit is the core.
+    return(dwlsmv_polychoric_tab(dwlsmv_crosstab(yi, yj, rows(tau_i) + 1,
+                                                 rows(tau_j) + 1),
+                                 tau_i, tau_j))
 }
 
 end

@@ -472,7 +472,7 @@ real scalar gt_ok_fit_inf_adm()
         nf = nf + gt_fail("dwls_inference: T3_df is not D - npar")
     }
     A = dwlsmv_admissible(f.theta, par, st.map)
-    if (rows(A) != 6 | cols(A) != 4) {
+    if (rows(A) != 7 | cols(A) != 4) {
         nf = nf + gt_fail("dwlsmv_admissible: the table is " + strofreal(rows(A)) + " x " + strofreal(cols(A)))
     }
     return(nf)

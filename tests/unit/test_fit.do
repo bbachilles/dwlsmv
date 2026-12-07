@@ -908,7 +908,8 @@ real scalar tf_checks(real matrix YD, real matrix YE,
         }
 
         // ---- 12a. every fitted solution here is admissible -----------------
-        if (dwlsmv_admissible(th, par, st.map)[., 1] != (0 \ 0 \ 0 \ 0 \ 0 \ 0) |
+        // Row 7 (Theta PSD, 2026-11-24) is not evaluated without a ptype 10 row: missing, not 0.
+        if (dwlsmv_admissible(th, par, st.map)[., 1] != (0 \ 0 \ 0 \ 0 \ 0 \ 0 \ .) |
             dwlsmv_admissadvice(dwlsmv_admissible(th, par, st.map),
                                 J(6, 1, "y"), J(2, 1, "f")) != "") {
             FAIL = FAIL \ (fitn + ": the fitted solution is flagged inadmissible")
@@ -923,7 +924,7 @@ real scalar tf_checks(real matrix YD, real matrix YE,
     }
     printf("{txt}  9. inputs unchanged           : st and par bitwise identical after all five fits\n")
     printf("{txt} 10. bookkeeping                : D_stat, Delta, T_raw, fmin, and Modules 8-9 left alone\n")
-    printf("{txt} 12a. admissibility, fitted     : all six conditions pass on all five fits, and the note is empty\n")
+    printf("{txt} 12a. admissibility, fitted     : all six conditions pass (row 7 not evaluated) on all five fits, and the note is empty\n")
     FAIL = FAIL \ tf_admiss(stE.map)
     FAIL = FAIL \ tf_sign(stE)
     FAIL = FAIL \ tf_sign2(stE.map)
@@ -1082,7 +1083,7 @@ local why3 "dwls_fit: npar larger than the free rows fidx numbers"
 local why4 "dwlsmv_minimize: start not npar rows long"
 local why5 "dwlsmv_minimize: w not D rows long"
 local why6 "dwlsmv_signcanon: theta not npar rows long"
-local why7 "dwlsmv_admissadvice: A not 6 x 4 or 7 x 4"
+local why7 "dwlsmv_admissadvice: A not 6, 7 or 8 x 4"
 local nbadfail 0
 forvalues i = 1/7 {
     capture noisily mata: tf_bad(YE, `i')

@@ -8,6 +8,11 @@
 *! what the stacking needs: one group key per row, each an integer in 1..G,
 *! and every group present. Aborts with rc 3498 naming the caller.
 *!
+*! Also refused: a ptype 10 (`rescov`) row. Residual covariances are one-group only
+*! (spec 4.8, decision 2; Module 3 refuses them in the group parse), and the group
+*! sigma (dwlsmv_mg_sigma) has no term for them, so a hand-built table would
+*! otherwise lose them silently (2026-11-23, Module 5).
+*!
 *! src/mata/dwlsmv_types.mata must be loaded first.
 *!
 *! SPDX-License-Identifier: GPL-3.0-or-later
@@ -43,6 +48,13 @@ void dwlsmv_mg_check(struct dwlsmv_parmap scalar par,
         errprintf("%s: %f index maps were passed but the table has rows for %f group(s).\n",
                   who, G, sum(seen))
         _error(who + ": a group has no rows in the table")
+    }
+    for (i = 1; i <= par.nall; i++) {
+        if (par.ptype[i] == 10) {
+            errprintf("%s: row %f (%s) is a rescov row; residual covariances are available with one group only.\n",
+                      who, i, par.name[i])
+            _error(who + ": rescov needs one group")
+        }
     }
 }
 

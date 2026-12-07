@@ -119,9 +119,13 @@ void dwlsmv_id_rank(struct dwlsmv_parmap scalar par,
         errprintf("parameters, but the data seem to determine only %f of them.\n", rank2)
         // O7 leaves nu, omega and alpha out of theta2, so a free one at its
         // reference value was never moved, and the deficiency may be tied to it.
+        // Ptypes 5-7 only (spec 4.8; package section 11 step 4, 2026-11-23): a
+        // rescov (ptype 10) at its start 0 is never listed, since Delta does not
+        // depend on theta_jk (derivation @sec-rescov a2). Gamma and kappa (8, 9)
+        // fall outside the range too, as spec 4.8 reads ("ptypes 5-7 only").
         hint = 0
         for (i = 1; i <= nall; i++) {
-            if (par.free[i] & par.ptype[i] >= 5) {
+            if (par.free[i] & par.ptype[i] >= 5 & par.ptype[i] <= 7) {
                 if (par.value[i] == (par.ptype[i] == 6 ? 1 : 0)) {
                     hint = 1
                 }
@@ -132,7 +136,7 @@ void dwlsmv_id_rank(struct dwlsmv_parmap scalar par,
             errprintf("and (co)variances were changed. These free parameters stayed at their\n")
             errprintf("reference values, and the problem may hold only at those values:\n")
             for (i = 1; i <= nall; i++) {
-                if (par.free[i] & par.ptype[i] >= 5) {
+                if (par.free[i] & par.ptype[i] >= 5 & par.ptype[i] <= 7) {
                     if (par.value[i] == (par.ptype[i] == 6 ? 1 : 0)) {
                         errprintf("    %s\n", par.name[i])
                     }

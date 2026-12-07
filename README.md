@@ -8,19 +8,19 @@ polychoric correlations, with robust standard errors and the mean- and variance-
 scaled-and-shifted (T3) test statistic, the approach known as WLSMV. Stata's `sem` and `gsem` do
 not offer this estimator.
 
-Current version: **0.7.0**. Requires Stata 16 or later. Tested on Stata 16.1 and 18 on Windows;
+Current version: **0.8.0**. Requires Stata 16 or later. Tested on Stata 16.1 and 18 on Windows;
 other platforms have not been checked.
 
 ## Install
 
 ```stata
-net install dwlsmv, from("https://raw.githubusercontent.com/bbachilles/dwlsmv/v0.7.0/dist/") replace
+net install dwlsmv, from("https://raw.githubusercontent.com/bbachilles/dwlsmv/v0.8.0/dist/") replace
 ```
 
 To get the example datasets, change to the folder where you want them and run:
 
 ```stata
-net get dwlsmv, from("https://raw.githubusercontent.com/bbachilles/dwlsmv/v0.7.0/dist/")
+net get dwlsmv, from("https://raw.githubusercontent.com/bbachilles/dwlsmv/v0.8.0/dist/")
 ```
 
 Then see `help dwlsmv`, `help difftest` and `help efacompare`.
@@ -97,6 +97,13 @@ dwlsmv (F1 F2 -> y1-y6), efa(F1 F2)
 - **CFA and SEM with latent variables:** factors measured by ordinal or binary indicators, with
   regressions and covariances among the factors. Factors are scaled by a marker indicator or by unit
   variance.
+- **Residual covariances among indicators:** `cov(e.y1*e.y2)` frees the covariance of two
+  indicators' residuals, and `@v` fixes it. Single-group models only; `standardized` shows it as a
+  residual correlation.
+- **Modification indices:** `mindices` shows, for each loading, path, factor covariance or residual
+  covariance left out of the model, a robust score test of adding it, the expected parameter change
+  and its standardized value. They are exploratory, and they differ from lavaan's `modindices()`,
+  which is not corrected; see `help dwlsmv`. Single-group models only, without `efa()`.
 - **Second-order factors:** a factor measured by other factors, scaled by its variance, with a check
   of the first-order factors' disturbance variances. Single-group models only.
 - **Fit statistics:** T3 with its degrees of freedom and p-value, plus scaled RMSEA, CFI and TLI.
@@ -127,10 +134,10 @@ dwlsmv (F1 F2 -> y1-y6), efa(F1 F2)
 ## What it does not do
 
 - Continuous or mixed continuous and ordinal indicators.
-- Observed predictors other than one binary covariate (a continuous covariate, or several), and a
-  covariate together with `group()`. With a covariate: `standardized`, `difftest`, `efa()`,
-  `keepbound`, and CFI, TLI and RMSEA.
-- Covariances among indicator residuals.
+- Observed variables as predictors, including observed covariates of a factor.
+- Residual covariances among indicators with `group()` or `efa()`. Both are refused with a message.
+- Modification indices with `group()` or `efa()`, or for adding several parameters at once. With
+  either option, `mindices` is refused with a message.
 - Second-order factors together with `group()`, `efa()` or a covariate, and `difftest` between a
   second-order model and its correlated-factor parent. Both are refused with a message.
 - Sampling weights, clustering, or full-information handling of missing data. Estimation uses

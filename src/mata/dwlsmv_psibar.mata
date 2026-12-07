@@ -42,7 +42,9 @@
 *! excludes it. Its threshold entries keep the machine-precision rule.
 *!
 *! Requires dwlsmv_types, dwlsmv_koff, dwlsmv_pos_tau, dwlsmv_psi_rho_table,
-*! dwlsmv_catcounts and dwlsmv_crosstab.
+*! dwlsmv_catcounts. The pair tables come in as tabs, the RAW counts of
+*! dwlsmv_pairtabs() that Stage 1 also fits the polychorics on (spec 5.1); the
+*! one-empty-cell repaired table is never one of them.
 *!
 *! SPDX-License-Identifier: GPL-3.0-or-later
 *! SPDX-FileCopyrightText: 2026 Erik Ruzek
@@ -54,9 +56,10 @@ mata:
 real colvector dwlsmv_psibar(real matrix Y,
                              struct dwlsmv_statmap scalar map,
                              struct dwlsmv_pairfit vector pairs,
-                             real matrix psi_tau)
+                             real matrix psi_tau,
+                             pointer(real matrix) colvector tabs)
 {
-    real matrix n2, tbl, psi_a, psi_b
+    real matrix tbl, psi_a, psi_b
     real colvector bar, koff, n1
     real scalar N, j, c, k, pos, vi, vj, K1, K2
 
@@ -66,6 +69,9 @@ real colvector dwlsmv_psibar(real matrix Y,
     }
     if (length(pairs) != map.P) {
         _error("dwlsmv_psibar: wrong number of pair fits")
+    }
+    if (length(tabs) != map.P) {
+        _error("dwlsmv_psibar: wrong number of pair tables")
     }
 
     koff = dwlsmv_koff(map)
@@ -93,8 +99,7 @@ real colvector dwlsmv_psibar(real matrix Y,
                          koff[vj] + K2, map.Coff[vj] + map.C[vj]|]
 
         tbl      = dwlsmv_psi_rho_table(pairs[k], psi_a, psi_b)
-        n2       = dwlsmv_crosstab(Y[., vi], Y[., vj], K1, K2)
-        bar[pos] = sum(n2 :* tbl) / N
+        bar[pos] = sum(*tabs[k] :* tbl) / N
     }
 
     return(bar)

@@ -1,10 +1,14 @@
 {smcl}
-{* Executed under StataMP 18 on 2026-11-22 on the 0.7.0 release tree (fb6386e plus the version bump): every example in this file and in}{...}
-{* difftest.sthlp and efacompare.sthlp run on the source build, net get excepted, including esttab, the two covariate examples and the}{...}
-{* second-order example on dwlsmv_example_so.dta (its Note printed, the fit proper); the random-intercept abort at rc 3498 as documented,}{...}
-{* every other command rc 0, every fit posting e(version) 0.7.0, no fit triggering recovery; tests/unit/test_dwlsmv_gaps.do G11-G15.}{...}
-{* The notes quoted under "Second-order factors" are copied from the source strings; the examples do not print all of them.}{...}
-{* *! version 0.7.0  22nov2026}{...}
+{* Executed under StataMP 18 on 2026-12-03 on the 0.8.0 release tree (308f051 plus the version bump): every example in this file and in}{...}
+{* difftest.sthlp and efacompare.sthlp run on the source build, net get excepted, including esttab, the two covariate examples, the}{...}
+{* second-order example on dwlsmv_example_so.dta (its Note printed, the fit proper), the residual-covariance and modification-index}{...}
+{* examples; the random-intercept abort at rc 3498 as documented, every other command rc 0, every fit posting e(version) 0.8.0, no fit}{...}
+{* triggering recovery; tests/unit/test_dwlsmv_gaps.do G11-G15. The numbers quoted in "Modification indices" reproduce (RS 506.698,}{...}
+{* EPC 0.2373, refit 0.2342). The notes quoted under "Second-order factors" are copied from the source strings; the examples do not print}{...}
+{* all of them. The residual-covariance examples also ran under StataMP 16.1 on the source build on 2026-11-28 (rc 0, /cov(e.y1,e.y4)}{...}
+{* last in e(b)); the fit-index sentence in "Residual covariances among indicators" rests on tests/unit/test_fitidx_rescov.do (green}{...}
+{* 2026-12-01, a3611cf). The modification-index examples have not been run on 16.1.}{...}
+{* *! version 0.8.0  03dec2026}{...}
 {vieweralsosee "[SEM] sem" "help sem"}{...}
 {vieweralsosee "[R] nlcom" "help nlcom"}{...}
 {vieweralsosee "[SEM] gsem" "help gsem"}{...}
@@ -16,6 +20,8 @@
 {viewerjumpto "What sem reads and what dwlsmv refuses" "dwlsmv##refusals"}{...}
 {viewerjumpto "The metric" "dwlsmv##metric"}{...}
 {viewerjumpto "Second-order factors" "dwlsmv##secondorder"}{...}
+{viewerjumpto "Residual covariances among indicators" "dwlsmv##rescov"}{...}
+{viewerjumpto "Modification indices" "dwlsmv##mi"}{...}
 {viewerjumpto "Categories and indicator order" "dwlsmv##categories"}{...}
 {viewerjumpto "Measurement invariance across groups" "dwlsmv##invariance"}{...}
 {viewerjumpto "Output" "dwlsmv##output"}{...}
@@ -102,13 +108,18 @@ unless {opt invariance()} constrains them{p_end}
 aborting; see {help dwlsmv##keepbound:keepbound}{p_end}
 {synopt:{opt standardized}}display the standardized solution, with the
 residual variances; see {help dwlsmv##standardized:Standardized estimates}{p_end}
+{synopt:{opt mindices}}display modification indices and store them in {cmd:e(MI)}; see
+{help dwlsmv##mi:Modification indices}{p_end}
+{synopt:{opt minchi2(#)}}with {opt mindices}, show only indices of at least {it:#};
+default is {cmd:minchi2(3.841)}, the 5% critical value{p_end}
 {synopt:{opt l:evel(#)}}set confidence level; default is {cmd:level(95)}{p_end}
 {synopt:{it:sem_options}}options that change how {cmd:sem} reads the model;
 see {help dwlsmv##semopts:sem options}{p_end}
 {synoptline}
 
 {p 8 15 2}
-{cmd:dwlsmv} [{cmd:,} {opt standardized} {opt l:evel(#)} {opt se} {opt ci} {opt thresholds} {opt nothresholds}]
+{cmd:dwlsmv} [{cmd:,} {opt standardized} {opt l:evel(#)} {opt se} {opt ci} {opt thresholds} {opt nothresholds}
+{opt mindices} {opt minchi2(#)}]
 
 {p 4 6 2}
 Typing {cmd:dwlsmv} without a model redisplays the header and coefficient
@@ -212,6 +223,21 @@ constrains them across groups ({cmd:thresholds}, {cmd:metric} or
 {cmd:scalar}). Hiding changes only what is displayed: {cmd:e(b)} and
 {cmd:e(V)} are the same.
 
+{phang}
+{opt mindices} computes a modification index for each parameter that could be
+added to the model, one at a time, shows the larger ones after the coefficient
+table and stores all of them in {cmd:e(MI)}. It is not available with
+{opt efa()}, {opt group()} or {opt invariance()}. On replay it needs a fit that
+was run with {opt mindices}. The indices are exploratory; see
+{help dwlsmv##mi:Modification indices}.
+
+{phang}
+{opt minchi2(#)} shows only the modification indices of at least {it:#}, a
+number that is 0 or larger. The default is the 5% critical value of the
+chi-squared distribution with 1 degree of freedom, 3.841. It requires
+{opt mindices}, or on replay a fit that was run with it, and changes only what is
+displayed.
+
 {marker keepbound}{...}
 {phang}
 {opt keepbound} changes how the first stage treats a polychoric correlation
@@ -296,8 +322,11 @@ a path from an observed variable that is not the covariate to a factor;{p_end}
 {p2col:o}a constrained indicator residual variance {cmd:var(e.}{it:y}{cmd:)}:
 residual variances are not parameters here, being
 1 - (Lambda Phi Lambda')_jj, derived from the model;{p_end}
-{p2col:o}covariances among indicator residuals (planned for a later
-version);{p_end}
+{p2col:o}a residual covariance among indicators with more than one group or
+with {opt efa()}, and an indicator's residual with a factor,
+{cmd:cov(e.}{it:y}{cmd:*e.}{it:F}{cmd:)}; a residual covariance of two
+indicators is otherwise accepted (see
+{help dwlsmv##rescov:Residual covariances among indicators});{p_end}
 {p2col:o}a variance or covariance of an observed variable; of the covariate,
 a constrained variance or mean, a covariance with a factor that is free (see
 the covariate in the syntax) or fixed at a value other than 0;{p_end}
@@ -311,6 +340,8 @@ with {opt group()}, {opt efa()} or a covariate;{p_end}
 {p2col:o}a factor scaled by a loading or variance fixed at a value other than 1
 (for example {cmd:y2@.5} or {cmd:var(F@2)}): a factor's scale is set by a
 loading fixed at 1 or a variance fixed at 1;{p_end}
+{p2col:o}{opt mindices} with {opt efa()}, {opt group()} or {opt invariance()}, and
+{opt minchi2()} without {opt mindices};{p_end}
 {p2col:o}a parameter {cmd:sem} reports that {cmd:dwlsmv} cannot read;{p_end}
 {p2col:o}a model naming no observed variable in the data, and an invalid
 {opt metric()};{p_end}
@@ -591,6 +622,215 @@ A pair of second-order models is judged as any pair is.
 {p 4 4 2}
 {bf:Not yet available.} {opt group()} and {opt invariance()}, {opt efa()}, a
 covariate, and equality constraints on the paths from a second-order factor.
+
+
+{marker rescov}{...}
+{title:Residual covariances among indicators}
+
+{p 4 4 2}
+{bf:Syntax.} Write a covariance between two indicators' residuals as
+{cmd:sem} does, {cmd:cov(e.}{it:y1}{cmd:*e.}{it:y2}{cmd:)}, as a
+{it:sem_option}:
+
+{p 8 8 2}
+{cmd:dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6), cov(e.y1*e.y4)}
+
+{p 4 4 2}
+The covariance is of the residuals of the two indicators' latent responses,
+each of which has unit variance. It is a free parameter. {cmd:cov(e.y2*e.y1)}
+is the same parameter as {cmd:cov(e.y1*e.y2)}; the table and {cmd:e(b)} name
+it with the indicator that comes first in {cmd:e(indicators)} first. Several
+pairs may be written in one {cmd:cov()}, as in {cmd:cov(e.y1*e.y4 e.y2*e.y5)}.
+
+{p 4 4 2}
+{bf:Fixed values.} {cmd:cov(e.y1*e.y4@}{it:v}{cmd:)} fixes the covariance at
+{it:v}, a number other than 0. It is shown as its value followed by
+{cmd:(constrained)}, with no standard error and a row in {cmd:e(Cns)}, and it
+is not an estimated parameter. {cmd:cov(e.y1*e.y4@0)} is not a parameter at
+all: the model is the same as one that does not mention the pair.
+
+{p 4 4 2}
+{bf:What is refused, with rc 198.} Each has its own message:
+
+{p2colset 8 12 12 2}{...}
+{p2col:o}more than one group, that is, with {opt group()}: "residual
+covariances among indicators are not available with more than one group in
+this version. No model was fitted.";{p_end}
+{p2col:o}an {opt efa()} block: "residual covariances are not available with
+efa() blocks in this version." The standard errors of the rotated solution
+have not been worked out for a model with a free residual covariance;{p_end}
+{p2col:o}a residual covariance tied to another parameter, as in
+{cmd:cov(e.y1*e.y2@c e.y3*e.y4@c)}: "a constraint ties several parameters
+together (for example a shared @name). dwlsmv accepts only constraints that
+fix one parameter at a value." This is the rule for every constraint;{p_end}
+{p2col:o}a covariance of an indicator's residual with a factor, such as
+{cmd:cov(e.y1*e.F2)}, which {cmd:sem} accepts: "a covariance between an
+indicator's residual and a factor (...) is not supported by dwlsmv."{p_end}
+{p2colreset}{...}
+
+{p 4 4 2}
+{bf:Identification.} The identification check that runs on every fit applies
+to residual covariances. A pattern of residual covariances that leaves the
+model not identified is refused with rc 3498, with a message listing the
+parameters that trade off against one another. The check is a diagnostic at
+trial values, not a proof.
+
+{p 4 4 2}
+{bf:Standardized estimates.} {opt standardized} shows a residual covariance
+as the residual correlation, theta_jk / sqrt(theta_jj theta_kk), where the
+residual variances theta_jj and theta_kk are 1 - (Lambda Phi Lambda')_jj,
+under the same row name. A fixed residual covariance is shown standardized
+too, with a standard error. The row and its standard error are missing when
+either residual variance is zero or negative. Every other standardized value
+is the same as it would be without the residual covariance. Values and
+standard errors agree with lavaan 0.7.2's {cmd:std.all} on two models.
+
+{p 4 4 2}
+{bf:Residuals.} At the solution, the fitted correlation of a pair with a free
+residual covariance equals its sample polychoric correlation, so its residual
+is zero up to rounding. {cmd:dwlsmv} does not drop such a pair: it stays in
+{cmd:e(Resid)} and {cmd:e(Nresid)} with its near-zero value, and it enters
+SRMR with the divisor unchanged. See {help dwlsmv##residuals:Residuals}.
+
+{p 4 4 2}
+{bf:Fit indices.} Each free residual covariance takes one degree of freedom,
+and the baseline model for CFI and TLI does not change. T3 and its degrees of
+freedom agree with lavaan's scaled statistic on the seven models compared.
+RMSEA, CFI, TLI and SRMR with a free residual covariance agree with lavaan
+0.7.2's scaled values on three models.
+
+{p 4 4 2}
+{bf:Comparing models with {cmd:difftest}.} A model with a residual covariance
+free and the same model without it, or with it fixed at a value, are nested,
+and {helpb difftest} tests the difference as for any nested pair of
+single-group models; a pair absent from one model is read as fixed at 0
+there. A pair free in the restricted model and fixed in the other, or two
+models that free different pairs with the same number of parameters, are
+refused with rc 3498.
+
+{p 4 4 2}
+{bf:Marker-metric recovery.} A residual covariance does not depend on a
+factor's scale. When {help dwlsmv##recovery:recovery} restarts a marker-metric
+fit, the residual covariances are carried over unchanged and do not make a
+model ineligible.
+
+
+{marker mi}{...}
+{title:Modification indices}
+
+{p 4 4 2}
+{opt mindices} asks, for each parameter that is not in the model, what adding
+it alone would do. The fit itself does not change. For example, with the
+covariance of two factors left out:
+
+{p 8 8 2}
+{cmd:dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6), cov(F1*F2@0) mindices}
+
+{p 4 4 2}
+{bf:What is shown.} After the coefficient table, one section per kind of
+parameter, the largest index first:
+
+{p2colset 8 16 16 2}{...}
+{p2col:RS}the modification index, a robust score test of the one parameter with
+1 degree of freedom. It uses the full estimated covariance matrix of the
+thresholds and correlations, with a correction computed for each parameter;{p_end}
+{p2col:p}its p-value from a chi-squared distribution with 1 degree of
+freedom;{p_end}
+{p2col:EPC}the expected parameter change, an approximation to the estimate the
+parameter would have if it were added;{p_end}
+{p2col:sEPC}the EPC standardized with the fitted model's variances: a loading by
+the factor's standard deviation, a path by those of both factors, a factor
+covariance divided by the square root of the product of the two variance parameters
+(disturbance variances for endogenous factors), and a residual covariance as a
+residual correlation.{p_end}
+{p2colreset}{...}
+
+{p 4 4 2}
+EPC and sEPC are first-order approximations, not a refit's values. In the
+example, the EPC of {cmd:cov(F1,F2)} is 0.2373, and its estimate when added is
+0.2342.
+
+{p 4 4 2}
+{bf:Which parameters are candidates.} Parameters absent from the model or fixed
+at 0, of four kinds: a loading, a path between two factors, a covariance between
+two factors or their disturbances, and a residual covariance between two
+indicators. A path must not close a cycle with the paths in the model. A path or
+factor covariance is a candidate only if the model with it added has no
+covariance between an exogenous and an endogenous factor, which {cmd:sem}
+refuses; so in a confirmatory model without a covariate in which every factor
+covariance is free, no path is a candidate. Never candidates: a parameter fixed
+at a value other than 0 (a marker loading included), a variance, a threshold and
+an effect of the covariate.
+
+{p 4 4 2}
+{bf:Parameters that are not identified.} A candidate has no index if the model
+with it added fails a numerical rank check at the estimates; a line under the
+table counts such candidates. Passing the check does not prove that a parameter
+is identified.
+
+{p 4 4 2}
+{bf:Candidates that cannot be told apart.} Different parameters can have the same
+effect on the fitted correlations, to first order, and then they have the same
+index. In the example, {cmd:F1 <- F2}, {cmd:F2 <- F1} and {cmd:cov(F1,F2)} all have
+RS = 506.698. Likewise, with two freely correlated factors and no cross-loadings, a
+cross-loading of an indicator of a factor that has three indicators ties with the
+residual covariance of the other two. The index cannot choose among such candidates,
+and they cannot be added together.
+
+{p 4 4 2}
+{bf:How to use them.} Modification indices are exploratory. Asparouhov and
+Muthén (2010) write that their use, even for unscaled chi-squared statistics, "should
+be limited to an exploratory phase in the model building rather than used as evidence for model
+fit". There are three separate reasons for caution. With many candidates, some
+indices exceed the cutoff by chance. How well the chi-squared distribution
+describes RS in small samples is not established. And a parameter added because
+its index is large was chosen from the data, so testing it on the same data, with
+{helpb difftest} or otherwise, is not confirmatory.
+
+{p 4 4 2}
+{bf:Choosing what is displayed.} {cmd:minchi2(0)} shows every candidate that has an
+RS. {cmd:dwlsmv, minchi2(}{it:#}{cmd:)} redisplays the table with another cutoff,
+without refitting.
+
+{p 4 4 2}
+{bf:Low degrees of freedom.} With 0 degrees of freedom no parameter can be added;
+one line replaces the table, and every statistic in {cmd:e(MI)} is missing. With
+1 degree of freedom every index equals T3, and a line says so; the EPCs still
+differ.
+
+{p 4 4 2}
+{bf:Repaired pairs and pairs at the bound.} The residual covariance of a pair with
+one empty cell repaired, or held at the bound under {opt keepbound}, has an EPC but
+no RS or p. For a repaired pair, in two simulated designs with exactly one such pair,
+that RS rejected a true model in 13.9% and 11.6% of samples at the nominal 5% level. A candidate
+equivalent to that residual covariance still shows the RS withheld here. Every other
+index also uses the pair's correlation and its entries of the estimated covariance
+matrix. The lines under the table name the pairs.
+
+{p 4 4 2}
+{bf:With a covariate.} RS, p and EPC are computed for the model conditional on the
+covariate. sEPC is missing, because the standardized solution of such a model has
+not been derived.
+
+{p 4 4 2}
+{bf:When there are none.} See {help dwlsmv##options:Options} for what is refused. A
+fit that did not converge has no modification indices, and a note says so.
+
+{p 4 4 2}
+{bf:Comparison with lavaan.} The values differ from those of lavaan's
+{cmd:modindices()}, which under WLSMV reports an index that does not use the
+covariance matrix of the thresholds and correlations and is not corrected. That
+index is not shown here. The statistic comparable to RS is {cmd:X2.scaled} from
+{cmd:lavTestScore(fit, add = }{it:...}{cmd:, univariate = TRUE)}, with one parameter
+added per call. At the same estimates RS is {cmd:X2.scaled} times N/(N-1), and EPC is
+lavaan's EPC times N/(N-1), apart from differences due to where lavaan's optimizer
+stopped. This was checked against lavaan 0.7.3 for models without a covariate.
+
+{p 4 4 2}
+{bf:Comparison with Mplus.} Asparouhov and Muthén (2010) describe the indices of
+Mplus Version 6 for scaled tests as the approximate change in the fit function times
+one constant, that of the model's own test. RS has a correction for each parameter,
+so the two need not agree. They have not been compared.
 
 
 {marker categories}{...}
@@ -916,7 +1156,10 @@ the longest label up to {cmd:linesize} - 62; a longer label is cut with a
 {cmd:~}.
 
 {p 4 4 2}
-After the table comes a single notes block, in this order:
+With {opt mindices}, the table of {help dwlsmv##mi:modification indices} comes next.
+
+{p 4 4 2}
+After the tables comes a single notes block, in this order:
 
 {p2colset 8 12 12 2}{...}
 {p2col:1.}if the first marker-metric fit triggered
@@ -1115,6 +1358,11 @@ missing in {cmd:e(Nresid)}. Its residual is in {cmd:e(Resid)} and counts in
 SRMR.
 
 {p 4 4 2}
+A pair with a free residual covariance has a residual of zero up to rounding,
+and stays in {cmd:e(Resid)}, {cmd:e(Nresid)} and SRMR; see
+{help dwlsmv##rescov:Residual covariances among indicators}.
+
+{p 4 4 2}
 With 0 degrees of freedom the residuals are posted as computed. Near zero,
 they mean the model reproduces the correlations exactly; larger, they mean the
 model does not reproduce them, as happens when no exact solution exists, which
@@ -1140,8 +1388,17 @@ standardized;{p_end}
 {p2col:o}for an endogenous factor, {cmd:/var(e.}{it:F}{cmd:)} is 1 - R^2,
 the share of its variance not explained by its predictors;{p_end}
 {p2col:o}for two exogenous factors, {cmd:/cov(}{it:Fa}{cmd:,}{it:Fb}{cmd:)}
-is their correlation. The correlation of a pair involving an endogenous
-factor is not shown; the path is.{p_end}
+is their correlation;{p_end}
+{p2col:o}for two endogenous factors, {cmd:/cov(e.}{it:Fa}{cmd:,e.}{it:Fb}{cmd:)}
+is their disturbance correlation, psi_ab/sqrt(psi_aa*psi_bb): the correlation
+of what their predictors leave unexplained, not the correlation of the two
+factors, which is not shown. It is missing, with its standard error, unless
+both disturbance variances psi_aa and psi_bb are above 0; no other row is
+affected. Under {cmd:metric(unitvariance)} it equals the unstandardized
+row.{p_end}
+{p2col:o}for a residual covariance of two indicators,
+{cmd:/cov(e.}{it:ya}{cmd:,e.}{it:yb}{cmd:)} is their residual correlation; see
+{help dwlsmv##rescov:Residual covariances among indicators}.{p_end}
 {p2colreset}{...}
 
 {p 4 4 2}
@@ -1149,8 +1406,11 @@ An exogenous factor's {cmd:/var(}{it:F}{cmd:)} is 1, and a covariance fixed
 at 0 stays 0. Rows the standardization makes constant are not shown; a line above
 the table says so. Standard errors are the
 delta method's, with the analytic Jacobian of the map. This is lavaan's
-{cmd:std.all}; on the example data the standardized values and standard errors match
-lavaan 0.7.2's, both metrics, structural and correlated models.
+{cmd:std.all} (its default, which standardizes a disturbance covariance by the
+disturbance variances); on the example data the standardized values and standard
+errors match lavaan 0.7.3's, both metrics, structural and correlated models, and
+they do on a test dataset with a disturbance covariance between two endogenous
+factors.
 
 {p 4 4 2}
 {bf:With groups}, each group is standardized on its own scale, and its scaling
@@ -1312,6 +1572,21 @@ the four. {cmd:G} is scaled by its variance, and a note says so{p_end}
 to the four factors are the standardized second-order loadings{p_end}
 {phang2}{cmd:. dwlsmv, standardized}{p_end}
 
+{pstd}A residual covariance between two indicators, on the first example
+dataset. The data were simulated without one, so this shows the syntax only.
+The second command fixes the covariance at .2 instead{p_end}
+{phang2}{cmd:. use dwlsmv_example.dta, clear}{p_end}
+{phang2}{cmd:. dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6), cov(e.y1*e.y4)}{p_end}
+{phang2}{cmd:. dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6), cov(e.y1*e.y4@.2)}{p_end}
+
+{pstd}Modification indices. The factor covariance is left out on purpose, so the
+index for {cmd:cov(F1,F2)} is large; the two paths between the factors have the same
+index. The second command shows only the indices of at least 250, without
+refitting{p_end}
+{phang2}{cmd:. dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6), cov(F1*F2@0) mindices}{p_end}
+{phang2}{cmd:. dwlsmv, minchi2(250)}{p_end}
+{phang2}{cmd:. matrix list e(MI)}{p_end}
+
 
 {marker results}{...}
 {title:Stored results}
@@ -1370,8 +1645,8 @@ posts no {cmd:e(rmsea_s)}, {cmd:e(cfi_s)}, {cmd:e(tli_s)}, {cmd:e(T3_b)}, {cmd:e
 {synoptset 20 tabbed}{...}
 {p2col 5 20 24 2: Matrices}{p_end}
 {synopt:{cmd:e(b)}}every parameter, free and fixed, in the order thresholds,
-loadings, regressions, factor (co)variances; a fixed parameter carries its
-value{p_end}
+loadings, regressions, factor (co)variances, residual covariances of
+indicators; a fixed parameter carries its value{p_end}
 {synopt:{cmd:e(V)}}variance-covariance matrix of the estimates, exactly zero
 in fixed rows and columns; not posted for a fit that did not converge{p_end}
 {synopt:{cmd:e(Cns)}}one row per fixed parameter, selecting that column at its
@@ -1383,6 +1658,8 @@ correlation, diagonal 0; rows and columns named by the indicators{p_end}
 {synopt:{cmd:e(Nresid)}}p x p normalized residuals, diagonal missing, and
 missing at a repaired or at-bound pair; not a test (see
 {help dwlsmv##residuals:Residuals}){p_end}
+{synopt:{cmd:e(MI)}}modification indices, one row per candidate, columns {cmd:class row col mi p epc sepc};
+posted only with {opt mindices}; see {it:Modification indices in e(MI)} below{p_end}
 {synopt:{cmd:e(bound)}}1 x P, one column per polychoric pair; 1 for a pair
 included at the bound under {opt keepbound}, else 0{p_end}
 
@@ -1401,12 +1678,29 @@ factor; thresholds are {cmd:/}{it:y}{cmd::cut1}, ..., {cmd:/}{it:y}{cmd::cut}{it
 ({cmd:_b[/y1:cut1]}). Structural names are those {cmd:sem} gives the same
 model. Residual variances of the indicators are derived and not stored, and
 neither is the standardized solution.
+A residual covariance between two indicators is
+{cmd:/cov(e.}{it:ya}{cmd:,e.}{it:yb}{cmd:)}, with {it:ya} the indicator that
+comes first in {cmd:e(indicators)} ({cmd:_b[/cov(e.y1,e.y4)]}).
 
 {p 4 4 2}
 {bf:e(bound)'s stripe} is {it:varA}{cmd::}{it:varB}, so
 {cmd:colnumb(e(bound), "q7_anx:q9_dep")} finds a pair. (A stripe element is
 one name of at most 32 characters, so the {cmd:~~} form shown in the output
 cannot be used there.)
+
+{p 4 4 2}
+{bf:Modification indices in e(MI).} {cmd:class} is 1 for a loading, 3 for a path, 2
+for a factor covariance and 10 for a residual covariance, and the rows are in that
+order. {cmd:row} and {cmd:col} are the positions of the two variables: the indicator
+and the factor, the factor predicted and its predictor, or the two members of a
+covariance. {cmd:mi} is RS. A row has the name the parameter would have in
+{cmd:e(b)} if it were added, for example {cmd:y4:F1} or {cmd:/cov(e.y1,e.y4)}. A
+missing value's code says why, the first that applies: {cmd:.r}, not identified if
+added (all four statistics); {cmd:.d}, no usable denominator ({cmd:mi} and {cmd:p});
+{cmd:.b}, the residual covariance of a repaired pair or a pair at the bound ({cmd:mi}
+and {cmd:p}); {cmd:.s}, no standardized value ({cmd:sepc}). {cmd:e(MI)} is not posted for
+a fit that did not converge, for a model with no candidate, or when there are more
+candidates than {cmd:c(max_matdim)}; a note says which.
 
 {p 4 4 2}
 {bf:With {cmd:efa()}.} {cmd:e(b)} holds the rotated loadings, the factor

@@ -37,6 +37,40 @@
 *!      marker fit, against lavaan's standardized y2 and y5 at the tiers of
 *!      check 1.
 *!
+*! Added 2026-12-03 (stop/go B point 10: an off-diagonal psi row is the
+*! disturbance correlation psi_fg / sqrt(psi_ff psi_gg), derivation
+*! @sec-standardize-psi, spec D7 Factor ~~ rows). Executed under StataMP 18 on
+*! 2026-12-03 and it passes; three mutations of dwlsmv_m11_std each fail it:
+*! the old total-SD value (1I, 2I, 6), a guard on the product psi_ff psi_gg
+*! (7b only) and the dropped psi_ff/psi_gg Jacobian term (1I, 2I).
+*!   1I AGAINST LAVAAN on Case I (fixtures/expected/
+*!      lavaan_case_I_standardized.csv, tier 2): structural (F2 <- F1,
+*!      F3 <- F1, cov(e.F2*e.F3)) and correlated, marker and unit variance,
+*!      51 rows each, as check 1 and at its tiers. The structural
+*!      /cov(e.F2,e.F3) row is the endogenous pair: lavaan's default
+*!      std.all (cov.std = TRUE), -0.604; the old total-SD row, -0.252, misses
+*!      it by about 3.5e3 of the value tier.
+*!   2I check 2 on Case I's structural marker fit, where psi_22, psi_33 and
+*!      psi_23 are all free, so the three-column Jacobian row is exercised.
+*!   6  UNIT VARIANCE: on Case I's structural unit-variance fit the row is
+*!      psi_23 itself (psi_22 = psi_33 = 1), so its value equals
+*!      _b[/cov(e.F2,e.F3)] exactly and its SE that of e(V) to 1e-14
+*!      relative (J's row is the unit vector at psi_23).
+*!   7  DOMAIN (e(b) reposted on Case I's structural marker fit, no refit):
+*!      (a) psi_22 = -1e-3 alone, (b) psi_22 = psi_33 = -1e-3, (c) psi_22 = 0,
+*!      (d) psi_33 = -1e-3 alone (the second variance; added at the point 10
+*!      review, 2026-12-03, as coverage: no mutant of the guard is killed by
+*!      it, since Mata's sqrt of a negative and x/0 are already missing).
+*!      In each the /cov(e.F2,e.F3) value, its variance and its covariance
+*!      with F3:F1 are missing, and it is the only missing value; the
+*!      unperturbed row is finite. In (a) and (c) the rows that do not
+*!      involve F2 (/var(e.F3), F3:F1) keep their values exactly and their
+*!      variances to 1e-14 relative; in (d) so do the rows that do not involve
+*!      F3 (/var(e.F2), F2:F1). In (a) /var(e.F2) is finite (Phi_22 > 0,
+*!      so an s_f guard would not fire, though the value would still be
+*!      missing through sqrt of a negative product); in (b) the bare formula
+*!      psi_23 / sqrt(psi_22 psi_33) is finite (so a product guard would not).
+*!
 *! SPDX-License-Identifier: GPL-3.0-or-later
 *! SPDX-FileCopyrightText: 2026 Erik Ruzek
 
@@ -57,15 +91,21 @@ local nfail 0
 import delimited using "fixtures/expected/lavaan_case_E_standardized.csv", ///
     clear varnames(1) delimiters(",") stringcols(_all)
 mata: tst_fx = st_sdata(., ("fit", "lhs", "op", "rhs", "est_std", "se"))
+import delimited using "fixtures/expected/lavaan_case_I_standardized.csv", ///
+    clear varnames(1) delimiters(",") stringcols(_all)
+mata: tst_fxI = st_sdata(., ("fit", "lhs", "op", "rhs", "est_std", "se"))
 
 mata:
-// lavaan's row -> dwlsmv's full name (D6), for Case E
+// lavaan's row -> dwlsmv's full name (D6), for Case E and Case I; in a
+// structural fit f2 and f3 are endogenous (Case E has no f3)
 string scalar tst_name(string rowvector r)
 {
     string scalar l, o, h
+    real scalar str
     l = r[2]
     o = r[3]
     h = r[4]
+    str = (substr(r[1], 1, 3) == "str")
     if (o == "=~") {
         return(h + ":" + strupper(l))
     }
@@ -76,21 +116,23 @@ string scalar tst_name(string rowvector r)
         return("/" + l + ":cut" + substr(h, 2, .))
     }
     if (l != h) {
+        if (str & l != "f1" & h != "f1") {
+            return("/cov(e." + strupper(l) + ",e." + strupper(h) + ")")
+        }
         return("/cov(" + strupper(l) + "," + strupper(h) + ")")
     }
     if (substr(l, 1, 1) == "y") {
         return("/var(e." + l + ")")
     }
-    if (substr(r[1], 1, 3) == "str" & l == "f2") {
-        return("/var(e.F2)")
+    if (str & l != "f1") {
+        return("/var(e." + strupper(l) + ")")
     }
     return("/var(" + strupper(l) + ")")
 }
 
-// check 1 for one fit: dwlsmv_m11_std on the current e() against the fixture
-void tst_vs_lavaan(string scalar fitn)
+// check 1 for one fit: dwlsmv_m11_std on the current e() against fixture fxall
+void tst_vs_lavaan(string scalar fitn, string matrix fxall)
 {
-    external string matrix tst_fx
     string matrix stp, fx
     string colvector nm
     real rowvector g
@@ -105,7 +147,7 @@ void tst_vs_lavaan(string scalar fitn)
     for (i = 1; i <= rows(stp); i++) {
         nm[i] = (stp[i, 1] == "/" ? "/" + stp[i, 2] : stp[i, 1] + ":" + stp[i, 2])
     }
-    fx   = select(tst_fx, tst_fx[., 1] :== fitn)
+    fx   = select(fxall, fxall[., 1] :== fitn)
     n    = rows(fx)
     used = J(rows(nm), 1, 0)
     bad  = 0
@@ -151,6 +193,73 @@ void tst_fdcol(real scalar k, real scalar h)
     external real matrix tst_Jfd
     tst_Jfd[., k] = (st_matrix("tst_gp") - st_matrix("tst_gm"))' / (2 * h)
 }
+
+// a row's index in a dwlsmv_m11_std stripe, by full name
+real scalar tst_k(string matrix stp, string scalar want)
+{
+    real scalar i
+    for (i = 1; i <= rows(stp); i++) {
+        if ((stp[i, 1] == "/" ? "/" + stp[i, 2] : stp[i, 1] + ":" + stp[i, 2]) == want) {
+            return(i)
+        }
+    }
+    return(.)
+}
+
+// check 7 for one case: tst_b0/tst_V0 unperturbed, tst_bd/tst_Vd perturbed,
+// e(b) the perturbed estimates
+void tst_dom(string scalar c)
+{
+    string matrix stp
+    real rowvector g0, g, b
+    real matrix V0, V
+    real scalar k23, k22, k3, kf, k2f, j22, j33, j23, ok
+
+    g0  = st_matrix("tst_b0")
+    V0  = st_matrix("tst_V0")
+    g   = st_matrix("tst_bd")
+    V   = st_matrix("tst_Vd")
+    b   = st_matrix("e(b)")
+    stp = st_matrixcolstripe("tst_bd")
+    k23 = tst_k(stp, "/cov(e.F2,e.F3)")
+    k22 = tst_k(stp, "/var(e.F2)")
+    k3  = tst_k(stp, "/var(e.F3)")
+    kf  = tst_k(stp, "F3:F1")
+    k2f = tst_k(stp, "F2:F1")
+    stp = st_matrixcolstripe("e(b)")
+    j22 = tst_k(stp, "/var(e.F2)")
+    j33 = tst_k(stp, "/var(e.F3)")
+    j23 = tst_k(stp, "/cov(e.F2,e.F3)")
+    if (missing((k23, k22, k3, kf, k2f, j22, j33, j23))) {
+        printf("{err}    7%s: a row name was not found\n", c)
+        st_local("nfail", strofreal(strtoreal(st_local("nfail")) + 1))
+        return
+    }
+    ok = missing(g[k23]) & missing(V[k23, k23]) & missing(V[k23, kf])
+    ok = ok & missing(g) == 1 & !missing(g0[k23]) & !missing(V0[k23, k23])
+    if (c == "a" | c == "c") {
+        ok = ok & g[k3] == g0[k3] & g[kf] == g0[kf]
+        ok = ok & reldif(V[k3, k3], V0[k3, k3]) < 1e-14 & reldif(V[kf, kf], V0[kf, kf]) < 1e-14
+    }
+    if (c == "a") {
+        ok = ok & b[j22] < 0 & !missing(g[k22])
+    }
+    if (c == "b") {
+        ok = ok & b[j22] < 0 & b[j33] < 0 & !missing(b[j23] / sqrt(b[j22] * b[j33]))
+    }
+    if (c == "c") {
+        ok = ok & b[j22] == 0
+    }
+    if (c == "d") {
+        ok = ok & b[j33] < 0 & b[j22] > 0
+        ok = ok & g[k22] == g0[k22] & g[k2f] == g0[k2f]
+        ok = ok & reldif(V[k22, k22], V0[k22, k22]) < 1e-14 & reldif(V[k2f, k2f], V0[k2f, k2f]) < 1e-14
+    }
+    printf("{txt} 7%s. domain: cov(e.F2,e.F3) missing alone, other rows as specified: %f\n", c, ok)
+    if (!ok) {
+        st_local("nfail", strofreal(strtoreal(st_local("nfail")) + 1))
+    }
+}
 end
 
 * e()'s names, sorted, and every scalar's and macro's value (except
@@ -185,6 +294,35 @@ program tst_repost, eclass
     ereturn repost b = `1'
 end
 
+* check 2 on the current e(): r(r2) is max |J_fd V J_fd' - V_std| / max |V_std|
+capture program drop tst_fd
+program tst_fd, rclass
+    tempname b0 bp V0 Vs
+    matrix `b0' = e(b)
+    matrix `V0' = e(V)
+    mata: dwlsmv_m11_std("tst_bs", "tst_Vs", "tst_Cs")
+    matrix `Vs' = tst_Vs
+    local q = colsof(`b0')
+    local h = 1e-6
+    mata: tst_Jfd = J(cols(st_matrix("tst_bs")), `q', 0)
+    forvalues k = 1/`q' {
+        if el(`V0', `k', `k') == 0 continue
+        matrix `bp' = `b0'
+        matrix `bp'[1, `k'] = `b0'[1, `k'] + `h'
+        tst_repost `bp'
+        mata: dwlsmv_m11_std("tst_gp", "tst_x", "tst_y")
+        matrix `bp' = `b0'
+        matrix `bp'[1, `k'] = `b0'[1, `k'] - `h'
+        tst_repost `bp'
+        mata: dwlsmv_m11_std("tst_gm", "tst_x", "tst_y")
+        mata: tst_fdcol(`k', `h')
+    }
+    matrix `bp' = `b0'
+    tst_repost `bp'
+    mata: st_local("r2", strofreal(max(abs(tst_Jfd * st_matrix("`V0'") * tst_Jfd' - st_matrix("`Vs'"))) / max(abs(st_matrix("`Vs'")))))
+    return scalar r2 = `r2'
+end
+
 * ---- the data ------------------------------------------------------------------
 import delimited using "fixtures/data/case_E.csv", ///
     clear varnames(1) delimiters(",") stringcols(_all)
@@ -194,39 +332,18 @@ local mC "(F1 -> y1 y2 y3) (F2 -> y4 y5 y6)"
 
 * ---- 1. against lavaan -----------------------------------------------------------
 quietly dwlsmv `mS'
-mata: tst_vs_lavaan("str_marker")
+mata: tst_vs_lavaan("str_marker", tst_fx)
 quietly dwlsmv `mS', metric(unitvariance)
-mata: tst_vs_lavaan("str_unitvar")
+mata: tst_vs_lavaan("str_unitvar", tst_fx)
 quietly dwlsmv `mC'
-mata: tst_vs_lavaan("cor_marker")
+mata: tst_vs_lavaan("cor_marker", tst_fx)
 quietly dwlsmv `mC', metric(unitvariance)
-mata: tst_vs_lavaan("cor_unitvar")
+mata: tst_vs_lavaan("cor_unitvar", tst_fx)
 
 * ---- 2. J_g against central differences ------------------------------------------
 quietly dwlsmv `mS'
-tempname b0 bp V0 Vs
-matrix `b0' = e(b)
-matrix `V0' = e(V)
-mata: dwlsmv_m11_std("tst_bs", "tst_Vs", "tst_Cs")
-matrix `Vs' = tst_Vs
-local q = colsof(`b0')
-local h = 1e-6
-mata: tst_Jfd = J(cols(st_matrix("tst_bs")), `q', 0)
-forvalues k = 1/`q' {
-    if el(`V0', `k', `k') == 0 continue
-    matrix `bp' = `b0'
-    matrix `bp'[1, `k'] = `b0'[1, `k'] + `h'
-    tst_repost `bp'
-    mata: dwlsmv_m11_std("tst_gp", "tst_x", "tst_y")
-    matrix `bp' = `b0'
-    matrix `bp'[1, `k'] = `b0'[1, `k'] - `h'
-    tst_repost `bp'
-    mata: dwlsmv_m11_std("tst_gm", "tst_x", "tst_y")
-    mata: tst_fdcol(`k', `h')
-}
-matrix `bp' = `b0'
-tst_repost `bp'
-mata: st_local("r2", strofreal(max(abs(tst_Jfd * st_matrix("`V0'") * tst_Jfd' - st_matrix("`Vs'"))) / max(abs(st_matrix("`Vs'")))))
+tst_fd
+local r2 = r(r2)
 display as text " 2. J_g vs central differences: max |J_fd V J_fd' - V_std| / max |V_std| = " %9.2e `r2' " (1e-8)"
 if `r2' >= 1e-8 | missing(`r2') {
     local ++nfail
@@ -302,6 +419,73 @@ void tst_nlcom()
 end
 mata: tst_nlcom()
 
+* ---- Case I: the endogenous pair (point 10) ---------------------------------------
+import delimited using "fixtures/data/case_I.csv", ///
+    clear varnames(1) delimiters(",") stringcols(_all)
+quietly destring y*, replace
+local mIS "(F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (F3 -> y7 y8 y9) (F2 <- F1) (F3 <- F1), cov(e.F2*e.F3)"
+local mIC "(F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (F3 -> y7 y8 y9)"
+
+* 1I. against lavaan
+display as text " Case I:"
+quietly dwlsmv `mIS'
+mata: tst_vs_lavaan("str_marker", tst_fxI)
+quietly dwlsmv `mIS' metric(unitvariance)
+mata: tst_vs_lavaan("str_unitvar", tst_fxI)
+quietly dwlsmv `mIC'
+mata: tst_vs_lavaan("cor_marker", tst_fxI)
+quietly dwlsmv `mIC', metric(unitvariance)
+mata: tst_vs_lavaan("cor_unitvar", tst_fxI)
+
+* 2I. J_g against central differences, structural marker
+quietly dwlsmv `mIS'
+tst_fd
+local r2I = r(r2)
+display as text " 2I. J_g vs central differences, Case I structural marker: " %9.2e `r2I' " (1e-8)"
+if `r2I' >= 1e-8 | missing(`r2I') {
+    local ++nfail
+}
+
+* 6. unit variance: the row is psi_23, its SE that of psi_23
+quietly dwlsmv `mIS' metric(unitvariance)
+mata: dwlsmv_m11_std("tst_bs", "tst_Vs", "tst_Cs")
+local k6 = colnumb(tst_bs, "/cov(e.F2,e.F3)")
+local e6 = colnumb(e(b), "/cov(e.F2,e.F3)")
+local v6 = tst_bs[1, `k6'] == _b[/cov(e.F2,e.F3)]
+local s6 = reldif(sqrt(tst_Vs[`k6', `k6']), _se[/cov(e.F2,e.F3)])
+display as text " 6. unit variance: row = _b[/cov(e.F2,e.F3)] exactly: `v6'; SE reldif " %9.2e `s6' " (1e-14); row " tst_bs[1, `k6']
+if missing(`k6') | missing(`e6') | !`v6' | `s6' >= 1e-14 | missing(`s6') {
+    local ++nfail
+}
+
+* 7. the domain guard, on reposted e(b)
+quietly dwlsmv `mIS'
+tempname bI bq
+matrix `bI' = e(b)
+local i22 = colnumb(`bI', "/var(e.F2)")
+local i33 = colnumb(`bI', "/var(e.F3)")
+mata: dwlsmv_m11_std("tst_b0", "tst_V0", "tst_y")
+foreach c in a b c d {
+    matrix `bq' = `bI'
+    if "`c'" == "a" {
+        matrix `bq'[1, `i22'] = -1e-3
+    }
+    if "`c'" == "b" {
+        matrix `bq'[1, `i22'] = -1e-3
+        matrix `bq'[1, `i33'] = -1e-3
+    }
+    if "`c'" == "c" {
+        matrix `bq'[1, `i22'] = 0
+    }
+    if "`c'" == "d" {
+        matrix `bq'[1, `i33'] = -1e-3
+    }
+    tst_repost `bq'
+    mata: dwlsmv_m11_std("tst_bd", "tst_Vd", "tst_y")
+    mata: tst_dom("`c'")
+}
+tst_repost `bI'
+
 adopath - "`here'/src/ado"
 adopath - "`here'/build"
 
@@ -309,5 +493,5 @@ if `nfail' {
     display as error _n "test_standardized: `nfail' failure(s)"
     exit 9
 }
-display as result "test_standardized: the standardized solution matches lavaan on Case E in four fits, J_g matches central differences, the 1 - R^2 and r_12 rows hold, nothing is stored, and the nlcom stopgap matches lavaan"
+display as result "test_standardized: the standardized solution matches lavaan on Case E and Case I in four fits each, J_g matches central differences, the 1 - R^2, r_12 and unit-variance disturbance-correlation rows hold, the psi domain guard holds, nothing is stored, and the nlcom stopgap matches lavaan"
 exit 0

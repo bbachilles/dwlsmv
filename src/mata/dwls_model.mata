@@ -11,8 +11,9 @@
 *! maps: one index map per group (spec 4.8 O14), a single group a 1-vector.
 *! At G > 1 (built 2026-10-10, contract C2) the result is the stacked
 *! (sigma_1', ..., sigma_G')', from dwlsmv_mg_sigma() on each group's rows; the
-*! table needs its group key (dwlsmv_mg_check). G = 1 is the path below,
-*! unchanged; it never reads the group key and refuses nu, omega, alpha rows.
+*! table needs its group key (dwlsmv_mg_check, which refuses ptype 10). G = 1 is the path below;
+*! it never reads the group key, refuses nu, omega, alpha rows (ptypes 5-7), and adds
+*! rescov rows (ptype 10) in dwlsmv_corrvec.
 *!
 *! theta is taken EXPLICITLY rather than read from a fitted object, because
 *! Module 7 calls this at trial values and Module 3 calls it (through
@@ -92,7 +93,7 @@ real colvector dwls_model(real colvector theta,
     // G = 1: the single-group path, unchanged. It knows no nu, omega or alpha.
     map = maps[1]
     for (i = 1; i <= par.nall; i++) {
-        if (par.ptype[i] >= 5 & par.ptype[i] != 8 & par.ptype[i] != 9) {
+        if (par.ptype[i] >= 5 & par.ptype[i] <= 7) {
             errprintf("dwls_model: row %f (%s) is a nu, omega or alpha row, which exists only with more than one group.\n",
                       i, par.name[i])
             _error("dwls_model: nu, omega and alpha need more than one group")

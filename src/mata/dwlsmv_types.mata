@@ -109,9 +109,13 @@ struct dwlsmv_pairfit {
 // that into a table shaped around free parameters only is the expensive kind of
 // change. Carrying it now costs one column.
 //
-// Theta does NOT appear. Under delta, theta_jj = 1 - (Lambda Phi Lambda')_jj is
-// derived, and a free residual variance is unidentified from correlations
-// alone. A request to free one is an error, not an option.
+// Theta's DIAGONAL does NOT appear. Under delta, theta_jj = 1 - (Lambda Phi
+// Lambda')_jj is derived, and a free residual variance is unidentified from
+// correlations alone. A request to free one is an error, not an option.
+// Theta's off-diagonal elements, the residual covariances, are ptype 10 (canonical
+// directive rescov, spec Section 4.8, added 2026-11-23): row > col, the positions
+// of the two indicators; free/value/fidx/grp as for psi. Last block of theta,
+// ordered (row, col); under groups after alpha, ordered (group, row, col) (G6).
 //
 // Neither does Phi_eta, and ptype 2 is PSI for that reason. This comment read
 // "2 phi" until 2026-09-21, which was stale rather than a second convention:
@@ -130,7 +134,8 @@ struct dwlsmv_parmap {
     string colvector name     // nall x 1, human-readable
     real colvector   ptype    // 1 lambda, 2 psi, 3 beta, 4 tau,
                               // 5 nu (y, 1), 6 omega (y, 1), 7 alpha (F, 1),
-                              // 8 gamma (F, x), 9 kappa (y, x)
+                              // 8 gamma (F, x), 9 kappa (y, x),
+                              // 10 residual covariance (y, y), row > col
     real colvector   row      // position in its own matrix
     real colvector   col
     real colvector   free     // 1 free, 0 fixed

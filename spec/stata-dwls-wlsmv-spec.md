@@ -960,7 +960,10 @@ with $\psi_{21}$ free lose two at $\psi_{21} = 0$ whatever the loadings. The rul
 - Check rank(Δ) at the starting values $\theta^{(0)}$. Full rank passes, as before.
 - Otherwise check at $\theta^{(2)}$: $\theta^{(2)}_i = \theta^{(0)}_i + 0.1(\{i\varphi\} - \tfrac12)$
   for every free λ, β and ψ entry, $i$ its position in θ, $\{\cdot\}$ the fractional part,
-  $\varphi = (\sqrt5-1)/2$; thresholds unchanged. The shifts are distinct, at most 0.05, and
+  $\varphi = (\sqrt5-1)/2$; thresholds unchanged, and `rescov` elements (ptype 10) unchanged too,
+  $\theta^{(2)}_{jk} = \theta^{(0)}_{jk}$ (owner, 2026-11-23: $\rho_{jk}$ is additive in
+  $\theta_{jk}$, so no Δ column depends on any $\theta_{jk}$ value and a shift is rank-inert,
+  `@sec-rescov`; ptype 10 is last in θ, so no other element's $i$ moves). The shifts are distinct, at most 0.05, and
   deterministic (no random-number state); the scale and sequence were chosen without measuring.
   Perturbing loadings alone does not suffice (the two-by-two model stays deficient by two).
 - Abort only if $\theta^{(2)}$ is also deficient, with the same criterion, and report the null
@@ -997,11 +1000,13 @@ the chunk owed before Module 3's group code landed 2026-10-10 (`@sec-mg-start2`,
 full rank at $\theta^{(2)}$ in all 20 design × level cells, design E's four levels included; with
 every binary threshold at 0, only the all-binary intercepts cell is deficient, by one, at both
 points, so the abort stands there.
-The rank refusal says so (user, 2026-11-01): when a free ν, ω or α sits at its reference value it lists them, says the deficiency may hold only at those values and that a different start does not identify the model if the true value is the reference, in place of the "not an artefact" sentence.
+The rank refusal says so (user, 2026-11-01): when a free ν, ω or α sits at its reference value it lists them (ptypes 5–7 only; a `rescov`, ptype 10, at its start 0 is never listed, derivation `@sec-rescov-mg` RC10 item 5), says the deficiency may hold only at those values and that a different start does not identify the model if the true value is the reference, in place of the "not an artefact" sentence.
 
 Also resolve, per Section 4.8's original scope: which loadings are free vs. fixed (fixed
 cross-loadings for standard CFA — this free/fixed table format is exactly what Module 12/ESEM
-reuses with cross-loadings freed), residual covariances among indicators (permitted or not).
+reuses with cross-loadings freed), residual covariances among indicators (permitted with one group:
+`rescov`, ptype 10, derivation `@sec-rescov`; see **Residual covariances among indicators**
+below).
 
 The pipeline this module owns:
 
@@ -1040,6 +1045,7 @@ ind     <y> [<y> ...]         declare indicators, in the order of the observed
 lambda  <F> <y>      free [<start>] | fixed <value>
 beta    <to> <from>  free [<start>] | fixed <value>
 psi     <F> <F>      free [<start>] | fixed <value>
+rescov  <y> <y>      free [<start>] | fixed <value>
 
 metric  marker <F> <y>  |  unitvariance <F>
 ```
@@ -1079,9 +1085,23 @@ rules follow, and each of them is a trap this section already paid for:
 - **A `metric` directive colliding with an explicit `lambda` or `psi` line on the same element is
   an error.** Two constraints on one parameter is the overparameterization this module exists to
   catch, arriving early and cheaply.
+- **`rescov` is one off-diagonal element of Θ, ptype 10; Θ's diagonal stays derived** (D3, owner,
+  2026-11-23; derivation `@sec-rescov`). `rescov yj yk` names the residual covariance
+  $\theta_{jk}$ of two distinct indicators, a literal table row like `psi`; the name keeps Θ out
+  of the API and does not clash with θ, the parameter vector. Stored as the lower-triangle element
+  (`row` > `col`, the indicators' `ind` positions) with no new struct field. Either spelling is
+  accepted; writing both is the same element specified twice (rc 3498), as for `psi`. A
+  same-indicator pair is refused (rc 3498): $\theta_{jj} = 1 - (\Lambda\Phi\Lambda')_{jj}$ is
+  derived. An absent pair is $\theta_{jk} = 0$ (G4's absent-row default, which covers ptype 10).
+  The start default is 0. `tie` does not take `rescov` operands. Any `rescov` line in a `groups`
+  text is refused (G7; decision 2).
 
 **θ's ordering: thresholds first**, in Section 4.2's index-map order, then the structural
-parameters grouped `lambda`, `beta`, `psi`, each ascending by (row, col). Putting τ first makes
+parameters grouped `lambda`, `beta`, `psi`, each ascending by (row, col), and last the `rescov`
+block (ptype 10), ascending by (row, col) over its lower triangle in `ind` order, row-major as ψ
+(D2, owner, 2026-11-22: appended, so a model without `rescov` rows has an empty block and every
+existing θ index is unchanged; under groups and covariates, G6 and **Conditional covariates**
+keep it last). Putting τ first makes
 Section 5's block-diagonal Δ *literal* — the leading block is an identity of order $T$, needing no
 computation and no permutation to line up with $s$. The ordering is a function of the model in the
 same way Section 4.2's map is a function of $K$ alone; two callers building θ from one canonical
@@ -1301,7 +1321,8 @@ section means the standardized residual variance $\Theta^*_{g,jj}=1-\omega_{gj}^
   and the correlations), so nothing canonicalizes it.
 - Modules 5 and 6 read an absent ν, ω or α as its reference value.
 - **Absent-row default (decided 2026-10-09): per type, one rule for every consumer.** A row absent
-  from a table reads as ω = 1 for ptype 6 and as 0 for every other ptype (ν and α included).
+  from a table reads as ω = 1 for ptype 6 and as 0 for every other ptype (ν, α and ptype 10,
+  `rescov`, included).
   Modules 5 and 6 and checks 8 and 11 all call the same derived rule; it is not stored. This
   applies whenever a row is absent; under O1 (no row at the reference value) that is every
   reference-valued ν, ω and α. Before it, checks 8 and 11 read every absent row as 0, which would refuse a
@@ -1342,6 +1363,12 @@ section means the standardized residual variance $\Theta^*_{g,jj}=1-\omega_{gj}^
   is unchanged. (Conditional covariates insert γ and κ, ptypes 8 and 9, between β and ψ; see that
   section. They are not specified under groups.)
 - ν, ω and α are each ordered by (group, row) (decided 2026-10-08).
+- **ptype 10 (`rescov`) under groups: appended after α, ordered by (group, row, col)** (owner,
+  2026-11-23). Fixed now although grouped `rescov` lines are refused (decision 2), so that lifting
+  the refusal moves no existing θ index (decision 3): it extends the single-group rule (ptype 10
+  last) and O6's group-major order unchanged, and it is the order the derivation's rank round
+  assumed (`@sec-rescov-mg`, RC10 item 4). It fixes position only: the scale on which a grouped
+  element is defined (RC10's ω placement) and cross-group ties of it stay open.
 - **Within the τ, λ, β and ψ blocks, elements are ordered by (group, row, col)** (O6, decided
   2026-10-09): all of group 1's elements of the block, then group 2's, and so on, each group's
   in the single-group order. This matches ν, ω, α's (group, row) and the group-major stacked
@@ -1403,6 +1430,7 @@ factor needs loadings, a group-1 factor needs a metric, no duplicates).
 | `metric` outside group 1 | `metric appears in group 1 only` |
 | marker metric, any `groups` text (O2) | `marker metric is not supported with groups` |
 | structural path in any group, any `groups` text (O2) | `structural paths are not supported with groups` |
+| a `rescov` line in any group, any `groups` text (decision 2, owner, 2026-11-22; refused in the group parse, not in the shared single-group path) | `rescov is not supported with groups`; `errprintf()` names the group and the pair and says residual covariances are available with one group only in this version |
 | map count ≠ G, including more than one map for a text with no `groups` line (user, 2026-10-10) | `index maps do not match the number of groups` |
 | later-group factor without ψ diagonal | `a group other than 1 has a factor with no psi diagonal` |
 
@@ -1748,7 +1776,9 @@ free parameters, verified against lavaan 0.7.2 and Result I4 (design E, `inv-alg
   **Decided 2026-10-31 (user):** yes, per group, on group g's own scale with ω entering, by
   Module 7's routine itself on a transformed table (loadings ω_jΛ_j·, thresholds σ_gjc, MS1), so
   row 1 reads Θ*_gj = 1 − ω²_gj(ΛΦΛ′)_jj, row 4 R*_g, row 6 the order of σ_gj· (a negative ω
-  reverses it), rows 2, 3 and 5 Φ_g and (I − B_g); plus O12's row 7, ω_gj ≤ 0. A failing group
+  reverses it), rows 2, 3 and 5 Φ_g and (I − B_g); row 7 (Θ PSD, §5) is always `.` here, the
+  transformed table holding no ptype 10 row; plus O12's row 8, ω_gj ≤ 0 (row 7 until 2026-11-24,
+  moved when Module 7 appended Θ PSD as row 7; owner, 2026-11-24). A failing group
   is reported as Module 7's notes under that group's heading, only where it fails; nothing is
   refused and nothing is stored (no `e()` change). D11's admissibility trigger is not built at
   G > 1. `dwlsmv_mg_admissible()`, `test_mg_admissible.do`.
@@ -1860,7 +1890,8 @@ For a binary $x_k$ it
   $\rho = \operatorname{offdiag}\{\Lambda(I-B)^{-1}\Psi(I-B)^{-\top}\Lambda'\}$, with
   $\operatorname{Var}(y^*\mid x) = 1$. Θ stays derived. A factor that any $x$ predicts is
   endogenous, so `unitvariance` fixes its disturbance ψ, as everywhere else.
-- **θ order.** Blocks τ, λ, β, γ, κ, ψ, ν, ω, α (ptypes 4, 1, 3, 8, 9, 2, 5, 6, 7). γ is ordered by
+- **θ order.** Blocks τ, λ, β, γ, κ, ψ, ν, ω, α, then `rescov` (ptypes 4, 1, 3, 8, 9, 2, 5, 6, 7,
+  10; ptype 10 last, D2). γ is ordered by
   (factor, covariate) and κ by (indicator, covariate), each in declaration order. A model without
   covariates has empty γ and κ blocks, so every existing θ is unchanged. The threshold block of Δ
   stays the identity, with or without κ (`@sec-condx` (d)), at a single group.
@@ -2570,8 +2601,8 @@ differentiated. Same shape as Gate 3's lookup-table result: a large part of what
 is structural. Validate against the numerical version before trusting an analytic
 one.
 
-*Design note for a v2 extension (Module 12).* The same modification-index consideration as Module
-3: Sörbom's method needs $\Delta$ columns for parameters that are fixed in the current model.
+*Design note for Module 12 (the indices are specified there, 2026-12-02).* The same modification-index consideration as Module
+3: the indices need $\Delta$ columns for parameters that are fixed in the current model.
 Write the derivative routine to take a parameter *set* rather than assuming "the free ones," so a
 column can be requested for a fixed parameter without restructuring it. Again: not a v1 feature,
 just a v1 shape.
@@ -2616,6 +2647,21 @@ variances, implied covariance matrices positive definite, factor correlations wi
 $(I - B)$ nonsingular, thresholds still ordered; under multiple groups (0.3.0, §4.8 O12) also
 every free scale factor $\hat\omega_{gj} > 0$. Surface these as diagnostics rather than silently
 accepting an inadmissible solution.
+
+*Residual covariances (D1, owner, 2026-11-22; derivation `@sec-rescov`).* With `rescov` rows, Θ
+has off-diagonal elements and can fail to be positive semidefinite while $\Sigma^*$ is positive
+definite. **Θ PSD and $\Sigma^*$ PD are flagged as separate conditions**, so the note names the one
+that failed; since Θ PSD with Φ PSD makes $\Sigma^*$ PSD, a $\Sigma^*$ failure with Θ PSD arises
+only at a singular edge or when Φ fails (its own flag). `dwlsmv_admissible()` gains row 7, *Θ not
+positive semidefinite* (value: Θ's smallest eigenvalue, flagged when below 0; i, j: 0, 0),
+appended so rows 1–6 keep their positions; `dwlsmv_mg_admissible()`'s ω row becomes row 8 (owner,
+2026-11-24). Row 4 tests $\Sigma^*$ with each ptype 10 row's $\theta_{jk}$ on its pair, free or
+fixed, as $\sigma(\theta)$ is built (RC1). `dwlsmv_admissadvice()` writes its note; no struct field.
+Row 7 is `.` (not
+evaluated) when the table holds no ptype 10 row, where Θ is diagonal and row 1 is the whole
+condition (main session's reading of D1, 2026-11-23, not an owner decision). Boundary inference is
+handled separately; the interior-solution wording for SEs and $T_3$ carries over. Row 7 fires D11's
+marker-recovery trigger like any other flag (D7, owner, 2026-11-23; trigger text unchanged).
 
 *How it is surfaced (decided 2026-09-23).* Every condition is a function of $(\theta, $ the
 parameter table, the index map$)$, so the verdict is **derived, not stored**: `dwlsmv_admissible()`
@@ -2858,13 +2904,36 @@ arrow direction), and a model ports exactly as sem reads it.
   `metric unitvariance F`; other fixed values become `fixed <v>` lines; a covariance fixed at 0
   is absent from `e(b)`, as it is absent from the canonical form. sem's own constraint and a
   user's `@1` produce the same row, so translation does not record which the user wrote; the
-  canonical form is the same either way. Indicator error variances are Θ and are dropped.
+  canonical form is the same either way. Indicator error variances are Θ's diagonal and are
+  dropped. **A residual covariance among indicators** (D9, owner, 2026-11-23) translates
+  directly: `cov(e.y1*e.y2)` becomes `rescov y1 y2 free`; a nonzero `@v` becomes
+  `rescov y1 y2 fixed v`; `@0` writes no row (sem drops a 0-fixed path from `e(b)`'s stripe, and
+  an absent pair is 0). An equality constraint through it stays refused as a multi-coefficient
+  constraint (rc 198). No `residcov()` option is offered. **sem's stripe, established 2026-11-24** (StataMP 18,
+  `tools/probe_d9_rescov_stripe.do`): `/cov(e.ya,e.yb)` with `ya` the indicator earlier in
+  `e(oyvars)`, whichever order the user wrote; `@v` is a one-coefficient `e(Cns)` row; `@0`
+  drops the column; under `group()` the name carries the group tag, `/cov(e.y1,e.y2)#1bn.grp`.
+  sem also accepts `cov(e.y1*e.F2)` beside `(F2 <- F1)`, a covariance of an indicator's residual
+  with a factor disturbance; it is outside the canonical grammar and refused, rc 198, its own
+  message (D8a). **With an `efa()` block** a residual
+  covariance is refused, rc 198, its own message and exact-rc test (D5, owner, 2026-11-22: the
+  derivation does not cover rotated blocks, `@sec-rescov` scope): "residual covariances are not
+  available with efa() blocks in this version. No model was fitted." The refusal applies to any
+  residual covariance in a model with an `efa()` block, not only to one on a block's indicator
+  (main session's reading, 2026-11-23: the rotation SE argument was derived with no free
+  $\theta_{jk}$ anywhere in the model; narrowing it later moves nothing).
 - **What sem refuses** reaches the user as sem's message and rc 498, and it already covers two
   of this specification's rules: `var(F@1)` on an endogenous factor (a total variance) and any
-  covariance with an error term, including `cov(F1*e.F2)` (D4). **What sem accepts and v1a
-  does not** — residual covariances among indicators (v1b), multi-coefficient constraints,
-  more than one group, anything else outside the canonical grammar — Module 11 detects in `e()`
-  and rejects (rc 198, D8a). **More than one group** is refused (decided 2026-10-05). The
+  covariance with an error term, including `cov(F1*e.F2)` (D4). **What sem accepts and this
+  version does not** — multi-coefficient constraints, more than one group, anything else outside
+  the canonical grammar — Module 11 detects in `e()` and rejects (rc 198, D8a). **A residual
+  covariance with more than one group** (`group()` or `invariance()`) is refused by its own check
+  and message, rc 198, before the general multigroup paths (decision 2, an intentional scope
+  boundary): "residual covariances among indicators are not available with more than one group
+  in this version. No model was fitted." The message names the scope only; it says nothing about
+  how a grouped residual covariance would be scaled or constrained (RC10's ω placement and
+  cross-group ties are open). Module 3 backs it at rc 3498 (G7). Both tested at the exact rc.
+  **More than one group** is refused (decided 2026-10-05). The
   contract is that `group()` is unsupported, and how the refusal is reached is an
   implementation detail. sem's `group()` runs on the dummy, so the refusal does not depend on
   the user's grouping. The dummy is integer-coded (below) so that sem accepts the group
@@ -3056,6 +3125,7 @@ row, column), not from the user's text and not from sem's stripe:
 | ψ, variance | `/var(F)` exogenous; `/var(e.F)` endogenous | `ptype` 2, diagonal |
 | ψ, covariance | `/cov(Fc,Fr)`, column factor first, `e.` on each endogenous factor | `ptype` 2, lower triangle |
 | τ | `/y:cut1` … `/y:cut(K−1)` (gsem's convention for an ordinal outcome) | `ptype` 4 |
+| residual covariance | `/cov(e.yc,e.yr)`, column indicator first, as ψ's covariance (sem's own name, established 2026-11-24, `tools/probe_d9_rescov_stripe.do`; D9) | `ptype` 10, lower triangle |
 
 - **Endogenous** means the factor has a β row in the parameter map — Module 3's reading, as
   §4.8 requires — so a ψ name always says ψ: an endogenous factor's variance, free or fixed, is
@@ -3104,6 +3174,17 @@ history.
   rclass helper it calls last (`tools/probe_eclass_rreturn.do`, StataMP 18). Declined: (a) display
   only, (b) `e(b_std)` stored (a derivable quantity that can go stale). Not established: estout's
   layout of rows `e(b)` lacks (the Θ rows); the optional `tools/` diagnostic shows it.
+- **Residual covariances (decided 2026-11-24, owner).** A `rescov` row (ptype 10, `@sec-rescov`) appears
+  in the standardized table as the **residual correlation** $g_{jk}=\theta_{jk}/\sqrt{\theta_{jj}\theta_{kk}}$,
+  with $\theta_{jj}=1-(\Lambda\Phi\Lambda^\top)_{jj}$ derived, under the same `e(b)` name as the
+  unstandardized row (`/cov(e.y1,e.y2)`), as `sem, standardized` and lavaan's `std.all` show it. Every other
+  standardized value is unchanged by a `rescov` row. Its SE is delta-method with
+  $\partial g_{jk}/\partial\theta_{jk}=1/\sqrt{\theta_{jj}\theta_{kk}}$ and the $\theta_{jj},\theta_{kk}$ terms
+  of the $\Theta$ rows; thresholds contribute nothing; a fixed `rescov` has no Jacobian column but a nonzero
+  standardized value and SE (only one fixed at 0 is a constant row, and sem drops that one, so it has no
+  row). $g_{jk}$ and its SE are missing when $\theta_{jj}\le0$ or $\theta_{kk}\le0$, each tested separately
+  (main session, 2026-11-24, a mechanical display choice). Derivation: `@sec-standardize-rescov`, chunk run
+  2026-11-24.
 - **Release.** Standardized estimates with delta-method standard errors were required before
   release and were built in this order, all three landing 2026-10-05: (1) the standardization map $g(\theta)$ and its Jacobian $J_g$
   in the derivation, with executable verification (**landed 2026-10-05**, derivation
@@ -3124,15 +3205,39 @@ history.
   parameterization, Case E, both metrics): `std.all` equals `std.lv` — estimates identically,
   standard errors to $2.5 \times 10^{-12}$ — as unit-variance $y^*$ implies. The fixture may use
   either; the derivation states which (`std.all`).
-- **Factor `~~` rows (decided 2026-10-05).** The row is $\psi_{fg}/(s_fs_g)$, lavaan's `std.all`
-  convention. For an endogenous factor's own row that is $1-R^2_f$, shown as such. In the
-  correlated case (both factors exogenous) it is $r_{fg}$, shown as the factor correlation;
-  $r_{fg}$ for a pair involving an endogenous factor is not shown.
+- **Factor `~~` rows (decided 2026-10-05; off-diagonal row amended 2026-12-03, owner, stop/go B
+  point 10).** A diagonal row is $\psi_{ff}/s_f^2$: for an endogenous factor that is $1-R^2_f$, shown
+  as such. An off-diagonal row is the **disturbance correlation**
+  $\rho_{fg}=\psi_{fg}/\sqrt{\psi_{ff}\psi_{gg}}$, a function of $\Psi$ alone, lavaan's default
+  `std.all` (`cov.std = TRUE`). When both factors are exogenous ($\Phi=\Psi$ on the block) it equals
+  the factor correlation $r_{fg}$ and the old row; for two endogenous factors it is their partial
+  correlation given the predictors, and differs from both. $r_{fg}$ for a pair involving an
+  endogenous factor is not shown. Its SE is delta-method with
+  $\partial\rho_{fg}/\partial\psi_{fg}=1/\sqrt{\psi_{ff}\psi_{gg}}$,
+  $\partial\rho_{fg}/\partial\psi_{ff}=-\rho_{fg}/(2\psi_{ff})$ and symmetrically for $\psi_{gg}$;
+  every $\tau$, $\lambda$ and $\beta$ column is exactly zero. Under unit variance $\psi_{ff}$ and
+  $\psi_{gg}$ are fixed at 1, so $\rho_{fg}=\psi_{fg}$ and its SE is that of $\hat\psi_{fg}$. **Domain
+  (owner, 2026-12-03):** $\rho_{fg}$ and its SE are missing unless $\psi_{ff}>0$ and $\psi_{gg}>0$,
+  each tested separately, as the `rescov` row below and Module 12's sEPC; no other row is affected.
+  ($\Phi_{ff}>0$ does not imply $\psi_{ff}>0$ for an endogenous factor, and the bare formula is
+  finite when both are negative.) A convention, not a reproduction of lavaan, whose behaviour at
+  $\psi_{ff}\le0$ is not established. At $G>1$ the row is group $g$'s own (SG8). The previous row,
+  $\psi_{fg}/(s_fs_g)$ with total SDs (lavaan's `cov.std = FALSE`), is superseded; for an exogenous
+  pair the two agree, so the D7 fixture's Case E fits are unchanged (H9 of the derivation). Derivation: `@sec-standardize-psi`, chunk run
+  2026-12-03. The tier-2 fixture with an endogenous pair is Case I's (*Fixture writer*, below;
+  2026-12-03). **Built 2026-12-03** in `dwlsmv_m11_std.mata` (`test_standardized.do` checks
+  1I, 2I, 6, 7); the help says so (*Standardized estimates*, 2026-12-03).
 - **Fixture writer (decided 2026-10-05).** The D7 fixture is its own generator,
   `fixtures/generate/80_lavaan_standardized.R`, with its own manifest, written with
   `write_csv_lf()` (LF on every platform), columns `est_std` and `se`; it covers Case E's
   structural and equivalent correlated models under both metrics. **Landed 2026-10-05**
   (`fixtures/expected/lavaan_case_E_standardized.csv`, `fixtures/MANIFEST_lavaan_std.json`).
+  **Case I added 2026-12-03** (point 10): F2 <- F1, F3 <- F1, `f2 ~~ f3` and the equivalent
+  correlated model, both metrics, in `fixtures/expected/lavaan_case_I_standardized.csv`, same
+  columns, same manifest; its `f2~~f3` row is the disturbance correlation (lavaan's default
+  `cov.std = TRUE`). The robust.sem bread is pinned to `information.bread = "expected"`, the
+  estimator's bread (lavaan 0.7-3's default is "observed"); with it the Case E file is
+  byte-identical to its lavaan 0.7.2 file.
 - **Stopgap for beta testers** (help file). Once `e(b)` and `e(V)` are posted (D5), `nlcom`
   applies the delta method itself. For a marker-identified exogenous factor,
   `nlcom _b[y2:F1]*sqrt(_b[/var(F1)])`. For an endogenous factor the total variance must be
@@ -3206,12 +3311,17 @@ the name to another program), a sub-option `stage1(keepbound)` (would set a patt
   the normalized residuals $e_k/\sqrt{\hat\Gamma_{kk}/N}$, diagonal missing, **missing at a
   repaired (one-empty-cell) pair and at a pair held at $\pm B$** (SR4, O1/O2), with no special case
   for small $\lvert e_k\rvert$ (O7). Rows and columns are named by the indicators in `e(indicators)`
-  order. Posted under the fit indices' rule (SR5): a converged single-group fit with no covariate,
+  order. A pair with a free `rescov` keeps its computed, near-zero residual in `e(Resid)` and
+  `e(Nresid)` and in SRMR, divisor $P+p$ unchanged; e() shapes are unchanged (D6, owner,
+  2026-11-23). The help says the freed pair's residual is zero against the polychoric that enters
+  the fit. lavaan's convention for freed pairs is a validation item, not a reason to change this. Posted under the fit indices' rule (SR5): a converged single-group fit with no covariate,
   `efa()` included (rotation-invariant, SR6), an inadmissible converged fit included (O3), and at
   $df=0$ the computed values (O4). **Not posted** (omitted, not missing) for a fit that did not
   converge, a conditional fit, or $G>1$. Computed at fit time from Stage 1 (`dwlsmv_m11_resid`);
   a replay shows what was posted. The normalized residual is descriptive, for ranking pairs within
   a fit; it is not a test statistic and no cutoff is attached (SR2, decision 4).
+- **`e(MI)`** (built 2026-12-02, `test_mi_post.do`): posted only when `mindices` was given and the fit
+  converged. Contents, missing codes and behavior: Module 12 *Modification indices*.
 - **For `difftest`'s refit** (single-group fits, 2026-10-23; Module 12 *Architecture*):
   `e(canon)`, `e(keepbound)`, `e(datasignature)`, `e(datasignaturevars)`. No Stata version,
   edition or OS is posted (decided 2026-10-23, user). **At $G>1$ (2026-10-31):** `e(canon)` and
@@ -3286,6 +3396,8 @@ diagnosis).
     and the interval missing where the SE is 0.
   - `e()` is never reposted, so `lincom`, `test` and `nlcom` are untouched. Tested by
     `tests/unit/test_ctab.do`.
+- **The modification-index table** (built 2026-12-02), when `e(MI)` is posted, goes between
+  the coefficient table and the notes block; layout in Module 12 *Modification indices*.
 - **After the coefficient table, one notes block,** in this order: the `keepbound` footnote, the
   near-bound note, the admissibility notes (Module 7), Module 10's diagnostic notes. Text that
   bears on whether to trust the fit sits in one place.
@@ -3319,6 +3431,9 @@ diagnosis).
   not redisplayed: its near-bound and diagnostic content comes from Stage 1 and Module 10
   results that `e()` does not carry (D8d). Tested by `test_dwlsmv_gaps.do` G7 and
   `test_dwlsmv.do` check 9.
+- **Replay and `mindices` (built 2026-12-02).** The replay shows the modification-index
+  table whenever `e(MI)` is posted and accepts `mindices` and `minchi2(#)`; without `e(MI)` either option
+  is rc 198 with a message to refit with `mindices` (Module 12 *Modification indices*).
 
 **D8f, the lavaan/Mplus difference (decided 2026-10-04).**
 - **A help section, "Comparison with lavaan and Mplus",** holds every cross-software fact: that
@@ -3343,8 +3458,10 @@ canonical text: "Factor F has no fixed scale: fix one of its loadings at 1, e.g.
 
 **Non-convergence is an inference boundary (owner, 2026-11-18).** Inference is reported only for a
 converged solution. A Stage 2 fit that does not converge is still posted, for inspection (posting it
-was decided 2026-10-04; refusing to post stays rejected), but without inference, whatever the fit:
-CFA or `efa()`, one group or several, with or without a covariate. A fit whose final DWLS run did not
+was decided 2026-10-04; refusing to post stays rejected), but without inference, whatever kind of
+fit it is among those Module 11 accepts: CFA or `efa()`, one group or several, with or without a
+covariate. (This lists fit kinds; it does not combine them. `efa()` on a conditional fit stays
+refused at rc 198, *Conditional covariates* above.) A fit whose final DWLS run did not
 converge (`e(converged)` = 0) posts:
 - `e(b)`, the last iterate (for `efa()`, its rotation), and `e(Cns_b)`, the fixed-parameter rows
   (Stata reserves `e(Cns)` and refuses it without `e(V)`; probed 2026-11-14);
@@ -3561,7 +3678,11 @@ and a reverse-coded marker fit both reach the same T3.
     - only bread row 3, numerical rank, fires it. Row 2, a zero column, does not.
 
     A converged but inadmissible first fit, such as a genuine Heywood case, is recovered too.
-    Its note says what fired.
+    Its note says what fired. Θ-PSD (admissibility row 7) fires it like any other flag (D7, owner,
+    2026-11-23). ptype 10 rows, free or fixed at any value, do not affect eligibility and pass
+    through the marker-to-unit-variance transform unchanged ($\theta_{jk}$ is invariant under
+    factor rescaling, `@sec-rescov`). Not established: whether a non-PSD Θ ever comes from the
+    start trap, or whether recovery ever repairs one.
   - The notes block, first in D8e's order (wording 2026-10-07, the user's). `<what fired>` lists
     the causes: "did not converge", "was not admissible", "could not determine all parameters
     reliably (the information in the fit was insufficient)" (the bread's numerical rank;
@@ -3624,21 +3745,21 @@ conventions and must not leak downward:
   which parameter that fixes. Section 4.8 assigns that expansion to Module 3, because the
   disturbance-versus-total reading depends on the model graph.
 
-**Residual covariances among indicators (`residcov(b e)`) are phased to v1b, not v1a.** The
-original call was to support them from the start; on reflection, deferring them is the better
-call, for a specific implementation-risk reason: residual covariances add a real complication
-(keeping $\Theta$'s off-diagonal block admissible, per Module 7's admissibility check) at exactly
-the point where the base backend — Modules 2–10 — is least proven. Splitting it out:
+**Residual covariances among indicators (specified 2026-11-23; derivation `@sec-rescov`; gate
+package E-120).** They were phased out of v1a so that a
+residual-covariance bug never competed with a base-estimator bug; v1a is now a proven backend, and
+the gate passed stop/go B on 2026-11-23. This paragraph previously said the syntax and Θ's
+admissibility handling were already designed; they were not (no canonical directive existed, and
+Module 7 tested only Θ's diagonal), and the `residcov()` option it named is not offered. What is
+specified:
 
-- **v1a:** no residual covariances — measurement paths, factor-to-factor regressions and the
-  metric choice only. This is what Modules 0–11 should target first, validated end to end
-  (Section 7) before anything else is added. Note that the canonical form of Section 4.8 has no
-  residual-covariance directive either, so v1a's scope is enforced at the seam rather than only at
-  the surface.
-- **v1b:** add residual covariances once v1a passes its full validation suite. The syntax and the
-  underlying $\Theta$ admissibility handling were already designed above and in Module 7 — v1b is
-  "turn it on and validate it," not a redesign — but it only starts once v1a is a proven backend,
-  so a residual-covariance bug is never competing for attention with a base-estimator bug.
+- **Canonical form:** `rescov`, ptype 10, θ's last block (Section 4.8; G6 for groups).
+- **Surface:** sem's own `cov(e.y1*e.y2[@v])` (Module 11, *Translation*).
+- **Admissibility:** Θ PSD and $\Sigma^*$ PD as separate conditions (Module 7, D1).
+- **Scope:** one group, single-group CFA and configural longitudinal models (D4), conditional mode
+  included (D5); `efa()` blocks refused unless the derivation covers them (D5). More than one group
+  is refused at rc 198 and backed at rc 3498 (decision 2); the grouped θ position is nevertheless
+  fixed (G6), so lifting that refusal moves nothing.
 
 **Observed exogenous covariates (an observed `x` predicting a factor) are out of scope for v1.** The
 tempting argument for allowing them — recorded because it is wrong in an instructive way, and
@@ -4050,8 +4171,9 @@ release (decided 2026-09-26):
     status, because it is a rotation failure at 6 processors and a non-converged fit at 4. Not certified: that any column identifies the number of
     factors; that the usual RMSEA and CFI cutoffs mean anything for WLSMV EFA; the multiple-group
     non-convergence path (G > 1 is not supported).
-- **Later:** EFA blocks inside SEM (release C), then target rotation and multiple groups
-  (formerly grouped as "v3").
+- **Later:** EFA blocks inside SEM (release C, 0.9.0), then several blocks and multiple groups
+  with ESEM, both required for 1.0.0; target rotation after 1.0.0
+  (planned). Formerly grouped as "v3".
 
   **Architecture principles for the full multiple-group module (direction only; recorded
   2026-10-10, user).** These set direction. They reopen nothing decided for 0.3.0: O2, O3 and O4
@@ -4583,22 +4705,141 @@ $$M_1 = \big(P_1 - P_1 H (H'P_1H)^{-1} H' P_1\big)\, V_1$$
   For consistency with a $T_3$ v1, apply the scale-and-shift instead, as the 2010 note's Section 4
   directs.
 
-- **Modification indices (v2).** For a scaled statistic the modification index is the ordinary
-  Sörbom (1989) index **multiplied by $a$** — the same $a$ Module 9 already computes. The
-  justification, from the 2010 note's Section 5, is that $a$ and $b$ are functions of averages of
-  eigenvalues and freeing one parameter essentially removes one eigenvalue, which barely moves an
-  average.
+- **Modification indices (0.8.0; specified 2026-12-02; BUILT 2026-12-02 except `estat mindices`; help text drafted 2026-12-03).** Derivation: `@sec-mi`. Owner
+  decisions: stop/go A (D1–D5), stop/go B, and the spec step (2026-12-02),
+  E-121. This replaces the earlier text, which had Sörbom's
+  index times $a$: $a$ is one constant per fit and the correction is per candidate (MI5, MI6).
 
-  The cost is not in the scaling but in the ordinary index: Sörbom's method needs first and second
-  derivatives of the fit function with respect to parameters that are **fixed** in the current
-  model. That is the requirement the Module 3 and Module 6 design notes exist to keep reachable.
+  - **Scope.** One group, no `efa()` block, with or without one covariate. One candidate at a time
+    (one degree of freedom). Not in scope: joint tests, rotated-block candidates (release C),
+    $G>1$ and invariance candidates (ν, ω, α).
+  - **The statistic** (MI1–MI5). With $e=s-\sigma(\hat\theta)$, $W=W_D$ (Section 4.9's convention),
+    $\Delta_\omega$ the candidate's column at $(\hat\theta,0)$,
+    $P=\Delta_\theta(\Delta_\theta'W\Delta_\theta)^{-1}\Delta_\theta'W$ and $d=(I-P)\Delta_\omega$:
+    $$RS=\frac{(N-1)\,(d'We)^2}{d'W\hat\Gamma Wd},\qquad p=\Pr(\chi^2_1>RS),\qquad
+      \mathrm{EPC}=\frac{d'We}{d'Wd},\qquad \mathrm{sEPC}=s(\hat\theta,0)\cdot\mathrm{EPC}.$$
+    The numerator is $d'We$, never $\Delta_\omega'We$ (stop/go B, 1 and 8). All rows of $s$ enter: a
+    routine that uses the correlation block alone is right without a covariate and wrong with one
+    (MI18). $P$ uses $\Delta_\theta$ only, never another candidate's column (MI13). The naive
+    $MI_0$ is not reported (D1). $N-1$ is the multiplier of $T$ (MI7).
+  - **sEPC** (MI11) is first order, at the fitted model's variances: loading $\sqrt{\Phi_{ff}}$; path
+    $\sqrt{\Phi_{ff}/\Phi_{tt}}$; residual covariance $1/\sqrt{\theta_{jj}\theta_{kk}}$, missing unless
+    $\theta_{jj}>0$ and $\theta_{kk}>0$, each tested separately (the factor variances in the other
+    three scales are guarded the same way; main session, 2026-12-02); factor covariance
+    $1/\sqrt{\psi_{ff}\psi_{gg}}$, the disturbance correlation (stop/go B, 10), the scale of D7's
+    off-diagonal ψ row as amended 2026-12-03, with the same guard. With
+    a covariate sEPC is missing: the standardized solution is not derived there (MI18).
+  - **Candidates** (D5 S2). An **absent** pair, or a row fixed at 0, of these classes, in θ's order:
 
-  Two caveats to carry into the command's documentation, both from the note itself. The constant
-  $a$/$b$ assumption "may not be appropriate, such as when the degrees of freedom is small." And
-  more bluntly: modification indices, *even unscaled*, do not provide a precise value nor bound
-  the approximation error, so their use "should be limited to an exploratory phase in the model
-  building rather than used as evidence for model fit." If this ships, that belongs in the help
-  text, not buried in a methods appendix.
+    | Class (ptype) | Candidate | Not a candidate |
+    |---|---|---|
+    | loading (1) | indicator × factor | — |
+    | path (3) | ordered factor pair | one that closes a cycle with the fitted paths |
+    | factor covariance (2) | unordered factor pair, one row | — |
+    | residual covariance (10) | unordered indicator pair, one row | — |
+
+    A parameter fixed at a nonzero value, a ψ diagonal, a metric row, a threshold and ptypes 5–9 are
+    never candidates. **The surface rule (owner, 2026-12-02, points 16 and 17):** a path or factor
+    covariance is a candidate only if the table with that row freed has no free or nonzero-fixed ψ
+    between an exogenous and an endogenous factor, because `sem` refuses that model (Module 11 D4).
+    Endogenous means having a β or γ row that is free or fixed at a nonzero value, the candidate's
+    included. γ counts because `sem` counts it (owner, 2026-12-02, step 4; `tools/probe_mi_gamma.do`,
+    StataMP 18 and 16.1, same return codes). A factor `sem` reads as endogenous only through a path written `@0`
+    (no row of the table) is endogenous too (owner, 2026-12-02, step 6: the rule follows `sem`;
+    `test_mi_post.do` 13c, StataMP 18 and 16.1). In a CFA without a covariate and with every factor covariance free,
+    no path is a candidate.
+  - **The candidate table** (D2 (a)). A copy of the fitted `dwlsmv_parmap`, below the locked
+    boundary. An absent candidate is appended as a free row at 0; a written fixed-0 row is flipped to
+    free in place and not duplicated. Candidates take `fidx` npar + 1, npar + 2, …, so
+    `dwls_delta(θ̂ \ 0, copy, maps)` returns $[\Delta_\theta\ \Delta_{\omega_1}\cdots]$. The copy never
+    goes through `dwls_identify()`: it is generally rank deficient and may be jointly cyclic. The
+    metric is not re-expanded. **No locked signature, struct field, canonical form, θ order or e(b)
+    changes.** `dwls_delta()`'s use on the copy was gated by package §8 step 4's prerequisite test, which passes (2026-12-02, `test_mi_table.do`).
+  - **Admission** (MI14). Per candidate, on its own $[\Delta_\theta\ \Delta_\omega]$, never on the full
+    extended Δ: admissible if and only if the numerical rank is npar + 1. The cutoff is on singular
+    values relative to $\sigma_{\max}$, and is **1e-8**, fixed before the preregistered admission study, which passed 44 of 44 cells
+    (D5 S3; 2026-12-02, E-121). **The rank must be compared with npar + 1:** at $D=0$ the matrix has more columns than rows
+    and its $\min(\text{rows},\text{cols})$ singular values are none of them small, so a bare
+    $\sigma_{\min}/\sigma_{\max}$ test admits every candidate (MI17). **Route at df 0 (owner,
+    2026-12-02, step 4):** when Δ has fewer than npar + 1 rows, `dwlsmv_mi` marks every candidate
+    inadmissible from that count and calls no rank routine; `dwlsmv_numrank()`, which aborts on a matrix
+    with fewer rows than columns, is unchanged. Not claimed: that every
+    unidentified candidate falls in a derived pattern.
+  - **The denominator guard** (MI16; owner, 2026-12-02, Open point 2). For an admissible candidate
+    $q=d'W\hat\Gamma Wd/d'Wd\ (=1/c_\omega)$, which is scale-free. If $q\le m(m+1)\varepsilon$, with
+    $m$ the length of $s$ and $\varepsilon$ = `epsilon(1)`, RS and p are missing: the denominator is
+    not distinguishable from 0. The constant is a rounding budget, derived and not tuned. A small $q$
+    above it is reported as computed. The budget assumes Γ̂ accumulated with `quadcross()`. EPC stays.
+  - **Repaired pairs and pairs at the bound** (MI15; owner, 2026-12-02, Open point 3). For the residual
+    covariance candidate **at such a pair**, RS and p are missing; EPC and sEPC stay. A footnote names
+    the pair and says the other indices also use its correlation and its entries of Γ̂. The second
+    part prints whenever the fit has such a pair and df > 0, also where its candidate has no `.b` row (the
+    covariance is free, fixed, or `.r` or `.d`); those pairs are then named in a list of their own (owner,
+    2026-12-02, step 6). The display reads the pairs from `e(Nresid)`'s off-diagonal missings. Reason: that RS
+    is $(N-1)e_r^2/[(I-P)\hat\Gamma(I-P)']_{rr}$, so it inherits the scale that keeps `e(Nresid)` missing
+    there (SR4). Measured, conditional on exactly one repaired pair (two designs, report only): it
+    rejects at .139 and .116 at nominal .05 (controls .048, .053). **Limit, stated in the help:** a
+    candidate equivalent to it keeps the same number. Γ̂ is not changed for the index. The pair is
+    derived from $(Y,K)$ and `stage1.bound`, as for `e(Nresid)`; a conditional fit has none.
+  - **Low degrees of freedom** (MI17; owner, 2026-12-02, Open point 6). $D=0$: no candidate is
+    admissible; `e(MI)` is posted with every statistic missing and one line replaces the table. $D=1$:
+    every admissible RS equals $T_3$; the values are shown with one line under the table saying so. EPCs
+    are not tied.
+  - **Surface** (D4 (c)). `dwlsmv …, mindices [minchi2(#)]`. `minchi2()` (`sem`'s `estat mindices` name
+    for the same filter) is a display filter: rows with RS ≥ #, default `invchi2tail(1, .05)`, # ≥ 0;
+    it never changes `e(MI)`. Replay shows the table whenever `e(MI)` is posted and accepts `minchi2()`
+    and `mindices`. Refusals, each rc 198 with its own message before anything is fitted: `mindices` with
+    `efa()`; `mindices` with `group()` or `invariance()`; `minchi2()` without `mindices`; an
+    invalid `minchi2()`. On replay without `e(MI)`, either option is rc 198 with a message to refit with
+    `mindices`. The canonical grammar (Section 4.8) gains nothing.
+  - **`e(MI)`**, posted **only** when `mindices` was given and the fit converged (an inadmissible
+    converged fit included); otherwise absent, never an empty placeholder. A fit that did not converge
+    prints a note. One row per candidate, all of them, in the class order above, then by
+    (`row`, `col`) within the class. Seven columns:
+
+    | Column | Content |
+    |---|---|
+    | `class` | the ptype: 1, 3, 2 or 10 |
+    | `row`, `col` | the endpoints, as `dwlsmv_parmap`'s `row` and `col` |
+    | `mi`, `p` | RS and its p-value |
+    | `epc`, `sepc` | EPC and sEPC |
+
+    Row names are D6's `e(b)` names for the freed parameter in the extended model (so `/cov(e.F2,e.F3)`
+    between endogenous factors), set with `st_matrixrowstripe()`. Why a value is missing is its missing
+    code, not a column, the first that applies: `.r` not identified (all of `mi p epc sepc`); `.d`
+    denominator (`mi p`); `.b` repaired pair or pair at the bound (`mi p`); `.s` no standardized value
+    (`sepc`). Verified on StataMP 18 and 16.1 that such row names and
+    `.a`–`.c` pass through `ereturn matrix` and `estimates store`/`restore` (`tools/probe_mi_stripe.do`), and
+    that 32-character variable names do on StataMP 18 (`test_mi_post.do` 34, 2026-12-03). On 16.1
+    `st_matrixrowstripe()` accepts them (the probe); check 34 is
+    **not run on 16.1**. If the candidates exceed `c(max_matdim)`, the fit is posted without
+    `e(MI)` and a note says so: the matrix is never truncated. The same holds for a model with no candidate at
+    all, since a Stata matrix has no zero-row form (main session, 2026-12-02; owner: no veto). No count or other MI scalar is stored.
+  - **`e()` behavior, each tested.** Absent without the option; a later estimation command replaces it;
+    `estimates store`/`restore` carries it; `difftest`, `standardized` and the other displays neither
+    read it nor depend on it.
+  - **Display.** After the coefficient table and before the notes block: one section per class, rows by
+    RS descending (ties in `e(MI)` order), columns RS, p, EPC, sEPC. Under it: how many candidates are
+    not identified, how many have no usable denominator, the repaired-pair footnote and the df = 1 line,
+    each only when it applies.
+  - **`estat mindices` (later, additive)** only displays `e(MI)` and never recomputes; without `e(MI)` it
+    exits with a message to refit. Whether the ado architecture can host an `estat` handler is not
+    established.
+  - **The help says:** the indices are exploratory. The 2010 note says modification indices, even
+    unscaled, "should be limited to an exploratory phase in the model building rather than used as
+    evidence for model fit." Its small-df caveat concerned the constant $a$, which is not used; how well
+    $\chi^2_1$ describes RS in small samples is **not established** (package §7's Monte Carlo reports it). Also:
+    why values differ from lavaan's `modindices()` (naive index; its EPC is ours times $(N-1)/N$); sEPC
+    is first order, not a refit's value; equivalent candidates have equal indices; no completeness
+    claim; the surface rule; low df; repaired pairs.
+  - **Tests** follow package §§7–8. From this step, added: the guard (`.d`) on an engineered singular Γ̂,
+    with a mutant that drops it; `.b` at the pair's own candidate on `emptycell`, with the equivalent
+    candidate still numeric; $D=0$ all `.r`, with a mutant that reads the unpadded ratio; $D=1$, every
+    admissible RS equal to `e(T3)`; a CFA with no path row; a path made inadmissible by the surface rule;
+    a conditional fit against a mutant that slices the correlation block; every refusal at its exact rc.
+  - **Cost of one rank decision per candidate** (measured 2026-12-02, StataMP 18, six processors, random
+    matrices of size rows × npar, candidates): 105 × 70, 130: 0.3 s; 270 × 140, 250: 2.1 s; 555 × 185, 490:
+    7.3 s, for the whole of `dwlsmv_mi`. A cheaper equivalent needs its own derivation and is not built.
 
 - **Multiple-group models (v2; 0.3.0 grammar specified in Section 4.8, not built).** What
   follows is the original framing; the design now lives in Section 4.8 (**Multiple groups**). Stage 1 runs unchanged on each group's own $(Y_g, K)$, so $s$ stacks the groups'
@@ -4612,10 +4853,17 @@ $$M_1 = \big(P_1 - P_1 H (H'P_1H)^{-1} H' P_1\big)\, V_1$$
   measurement invariance, must be derived and checked against the literature and against lavaan's
   `group.equal` behaviour before any code. This extension and DIFFTEST are what make invariance
   testing usable, so they should ship together.
-- **ESEM (release C of the 2026-11-16 plan, formerly "v3"):** an unrotated starting-value CFA (all indicators loading on all factors, reusing
-  Module 3's free/fixed table with cross-loadings freed), a rotation module (geomin default,
-  target rotation per Asparouhov & Muthén 2009), and a delta-method SE propagation layer (Jennrich's
-  approach) reusing the same Δ/Γ machinery from Modules 4 and 8.
+- **ESEM (release C of the 2026-11-16 plan, 0.9.0, formerly "v3"):** one ordinal exploratory
+  block inside a structural model, built on Module 12's release A machinery rather than a
+  separate one: Module 11 writes the block in its echelon canonical form (the rotation runs after
+  the fit; there is no separate starting-value CFA), the block is rotated by geomin, and its
+  standard errors are release A's bordered delta-method covariance (`@sec-rot-se`), on the Δ/Γ
+  machinery of Modules 4 and 8. Geomin is the only criterion toward 1.0.0; a named rotation
+  option with `geomin` the default is reserved in the 1.0.0 API, and target rotation (Asparouhov
+  & Muthén 2009) is deferred past 1.0.0. Scope and units:
+  E-108 §1 and §6; sessions and gates: E-122.
+  How the rotation carries β and Ψ through the joint transformation is release C's derivation
+  (C2), not yet done.
 - **Release B (2026-11-16 plan): second-order factors.** Conventions decided at unit B3 (owner,
   2026-11-19: every item as recommended in E-114 (the decision package) except
   B3.9, which the owner revised); derivation `@sec-second-order`; probes
@@ -4958,7 +5206,7 @@ malformed-user-input diagnostics into Mata, where `_error()` truncates
 destructively at 100 characters.
 
 *`dwls_identify()` returns fixed parameters as well as free ones.* Required by
-Sörbom modification indices (Module 12, v2), which differentiate with respect
+modification indices (Module 12), which differentiate with respect
 to currently-fixed parameters. This is a shape constraint accepted now because
 it costs one column now and a refactor of Modules 5–7 later.
 
@@ -4984,17 +5232,19 @@ signature three lines above its function cannot.
 | `dwlsmv_cellprob` | 2 | Cell probabilities by rectangle differencing |
 | `dwlsmv_cellprob_raw` | 2 | The same arithmetic without the abort on a non-positive cell; the root-finder's evaluator (`@sec-emptycells`, `@sec-rootfind`) |
 | `dwlsmv_dcellprob_rho` | 2 | Their ρ-derivative, via Plackett |
-| `dwlsmv_rootfind` | 2 | The internal root finder. Performs the walk, frontier bracketing, safeguarded Fisher iteration and endpoint verification; accepts the production score evaluator and, for internal testing only, an optional supplied bracket. Returns ρ̂, `status` and the evaluation count. `dwls_polychoric()` calls it with the production evaluator and no bracket. Its steps are `dwlsmv_rf_side` (walk and frontier), `dwlsmv_rf_end` and `dwlsmv_rf_check` (endpoint check), `dwlsmv_rf_taur` and `dwlsmv_rf_ulp` |
+| `dwlsmv_rootfind` | 2 | The internal root finder. Performs the walk, frontier bracketing, safeguarded Fisher iteration and endpoint verification; accepts the production score evaluator and, for internal testing only, an optional supplied bracket. Returns ρ̂, `status` and the evaluation count. `dwlsmv_polychoric_tab` (the core of `dwls_polychoric()`) calls it with the production evaluator and no bracket; Stage 1 calls it directly for the one-empty-cell refit Its steps are `dwlsmv_rf_side` (walk and frontier), `dwlsmv_rf_end` and `dwlsmv_rf_check` (endpoint check), `dwlsmv_rf_taur` and `dwlsmv_rf_ulp` |
 | `dwlsmv_rf_eval`, `dwlsmv_rf_evalp` | 2 | One evaluation at ρ: usability, S̄, the masked expected information c, and τ_S. `_evalp` takes the derivative routine as an argument (production passes `dwlsmv_dcellprob_rho`; only tests pass another). `dwlsmv_rf_dP` returns δ_P |
 | `dwlsmv_wmat` | 2 | The w-weights |
-| `dwlsmv_crosstab` | 2 | One pair's observed contingency table |
+| `dwlsmv_crosstab` | 2 | One pair's observed contingency table, validating both variables (`dwlsmv_catcounts`). `dwlsmv_crosstab_unchecked` is its count alone, after validation; only `dwlsmv_crosstab` calls it |
+| `dwlsmv_pairtabs` | 2 | Every pair's RAW table from (Y, map), as P pointers in pair order: blocks of one `cross(D, D)`, D the N × ΣK 0/1 indicator matrix (exact for integer counts; E-123). No missing-value handling, by design: Y must already be validated (Stage 1 refuses missing values per variable before any pair; zero indicator rows would be pairwise deletion). Every table must sum to N, else rc 3498, so an unvalidated Y fails loudly rather than giving a short table. Stage 1 builds them after its variables are validated and shares them between `dwlsmv_polychoric_tab` and `dwlsmv_psibar` (the binary pairs are also counted, validated, by `dwlsmv_emptycell_pairs`'s empty-cell screen); the one-empty-cell repaired table is a local copy, never stored there |
+| `dwlsmv_polychoric_tab` | 2 | The core of `dwls_polychoric()` on a counted table: root, status, and information quantities at ρ̂ with weights n/N. `dwls_polychoric()` counts (validating) and calls it |
 | `dwlsmv_emptycell1`, `dwlsmv_emptycell_repair`, `dwlsmv_emptycell_pairs` | 2 | The one-empty-cell pair (O6): whether a table is one (binary 2×2, exactly one empty cell); its keep-margins repair, c = 0.5; the P × 1 membership from `(Y, map)`, used by Stage 1, Module 10 and Module 11 |
 | `dwlsmv_pairinfo` | 2 | Fills u, I_rr, I_ra, I_rb at an explicit weight matrix — n/N ships, π is the oracle (§4.5.2) |
 | `dwlsmv_koff` | 4 | Row offsets into the stacked `psi_tau` block |
 | `dwlsmv_psi_tau_stack` | 4 | Builds that block from (Y, map) |
 | `dwlsmv_psi_rho_table` | 4 | One pair's ψ_ρ lookup — **the only place the propagation term lives** |
 | `dwlsmv_psi_matrix` | 4 | Gathers the N × D influence matrix by lookup |
-| `dwlsmv_psibar` | 4 | The §4.5.5 centring diagnostic, from cell counts |
+| `dwlsmv_psibar` | 4 | The §4.5.5 centring diagnostic, from cell counts; takes the raw pair tables of `dwlsmv_pairtabs` rather than recounting |
 | `dwlsmv_canon_lines` | 3 | Splits a canonical specification into directive lines; strips `#` comments and `char(13)` |
 | `dwlsmv_canon_find` | 3 | Position of a declared name in the factor or indicator list — where a user-facing name becomes a matrix subscript |
 | `dwlsmv_canon_status` | 3 | Reads `free [<start>] \| fixed <value>` off a directive, with the per-kind start-value defaults |
@@ -5038,6 +5288,11 @@ signature three lines above its function cannot.
 | `dwlsmv_resid` | 12 | Residual diagnostics (`@sec-resid-diag` SR1–SR4, 2026-11-22): `(st, rho, repaired)` → SRMR, and fills $E$ ($p\times p$, $r-\rho$, diagonal 0) and $Z$ ($p\times p$, $e/\sqrt{\hat\Gamma_{kk}/N}$, diagonal missing, missing where `repaired` or `st.bound` is 1); model-free (`rho`, $P\times1$ in pair order, from the caller). A conditional Stage 1, $p<2$, a length mismatch, a non-polychoric row at $T+k$, a missing $r$, $\rho$ or $\hat\Gamma_{kk}$, $\hat\Gamma_{kk}\le0$, flags not 0/1, or $N$ missing or not positive: rc 3498 |
 | `dwlsmv_resid_rank` | 12 | `(Z, k)` → up to $k$ rows $(i,j)$, $i<j$, of the pairs with a non-missing $Z$, by $\lvert z\rvert$ descending, ties by smaller $i$ then smaller $j$; none gives $0\times2$. A non-square $Z$, an asymmetric missing pattern, or $k$ missing or below 1: rc 3498 |
 | `dwlsmv_m11_resid` | 11 | `(st, fit, par, ind)`, called by `dwlsmv_m11_fit` on the unconditional path: for a converged fit, ρ from `dwls_model(θ̂)`, the repaired pairs from the recoded Y, then `dwlsmv_resid`; sets the locals `srmr`, `resid_m`, `nresid_m` (temporary matrix names, rows and columns the indicators) that `dwlsmv.ado` posts as `e(srmr)`, `e(Resid)`, `e(Nresid)`; empty for a fit that did not converge |
+| `dwlsmv_mi_table` | 12 | Built 2026-12-02 (`test_mi_table.do`); called by `dwlsmv_m11_mi`. `(par \| sem)` → the candidate copy of the parameter table (`sem`, optional, one value per factor: 1 where `sem` reads the factor as endogenous; `dwlsmv_m11_mi` always passes it): absent candidates appended free at 0, written fixed-0 rows flipped in place, `fidx` from npar + 1; the surface rule and the cycle exclusion applied; never passed to `dwls_identify()` |
+| `dwlsmv_mi` | 12 | Built 2026-12-02 (`test_mi.do`); called by `dwlsmv_m11_mi`. From $(e, \Delta_\theta, \Delta_\omega\text{ columns}, \hat\Gamma, N)$ → candidates × (RS, p, EPC): admission per candidate by `dwlsmv_numrank()` against npar + 1, the row count alone at df 0, the denominator guard; `.r` and `.d` as in `e(MI)`; all rows of $s$; model-free. Contract violations: rc 3498 |
+| `dwlsmv_m11_mi` | 11 | Built 2026-12-02 (`test_mi_post.do`). `(st, fit, par, ind, fac, endo, cvn, maxdim)`, called by `dwlsmv_m11_fit` when its optional last argument `mi` is 1 (option `mindices`), on the ordinary and the conditional path. For a converged fit: builds the table, calls `dwls_delta()` and `dwlsmv_mi`, adds sEPC, `.b`, `.s` and the row names, and sets the local `mi_m` (the temporary matrix `dwlsmv.ado` posts as `e(MI)`) or `mi_why` (`dim`: more candidates than `maxdim`, `c(max_matdim)` in production; `none`: no candidate) |
+| `dwlsmv_m11_mitab` | 11 | Built 2026-12-02 (`test_mi_post.do`). `(minchi, linesize)`: prints `e(MI)`, at estimation and on replay, from `e(MI)` and `e(df_T3)` alone; `minchi` missing means `invchi2tail(1, .05)`. Changes neither `e()` nor `r()` |
+| `dwlsmv_m11_stripe` | 11 | Moved out of `dwlsmv_m11_fit` unchanged, 2026-12-02: `(par, map, ind, fac, endo, cvn)` → the D6 names (nall × 2), used for `e(b)` and, on the candidate copy with the fitted model's `endo`, for `e(MI)` |
 | `dwlsmv_dtrefit` | 12 | DIFFTEST check 6's comparison of a refit's (`e(b)`, `e(T3)`, `e(bound)`, `e(df_T3)`) with the stored values: $\max_i |x_i-y_i|/(1+|y_i|) \le$ tol for `e(b)` and `e(T3)`, `e(bound)` identical, `e(df_T3)` equal, a missing `e(T3)` refused; rc 3498. tol is an argument; a missing or non-positive tol is refused |
 | `dwlsmv_sens` | 12 | **Diagnostic only** for the check 6 G > 1 investigation (built 2026-10-14, `test_sens.do`). No production path calls it, and it changes no tolerance. `(f, step, epsV, A, c, nu \| ds, eps)` → npar × 6 in check 6's units: κˢ and κʷ (S1 per unit perturbation); $S^{(C)}$ (S3(4), needs the measured last step); the S4(b) stopping envelope; $S^{(A)}$ from measured $(ds, \varepsilon)$, else missing; and the $S^{(D)}$ envelope (S5(c), with epsV the evaluation accuracy of $V$, an argument with no default). Fills $A=J^{-1}\Delta'W$, $c$ and $\nu$. $J=P-R$, with $R$ a central difference of $\Delta'(w\circ r)$. rc 3498 on an unconverged fit, bad step/ds/eps/epsV, iterations < 1, or $c\ge1$. `@sec-mg-sensitivity` |
 | `dwlsmv_sens_t3` | 12 | **Diagnostic only**, the `e(T3)` side of the check 6 G > 1 investigation (built 2026-10-16 for E-029, approved item ⚑5; `test_sens_t3.do`). No production path calls it, and it changes no tolerance. `(f, step, epsV, rhoT \| ds, eps, dOm)` → 1 × 8: $T_3$; then, in check 6's units, $2\beta_1$, $\beta_2$ (with $\Theta$ the a-priori S1–S5 envelope from `dwlsmv_sens`), $\beta_3$, $\beta_{\rm eval}$ (TS6, with the **assumed** constant $c_{\rm ch}=6(q+1)$ for `cholinv()`, and since 2026-10-20 SE6's Q4 form $2\gamma_{n-1}\sum\lvert\text{terms}\rvert$ per `quadcross()`, $n=D$, or $q$ for the $E^{-1}$ products; Q1's $2u\sum\lvert\text{terms}\rvert$ was refuted per run by the exact-reference reading, E-030, user's decision), $\beta_{\rm elem}$, $B_{T3}$ (TS7) and $B_{\rm eval}=\beta_{\rm eval}/(1+\lvert T_3\rvert)+r_T$. (ds, eps, dOm) are all three or none; none is the Stage-1-fixed case. Needs `dwls_inference()` to have run. rc 3498 on an unconverged fit, inference not run, $D=0$, $\lvert T_3\rvert<10^{-2}$, negative or missing epsV or rhoT, a partial or malformed (ds, eps, dOm); `dwlsmv_sens`'s own refusals apply. Helpers, each diagnostic only and pinned by the test: `dwlsmv_sens_ebar` (S5's $\bar E$, `dwlsmv_sens`'s loop copied), `dwlsmv_sens_jmat` ($J=P-R$, copied), `dwlsmv_sens_ddelta` ($\partial\Delta/\partial\theta_l$ by central differences of production $\Delta$, $h=10^{-4}\max(1,\lvert\theta_l\rvert)$). `@sec-mg-sensitivity-t3`. Since 2026-10-19 the routine is `dwlsmv_sens_t3_core` with `exact` = 0; its arithmetic is unchanged |

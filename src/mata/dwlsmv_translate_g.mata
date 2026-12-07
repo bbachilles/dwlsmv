@@ -30,6 +30,8 @@
 *!   any difference between a later group and group 1 (L1, Module 11 first;
 *!   dwlsmv_levelgen's rc 3498 is the backstop), every difference listed.
 *! A constraint tying parameters of different groups is refused on either pass.
+*! A residual covariance among indicators is refused first, on either pass, by
+*! its own message (decision 2; dwlsmv_tr_rescov_g in dwlsmv_translate.mata).
 *!
 *! SPDX-License-Identifier: GPL-3.0-or-later
 *! SPDX-FileCopyrightText: 2026 Erik Ruzek
@@ -55,6 +57,9 @@ string colvector dwlsmv_translate_g(real scalar final, string scalar gname,
     ind = tokens(st_global("e(oyvars)"))'
     oxv = tokens(st_global("e(oxvars)"))'
     G   = cols(gvals)
+    // decision 2: a residual covariance among indicators, before every other
+    // multigroup check (dwlsmv_translate.mata)
+    dwlsmv_tr_rescov_g(st, ind)
     // PROVISIONAL P1: a covariate with groups or invariance is not specified (spec 4.8)
     if (rows(oxv) > 0) {
         dwlsmv_tr_refuse("dwlsmv: an observed exogenous variable (" + invtokens(oxv') +

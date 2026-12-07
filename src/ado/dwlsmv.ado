@@ -1,13 +1,14 @@
-*! version 0.7.0  dwlsmv -- SEM/CFA for ordinal indicators by DWLS with the WLSMV test
+*! version 0.8.0  dwlsmv -- SEM/CFA for ordinal indicators by DWLS with the WLSMV test
 *!
 *! Executed under StataMP 18 on 2026-10-04: tests/unit/test_dwlsmv.do;
 *! standardized on 2026-10-05: tests/unit/test_standardized.do.
 *!
 *!   dwlsmv <sem paths> [if] [in] [, metric(marker|unitvariance) keepbound
-*!                                   standardized level(#) <sem options>]
+*!                                   standardized level(#) mindices minchi2(#)
+*!                                   <sem options>]
 *!   dwlsmv (F1 F2 -> y1-y6) [if] [in], efa(F1 F2) [epsilon(#) rstarts(#)
 *!                                   keepbound]           (EFA, 0.3.0)
-*!   dwlsmv [, standardized level(#) se ci thresholds nothresholds]   (replay)
+*!   dwlsmv [, standardized level(#) se ci thresholds nothresholds mindices minchi2(#)]   (replay)
 *!
 *! The group surface (spec principle 4; decisions 2026-10-10 and 2026-10-12;
 *! build step 2, test_translate_groups.do): group() and invariance() go
@@ -21,6 +22,9 @@
 *! (S4-1, S4-2), e(K), e(canon), e(canon_configural), e(invariance), the
 *! pooled e(bread_ratio); groupwise Stage 1 notes (S4-3); standardized
 *! at G > 1 built 2026-11-01 (O17), at estimation and on replay.
+*!
+*! mindices and minchi2() (2026-12-02; spec Module 12, Modification indices): e(MI) from
+*! dwlsmv_m11_mi, shown by dwlsmv_m11_mitab; tests/unit/test_mi_post.do.
 *!
 *! sem's estimation options (vce(), method(), ...) are refused, rc 198, and
 *! level() is honoured (spec D10, 2026-10-05; test_dwlsmv_gaps.do G11, G12).
@@ -52,11 +56,12 @@ program dwlsmv, eclass
     version 16
     if replay() {
         if "`e(cmd)'" != "dwlsmv" error 301
+        local zero `"`0'"'
         * nothresholds first: with THResholds declared in the same call, syntax takes nothresholds
         * as its negation and records neither (verified, StataMP 18, 2026-11-18)
         syntax [, NOTHResholds *]
         local 0 , `options'
-        syntax [, STANDardized Level(cilevel) SE CI THResholds]
+        syntax [, STANDardized Level(cilevel) SE CI THResholds MINDICES MINCHI2(string)]
         local isefa = ("`e(efa)'" != "")
         _dwlsmv_dispchk, isefa(`isefa') `se' `ci' `thresholds' `nothresholds'
         if "`standardized'" != "" & "`e(efa)'" != "" {
@@ -73,9 +78,22 @@ program dwlsmv, eclass
             display as error "the last iterate, not a solution, and no inference is reported for them."
             exit 198
         }
+        * modification indices (spec Module 12): the table is shown whenever e(MI) is posted
+        local emats : e(matrices)
+        local hasmi = (`: list posof "MI" in emats' > 0)
+        * syntax also accepts "minchi2 (3)" and "level(90)minchi2(3)", so the pattern must too
+        local hasminchi = regexm(`"`zero'"', "[^a-zA-Z0-9_]minchi2[ ]*\(")
+        if !`hasmi' & ("`mindices'" != "" | `hasminchi') {
+            local o = cond("`mindices'" != "", "mindices", "minchi2()")
+            display as error "option `o' needs modification indices; the results in memory hold none (no e(MI))."
+            display as error "Refit the model with the option mindices."
+            exit 198
+        }
+        if `hasminchi' _dwlsmv_minchi `minchi2'
         _dwlsmv_header
         if "`e(efa)'" != "" _dwlsmv_efatable, level(`level') `se' `ci' `thresholds' `nothresholds'
         else _dwlsmv_table, `standardized' level(`level') `thresholds' `nothresholds'
+        if `hasmi' mata: dwlsmv_m11_mitab(strtoreal("`minchi2'"), `=c(linesize)')
         exit
     }
     * the rotation-failure mark (owner 2026-11-18, option A; spec Module 12, Surface): a Mata external
@@ -94,13 +112,32 @@ program dwlsmv, eclass
         FROM(string) STARTValues(string) STARTGrouping(string) NOIVSTart ///
         DIFficult GRoup(varname) INVariance(string) PARTIAL(string) ///
         GINVariant(string) EFA(string) EPSilon(string) RSTARTS(string) ///
-        SE CI THResholds *]
+        SE CI THResholds MINDICES MINCHI2(string) *]
     local 0 `"`zero'"'
 
     * display options (release A, owner 2026-11-17): se and ci belong to efa(); thresholds and
     * nothresholds override the default for hiding or showing the threshold rows. rc 198, nothing run.
     local isefa = (`"`efa'"' != "")
     _dwlsmv_dispchk, isefa(`isefa') `se' `ci' `thresholds' `nothresholds'
+
+    * modification indices (spec Module 12, Surface): every refusal rc 198 before anything is run
+    local hasminchi = regexm(`"`0'"', "[^a-zA-Z0-9_]minchi2[ ]*\(")
+    if `hasminchi' & "`mindices'" == "" {
+        display as error "minchi2() needs the option mindices; it filters the modification-index table."
+        exit 198
+    }
+    if "`mindices'" != "" {
+        if `hasminchi' _dwlsmv_minchi `minchi2'
+        if `"`efa'"' != "" {
+            display as error "mindices is not available with efa() in this version. No model was fitted."
+            exit 198
+        }
+        if "`group'" != "" | `"`invariance'"' != "" {
+            display as error "mindices is not available with group() or invariance() in this version."
+            display as error "No model was fitted."
+            exit 198
+        }
+    }
 
     * EFA with oblique geomin (0.3.0; spec section 5 Module 12, Surface,
     * 2026-10-29): one complete block, every refusal rc 198 before anything is
@@ -394,7 +431,7 @@ program dwlsmv, eclass
         ereturn local recovery   "none"
         ereturn local indicators "`ind'"
         ereturn local cmdline    `"dwlsmv `0'"'
-        ereturn local version    "0.7.0"
+        ereturn local version    "0.8.0"
         // what difftest refits from at G > 1 (spec Module 12, 2026-10-31):
         // e(canon) and e(canon_configural) (dwlsmv_m11_post_g_e), the group
         // variable, keepbound, and the data signature over the indicators
@@ -442,7 +479,7 @@ program dwlsmv, eclass
 
     tempname b V C bnd
     capture noisily mata: dwlsmv_m11_fit(`"`canon'"', "`ind'", "`semnames'", ///
-        "`b'", "`V'", "`C'", "`bnd'", "`metric'")
+        "`b'", "`V'", "`C'", "`bnd'", "`metric'", `=("`mindices'" != "")')
     local rc = _rc
     if `rc' {
         * Module 3's message stays as it is (D8a); the remedy in the
@@ -554,6 +591,9 @@ program dwlsmv, eclass
         }
     }
     if "`cov'" == "" ereturn matrix bound = `bnd'
+    // modification indices: only with mindices, and only for a converged fit (dwlsmv_m11_mi)
+    local hasmi = ("`mi_m'" != "")
+    if `hasmi' ereturn matrix MI = `mi_m'
     ereturn scalar rank       = `rank'
     ereturn scalar df_T3      = `df'
     // T3, p and the fit indices only for a converged fit (owner 2026-11-18), CFA or efa()
@@ -592,7 +632,7 @@ program dwlsmv, eclass
     if "`cov'" != "" ereturn local covariates "`cov'"
     ereturn local cmdline  `"dwlsmv `0'"'
     // the release; must equal line 1 (test_dwlsmv_gaps.do G14, stage_release.ps1)
-    ereturn local version  "0.7.0"
+    ereturn local version  "0.8.0"
     // what difftest refits from (spec Module 12, D8d addition, 2026-10-23):
     // the canonical text as dwlsmv_m11_fit received it, keepbound, and the
     // data signature that check 2 tests with checkestimationsample
@@ -610,9 +650,35 @@ program dwlsmv, eclass
         capture noisily _dwlsmv_table, `standardized' level(`level') `thresholds' `nothresholds'
         local tabrc = _rc
     }
+    if `hasmi' mata: dwlsmv_m11_mitab(strtoreal("`minchi2'"), `=c(linesize)')
+    else if "`mindices'" != "" {
+        if `converged' == 0 {
+            display as text "Modification indices are not computed for a fit that did not converge;"
+            display as text "e(MI) is not posted."
+        }
+        else if "`mi_why'" == "dim" {
+            display as text "There are more modification-index candidates than a Stata matrix can have rows"
+            display as text "(c(max_matdim) = " c(max_matdim) "); e(MI) is not posted."
+        }
+        else display as text "The model has no candidate for a modification index; e(MI) is not posted."
+    }
     mata: dwlsmv_m11_notes()
     capture mata: dwlsmv_m11_clear()
     if `tabrc' exit `tabrc'
+end
+
+* minchi2(#), the display filter of the modification-index table: one number, 0 or larger
+program _dwlsmv_minchi
+    capture confirm number `0'
+    local bad = (_rc != 0)
+    if !`bad' {
+        local x = real("`0'")
+        if `x' < 0 | `x' >= . local bad 1
+    }
+    if `bad' {
+        display as error "minchi2() must be a number that is 0 or larger."
+        exit 198
+    }
 end
 
 * EFA (0.3.0, Unit 6; standard errors from release A, unit A5): rotated loadings and factor

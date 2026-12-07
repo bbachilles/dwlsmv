@@ -343,8 +343,8 @@ real scalar tm_bcase(string rowvector lines, string scalar metric, real colvecto
     if (!(fit.fmin <= 1e-16)) {
         nf = nf + tm_fail(tag + ": F is " + strofreal(fit.fmin) + " on an exact-fit population, not 0")
     }
-    if (rows(A) != 6 | cols(A) != 4) {
-        return(nf + tm_fail(tag + ": A is not 6 x 4 (the conditional branch gave " + strofreal(rows(A)) + " x " + strofreal(cols(A)) + ")"))
+    if (rows(A) != 7 | cols(A) != 4) {
+        return(nf + tm_fail(tag + ": A is not 7 x 4 (the conditional branch gave " + strofreal(rows(A)) + " x " + strofreal(cols(A)) + ")"))
     }
     if (A[1, 1] != 1 | A[1, 3] != 1 | !tm_near(A[1, 2], -0.44, 1e-9)) {
         nf = nf + tm_fail(tag + ": the converged Heywood fit is not flagged at item 1 with -0.44 (flag " + strofreal(A[1, 1]) +

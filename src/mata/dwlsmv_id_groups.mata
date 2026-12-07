@@ -16,7 +16,8 @@
 *!      map, K matching (user, 2026-10-10).
 *!   3. each section through dwlsmv_id_parse(), the single-group parser, in
 *!      group mode; every group must declare group 1's factors and
-*!      indicators in group 1's order.
+*!      indicators in group 1's order. A 'rescov' line in any section is
+*!      refused first, here (G7, decision 2; added 2026-11-23).
 *!   4. O2 on the assembled rows, whatever group or line order put them there:
 *!      a beta free in every group is admitted (user, 2026-10-10, option (a)),
 *!      and a beta fixed at the same nonzero value in every group (2026-10-11,
@@ -181,6 +182,18 @@ struct dwlsmv_parmap scalar dwlsmv_id_groups(string colvector lines,
             if (secof[nl] == g) {
                 sl   = sl \ lines[nl]
                 slno = slno \ lnn[nl]
+            }
+        }
+        // A rescov line in any section is refused here, in the group parse and
+        // not in the shared single-group parser (spec 4.8 G7; decision 2, owner,
+        // 2026-11-22). ptype 10's grouped theta position is fixed by G6 anyway.
+        for (q = 1; q <= rows(sl); q++) {
+            w = tokens(sl[q])
+            if (w[1] == "rescov") {
+                errprintf("dwls_identify: group %f, line %f: 'rescov %s %s'. Residual covariances are\n",
+                          g, slno[q], (cols(w) >= 2 ? w[2] : ""), (cols(w) >= 3 ? w[3] : ""))
+                errprintf("available with one group only in this version.\n")
+                _error("dwls_identify: rescov is not supported with groups")
             }
         }
         dwlsmv_id_parse(sl, maps[g], g, 1, fac, ind, ept, erw, ecl, efr, evl, slno)

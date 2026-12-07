@@ -16,6 +16,12 @@
 *! correlations. Nothing here reads a threshold, and that absence is the
 *! implementation of the finding.
 *!
+*! Residual covariances (ptype 10, `rescov`; derivation @sec-rescov RC1, 2026-11-23):
+*! rho_jk = [Lambda Phi Lambda']_jk + theta_jk. Each ptype 10 row's value is added to
+*! its pair after dwlsmv_rystar(), whose unit diagonal is untouched (Theta's diagonal
+*! stays derived). An absent pair is 0. Free or fixed, the row enters the same way;
+*! Delta's central difference on a free one is the unit vector to rounding (RC2.3).
+*!
 *! Factored out of dwls_model() because Module 6 differentiates THIS and not
 *! sigma as a whole: the threshold rows of a structural parameter's Delta
 *! column are exactly zero and are never computed.
@@ -43,6 +49,14 @@ real colvector dwlsmv_corrvec(real colvector vals,
 
     dwlsmv_matrices(vals, par, map.p, dwlsmv_nfac(par), Lam, Psi, B)
     R = dwlsmv_rystar(Lam, Psi, B)
+
+    // rescov (ptype 10): row > col, both indicators (Module 3 validates the pair).
+    for (i = 1; i <= par.nall; i++) {
+        if (par.ptype[i] == 10) {
+            R[par.row[i], par.col[i]] = R[par.row[i], par.col[i]] + vals[i]
+            R[par.col[i], par.row[i]] = R[par.row[i], par.col[i]]
+        }
+    }
 
     r = J(map.P, 1, .)
     for (i = 1; i <= map.p - 1; i++) {

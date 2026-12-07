@@ -11,8 +11,9 @@
 *! maps: one index map per group (spec 4.8 O14), a single group a 1-vector.
 *! At G > 1 (built 2026-10-10, contract C2) the result is the stacked
 *! (sum_g D_g) x npar Delta from dwlsmv_mg_dcols(), tied rows summed into one
-*! column. G = 1 is the path below, unchanged; it never reads the group key
-*! and refuses nu, omega, alpha rows.
+*! column. G = 1 is the path below; it never reads the group key
+*! and refuses nu, omega, alpha rows (ptypes 5-7). ptype 10 (rescov) is G = 1 only
+*! and needs no case here: its column comes from dwlsmv_corrvec (@sec-rescov RC2).
 *!
 *! D x npar, with column k belonging to theta[k]. Like dwls_model() it takes
 *! theta explicitly, because its two callers evaluate it at different points:
@@ -99,7 +100,7 @@ real matrix dwls_delta(real colvector theta,
     // G = 1: the single-group path, unchanged. It knows no nu, omega or alpha.
     map = maps[1]
     for (i = 1; i <= par.nall; i++) {
-        if (par.ptype[i] >= 5 & par.ptype[i] != 8 & par.ptype[i] != 9) {
+        if (par.ptype[i] >= 5 & par.ptype[i] <= 7) {
             errprintf("dwls_delta: row %f (%s) is a nu, omega or alpha row, which exists only with more than one group.\n",
                       i, par.name[i])
             _error("dwls_delta: nu, omega and alpha need more than one group")

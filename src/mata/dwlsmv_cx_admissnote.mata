@@ -10,7 +10,7 @@
 *!                                        string scalar metric,
 *!                                        real scalar converged)
 *!
-*! A is dwlsmv_admissible()'s 6 x 4 result at the REPORTED theta, converged or not; ind and fac are the
+*! A is dwlsmv_admissible()'s 7 x 4 result at the REPORTED theta, converged or not; ind and fac are the
 *! indicator and factor names in declaration order (the covariate is in neither). Returns "" when no
 *! condition holds. Otherwise it is dwlsmv_admissadvice()'s note, unchanged in its lines, with one edit that
 *! only a conditional fit needs:

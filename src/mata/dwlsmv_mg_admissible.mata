@@ -6,11 +6,14 @@
 *!                                      struct dwlsmv_statmap scalar map)
 *!
 *! O15 (decided 2026-10-31, user): each group is assessed on its own scale,
-*! with omega entering, by dwlsmv_admissible() itself -- the same six rows --
-*! plus O12's row 7, omega_gj <= 0 (decided 2026-10-09: value the smallest
+*! with omega entering, by dwlsmv_admissible() itself -- the same seven rows --
+*! plus O12's row 8, omega_gj <= 0 (decided 2026-10-09: value the smallest
 *! omega_gj, i its indicator; an indicator with no omega row reads 1). The
-*! result is 7 x 4. Nothing is refused and nothing is stored; the caller turns
-*! it into notes (dwlsmv_admissadvice()).
+*! result is 8 x 4. Nothing is refused and nothing is stored; the caller turns
+*! it into notes (dwlsmv_admissadvice()). The omega row was row 7 until
+*! 2026-11-24, when dwlsmv_admissible() appended its own row 7 (Theta PSD,
+*! residual covariances); owner, 2026-11-24. That row is always `.` here: the
+*! transformed table keeps ptypes 1-4 only, and ptype 10 is refused at G > 1.
 *!
 *! THE TRANSFORMATION, explicit. Group g's implied statistics are (MS1)
 *!
@@ -111,7 +114,7 @@ real matrix dwlsmv_mg_admissible(real colvector theta,
         A[6, .] = (., ., 0, 0)
     }
 
-    // ---- 7. omega_gj <= 0 (spec 4.8 O12) --------------------------------
+    // ---- 8. omega_gj <= 0 (spec 4.8 O12) --------------------------------
     w  = om[1]
     wi = 1
     for (i = 2; i <= map.p; i++) {

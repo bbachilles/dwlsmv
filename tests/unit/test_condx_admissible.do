@@ -232,7 +232,7 @@ real scalar ca_one()
 
     // ---- 1: admissible
     A = dwlsmv_admissible(ca_th1(tau, lam, 1, 0.4, 0.25), p1, m1)
-    nf = nf + ca_chk(rows(A) == 6 & cols(A) == 4, "check 1: A is not 6 x 4")
+    nf = nf + ca_chk(rows(A) == 7 & cols(A) == 4 & missing(A[7, 1]) & missing(A[7, 2]), "check 1: A is not 7 x 4 with row 7 not evaluated (no ptype 10 row)")
     nf = nf + ca_chk(A[1, 1] == 0 & A[2, 1] == 0 & A[3, 1] == 0 & A[4, 1] == 0 & A[5, 1] == 0 & A[6, 1] == 0,
                      "check 1: an admissible conditional population is flagged: " + invtokens(strofreal(A[., 1])'))
     nf = nf + ca_chk(ca_near(A[1, 2], 0.36, 1e-14) & A[1, 3] == 1,

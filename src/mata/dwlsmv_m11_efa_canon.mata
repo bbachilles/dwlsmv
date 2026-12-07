@@ -21,7 +21,8 @@
 *! fixed, never dropped, so every name in sem's stripe is still built (D6).
 *!
 *! On a refusal it returns "" and sets the local efamsg; dwlsmv.ado prints it
-*! and exits 198 before anything is fitted. Refused: a name in efa() that is
+*! and exits 198 before anything is fitted. Refused: first, any 'rescov' line,
+*! by its own message (D5, owner 2026-11-22); then a name in efa() that is
 *! not a latent variable; a latent variable not in efa(); a missing loading
 *! (a partial block); any other line (paths, constraints, a fixed covariance
 *! or loading); more factors than leave df >= 0, df = p(p-1)/2 - (pm -
@@ -48,6 +49,17 @@ string scalar dwlsmv_m11_efa_canon(string scalar canon, string scalar efalist)
     efa   = tokens(efalist)
     p     = cols(ind)
     m     = cols(fac)
+
+    // D5 (owner, 2026-11-22): the rotation SE argument was derived with no free
+    // theta_jk anywhere in the model, so any residual covariance is refused with an
+    // efa() block, not only one on a block's indicator (spec Module 11, Translation);
+    // dwlsmv.ado adds "No model was fitted." after every efamsg
+    for (i = 3; i <= nl; i++) {
+        if (tokens(lines[i])[1] == "rescov") {
+            st_local("efamsg", "residual covariances are not available with efa() blocks in this version.")
+            return("")
+        }
+    }
 
     for (k = 1; k <= cols(efa); k++) {
         if (!anyof(fac, efa[k])) {

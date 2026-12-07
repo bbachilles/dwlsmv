@@ -69,6 +69,12 @@
 #                                  99s_lavaan_second_order.R       (optional)
 #   fixtures/MANIFEST_lavaan_srmr.json  lavaan SRMR and normalized residuals,
 #                                  99t_lavaan_srmr.R               (optional)
+#   fixtures/MANIFEST_rescov.json  residual covariances: data, lavaan, tier-1 sigma/Delta,
+#                                  gen_rescov.R                    (optional)
+#   fixtures/MANIFEST_rescov_std.json  lavaan standardized solution, rescov P4/P5,
+#                                  gen_rescov_std.R                (optional)
+#   fixtures/MANIFEST_rescov_fitidx.json  lavaan fit indices, SRMR, residuals, rescov P4/P5/P4one,
+#                                  gen_rescov_fitidx.R             (optional)
 #
 # Tiers 2 and 3 are optional because they need lavaan and Mplus respectively,
 # and the whole point of the tier split is that tier 1 regenerates on any
@@ -236,7 +242,16 @@ optional <- list(
   list(file = "MANIFEST_lavaan_so.json", label = "lavaan second-order references (release B, B4)",
        gen = "99s_lavaan_second_order.R"),
   list(file = "MANIFEST_lavaan_srmr.json", label = "lavaan SRMR and normalized residuals (residual diagnostics)",
-       gen = "99t_lavaan_srmr.R")
+       gen = "99t_lavaan_srmr.R"),
+  list(file = "MANIFEST_rescov.json", label = "residual covariances: data, lavaan references, tier-1 sigma and Delta",
+       gen = "gen_rescov.R"),
+  # Own manifest: gen_rescov.R is hashed in prereg-p9.md and stays unchanged.
+  list(file = "MANIFEST_rescov_std.json", label = "residual covariances: lavaan standardized solution (P4, P5)",
+       gen = "gen_rescov_std.R"),
+  list(file = "MANIFEST_rescov_fitidx.json", label = "residual covariances: lavaan fit indices, SRMR and residuals (P4, P5, P4one)",
+       gen = "gen_rescov_fitidx.R"),
+  list(file = "MANIFEST_mi.json", label = "modification indices: tier-1 base-R and lavaan values (Module 12)",
+       gen = "gen_mi.R")
 )
 
 for (t in optional) {

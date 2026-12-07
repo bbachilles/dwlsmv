@@ -18,7 +18,8 @@
 *!       (nothing declares one in v1a; value labels are not read).
 *!   dwlsmv_m11_legend(indlist)
 *!       D8b: one line per indicator, yj = name, in e(oyvars) order.
-*!   dwlsmv_m11_fit(canon, indlist, semnames, bn, vn, cn, boundn, metric)
+*!   dwlsmv_m11_fit(canon, indlist, semnames, bn, vn, cn, boundn, metric [, mi])
+*!       mi (2026-12-02): 1 under the option mindices, then dwlsmv_m11_mi() runs too.
 *!       dwls_identify, dwls_fit, dwls_inference; under metric "marker",
 *!       D11's recovery (dwlsmv_m11_recover()), whose result is the local
 *!       recovery and whose note opens the notes block; e(b), e(V), e(Cns) and
@@ -43,7 +44,7 @@ mata:
 
 void dwlsmv_m11_fit(string scalar canon, string scalar indlist, string scalar semnames,
                     string scalar bn, string scalar vn, string scalar cn, string scalar boundn,
-                    string scalar metric)
+                    string scalar metric, | real scalar mi)
 {
     struct dwlsmv_stage1 scalar st
     struct dwlsmv_parmap scalar par
@@ -54,8 +55,8 @@ void dwlsmv_m11_fit(string scalar canon, string scalar indlist, string scalar se
     string matrix stp, bnm
     real colvector endo, bvec, rho, rep, xv
     real matrix V, Ev, Cns, A, Gd, Cd, Bd, bnd, Cg
-    real scalar i, k, f, t, nfix, P, T, N, cx
-    string scalar txt, nl, a, z, line, cvn
+    real scalar i, k, f, nfix, P, T, N, cx
+    string scalar txt, nl, line, cvn
     pointer() scalar p
 
     nl  = char(10)
@@ -96,33 +97,9 @@ void dwlsmv_m11_fit(string scalar canon, string scalar indlist, string scalar se
             endo[i] = 1
         }
     }
-    // stripe = (equation, name); nm is the full name as colfullnames shows
+    // stripe = (equation, name), dwlsmv_m11_stripe(); nm is the full name as colfullnames shows
     // it: y1:F1, F2:F1, /var(F1), /cov(F1,F2), /y1:cut1
-    stp = J(par.nall, 2, "")
-    t   = 0
-    for (i = 1; i <= par.nall; i++) {
-        if (par.ptype[i] == 4) {
-            t++
-            stp[i, .] = ("/" + ind[st.map.var_i[t]], "cut" + strofreal(st.map.thr_k[t]))
-        }
-        else if (par.ptype[i] == 1) {
-            stp[i, .] = (ind[par.row[i]], fac[par.col[i]])
-        }
-        else if (par.ptype[i] == 3) {
-            stp[i, .] = (fac[par.row[i]], fac[par.col[i]])
-        }
-        else if (par.ptype[i] == 8) {
-            stp[i, .] = (fac[par.row[i]], cvn)
-        }
-        else if (par.ptype[i] == 9) {
-            stp[i, .] = (ind[par.row[i]], cvn)
-        }
-        else {
-            a = (endo[par.col[i]] ? "e." : "") + fac[par.col[i]]
-            z = (endo[par.row[i]] ? "e." : "") + fac[par.row[i]]
-            stp[i, .] = ("/", (par.row[i] == par.col[i] ? "var(" + z + ")" : "cov(" + a + "," + z + ")"))
-        }
-    }
+    stp = dwlsmv_m11_stripe(par, st.map, ind, fac, endo, cvn)
     nm = J(par.nall, 1, "")
     for (i = 1; i <= par.nall; i++) {
         nm[i] = (stp[i, 1] == "/" ? "/" + stp[i, 2] : stp[i, 1] + ":" + stp[i, 2])
@@ -179,6 +156,14 @@ void dwlsmv_m11_fit(string scalar canon, string scalar indlist, string scalar se
     if (nfix) {
         st_matrix(cn, Cns)
         st_matrixcolstripe(cn, stp \ ("", "_r"))
+    }
+
+    // ---- modification indices (option mindices; spec Module 12): the locals mi_m and mi_why, on the
+    // ordinary and the conditional path; nothing is computed without the option
+    if (args() == 9) {
+        if (mi) {
+            dwlsmv_m11_mi(st, fit, par, ind, fac, endo, cvn, st_numscalar("c(max_matdim)"))
+        }
     }
 
     // ---- a conditional fit posts no e(bound) (Stage 1 has no keep_bound there, the map's

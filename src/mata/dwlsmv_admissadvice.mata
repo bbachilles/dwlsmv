@@ -7,7 +7,8 @@
 *!                                       string colvector ind,
 *!                                       string colvector fac)
 *!
-*! A is dwlsmv_admissible()'s 6 x 4 result; ind and fac are the indicator and
+*! A is dwlsmv_admissible()'s 7 x 4 result or dwlsmv_mg_admissible()'s 8 x 4
+*! one (6 x 4, the layout before row 7, is still read); ind and fac are the indicator and
 *! factor names in declaration order, which Module 11 holds and the parameter
 *! table does not. Returns a multi-line note, or "" when every condition
 *! passes. The caller decides whether and at what severity to show it -- this
@@ -53,8 +54,8 @@ string scalar dwlsmv_admissadvice(real matrix A,
 {
     string scalar msg, nl
 
-    if ((rows(A) != 6 & rows(A) != 7) | cols(A) != 4) {
-        _error("dwlsmv_admissadvice: A is not a 6 x 4 or 7 x 4 admissibility result")
+    if (rows(A) < 6 | rows(A) > 8 | cols(A) != 4) {
+        _error("dwlsmv_admissadvice: A is not a 6, 7 or 8 x 4 admissibility result")
     }
     if (!any(A[., 1] :== 1)) {
         return("")
@@ -97,10 +98,20 @@ string scalar dwlsmv_admissadvice(real matrix A,
               ": thresholds are not in increasing order (smallest gap " +
               dwlsmv_admiss_num(A[6, 2]) + ")" + nl
     }
-    if (rows(A) == 7) {
+    // Row 7, Theta PSD (residual covariances, spec Section 5 D1 (c)): named apart
+    // from row 4, which can pass while this fails (derivation RC6).
+    if (rows(A) >= 7) {
         if (A[7, 1] == 1) {
-            msg = msg + "    " + ind[A[7, 3]] + ": scale factor " +
-                  dwlsmv_admiss_num(A[7, 2]) + ", not above 0 (the scale of the item's" + nl +
+            msg = msg + "    the residual variances and covariances of the items' underlying" + nl +
+                  "    continuous responses are impossible (their matrix is not positive" + nl +
+                  "    semidefinite; smallest eigenvalue " + dwlsmv_admiss_num(A[7, 2]) + ")" + nl
+        }
+    }
+    // Row 8, omega_gj <= 0: dwlsmv_mg_admissible() only (spec 4.8 O12, O15).
+    if (rows(A) == 8) {
+        if (A[8, 1] == 1) {
+            msg = msg + "    " + ind[A[8, 3]] + ": scale factor " +
+                  dwlsmv_admiss_num(A[8, 2]) + ", not above 0 (the scale of the item's" + nl +
                   "    underlying continuous response must be positive)" + nl
         }
     }

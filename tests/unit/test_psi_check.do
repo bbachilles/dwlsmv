@@ -17,7 +17,7 @@
 *!     not from a fit. A first version fitted H4's known-truth design (s = sigma(theta*) exactly): at
 *!     six processors its band was 1.6e-16 and at four exactly 0, so the test depended on the
 *!     processor count.
-*!   5 the existing rows unchanged: admissible() is 6 x 4, and its note survives byte for byte around
+*!   5 the existing rows unchanged: admissible() is 7 x 4 (row 7 appended 2026-11-24 for residual covariances; rows 1-6 unchanged), and its note survives byte for byte around
 *!     the inserted lines (Case I, the improper fixture)
 *!   6 the band's value against an independent recomputation (the formula of tools/b3b_psi_error.do:
 *!     cross() and a fresh dwls_delta(), not quadcross() and fit.Delta)
@@ -235,7 +235,7 @@ real scalar tp_main(real matrix YE, real matrix YI)
     th      = fE.theta
     th[kF2] = -0.02
     A       = dwlsmv_admissible(th, parE, mapE)
-    nf      = nf + tp_chk("1: the existing row 3 fires at the hand-built point (SO6.3)", rows(A) == 6 & cols(A) == 4 & A[3, 1] == 1)
+    nf      = nf + tp_chk("1: the existing row 3 fires at the hand-built point (SO6.3)", rows(A) == 7 & cols(A) == 4 & A[3, 1] == 1)
     C       = dwlsmv_psi_check(th, parE, bandE)
     nf      = nf + tp_chk("1: psi_F2 = -0.02 is class 2 (negative)", tp_cls(C, kF2) == 2)
     nf      = nf + tp_chk("1: psi_F1 unchanged is class 0", tp_cls(C, kF1) == 0)
@@ -320,7 +320,7 @@ real scalar tp_main(real matrix YE, real matrix YI)
     nf    = nf + tp_chk("5: Case I: three free diagonal psi (G is fixed, not checked), psi_F1 negative (class 2)",
                         rows(C) == 3 & tp_cls(C, kI1) == 2)
     A     = dwlsmv_admissible(fI.theta, parI, mapI)
-    nf    = nf + tp_chk("5: dwlsmv_admissible is still 6 x 4", rows(A) == 6 & cols(A) == 4)
+    nf    = nf + tp_chk("5: dwlsmv_admissible is 7 x 4, row 7 not evaluated (no ptype 10 row)", rows(A) == 7 & cols(A) == 4 & missing(A[7, 1]))
     adv   = dwlsmv_admissadvice(A, indI, facI)
     note  = dwlsmv_psi_note(fI, facI, adv)
     printf("{txt}%s", note)
