@@ -2921,7 +2921,15 @@ arrow direction), and a model ports exactly as sem reads it.
   available with efa() blocks in this version. No model was fitted." The refusal applies to any
   residual covariance in a model with an `efa()` block, not only to one on a block's indicator
   (main session's reading, 2026-11-23: the rotation SE argument was derived with no free
-  $\theta_{jk}$ anywhere in the model; narrowing it later moves nothing).
+  $\theta_{jk}$ anywhere in the model; narrowing it later moves nothing). *Lifted for 0.9.0
+  (owner, 2026-12-04, Gate B options B1a and R1; specified, not built, C5):* residual
+  covariances between two outside items, between a block item and an outside item, and between
+  two block items translate as above with an `efa()` block. The premise of the 2026-11-23 reading
+  no longer holds: a `rescov` column is a unit vector of σ, with zero rows of G_T and zero columns
+  of R, so it is a pass-through row of the rotation Jacobian J (`{#sec-esem-ident}` ES3.7,
+  `{#sec-esem-shared}` ES4.1, ES4.4). Until C5 builds the block-plus-outside canonical text, the
+  refusal and its exact-rc test stand; C5 retires both. Module 12 *ESEM*, *Release C, Gate B
+  accepted class*.
 - **What sem refuses** reaches the user as sem's message and rc 498, and it already covers two
   of this specification's rules: `var(F@1)` on an endogenous factor (a total variance) and any
   covariance with an error term, including `cov(F1*e.F2)` (D4). **What sem accepts and this
@@ -2997,6 +3005,13 @@ arrow direction), and a model ports exactly as sem reads it.
   chosen after a smoke run.
 - Verified on StataMP 18 and StataMP 16.1 (`tools/probe_d2_metric.do`, eight models): the
   `forcenoanchor` constraint counts, the injections and the canonical text are identical.
+- **With an `efa()` block (release C, 0.9.0; owner, 2026-12-04, Gate C B3; specified, not
+  built).** `metric()` applies to the factors outside the block only. The block's factors are at
+  unit variance whatever `metric()` says, as Module 11 writes them in the echelon canonical form;
+  the default `metric(marker)` marks each outside factor as in a CFA. A marker on a block factor is
+  refused (Module 12 *Release C*, refusal (h)). The help says so in one line. Grounds: a marker on
+  every outside factor gives the same Δ up to a diagonal reparameterization (`{#sec-esem-ident}`).
+  Until C5, `metric()` with `efa()` stays refused at rc 198 (Module 12 *Release A*, surface).
 
 **D3, normalisations sem accepts (decided 2026-10-04).** Probed through translation and
 `dwls_identify()`:
@@ -3048,6 +3063,11 @@ grammar beyond D1's token scan, against D1, and would accept a model sem refuses
   A disturbance covariance between two endogenous factors, `cov(e.F2*e.F3)`, is accepted by sem
   and translates to `psi F3 F2 free` (probed: `dwls_identify()` accepts it, 30 free parameters
   against 29 without).
+- **With an `efa()` block (owner, 2026-12-04, Gate C B5).** A covariance between a block factor
+  and an endogenous outside factor's disturbance stays sem's refusal, rc 498, out of scope for
+  release C (Gate B's case (c) is the exogenous case only). Release C adds one test that the
+  refusal fires with `efa()` present. The equivalent model is reachable as a path from the block,
+  case (a), which is admissible.
 
 **D5, `e(b)`'s layout (decided 2026-10-04): every parameter-table row, sem's convention.**
 - **`e(b)`** holds every row of the parameter table, free and fixed, in Module 3's θ order
@@ -3259,6 +3279,11 @@ history.
   on 2026-10-05, `standardized`. The message is the
   user's guidance; it is printed with `display as error` before `exit 198`. Module 3's rc 3498
   stays the backstop for the same specifications. sem's own refusals keep sem's rc (498, D4).
+  **Release C's refusals of an ESEM specification** (Module 12 *Release C, Gate C conventions*,
+  refusals) are Module 11's own rejections, decided before anything is fitted: rc 198, the
+  message ending "No model was fitted.", an exact `_rc == 198` test and a test that the message
+  names the offending factor, item or parameter (owner, 2026-12-04, Gate C B1-a). rc 3498 stays
+  for Mata aborts and post-fit refusals.
 - **Probed** (`tools/probe_d8a_catch.do`, StataMP 18 and 16.1, identical): `capture noisily`
   keeps the `errprintf()` and `_error()` text visible, also inside `quietly`; plain `capture`
   hides both; a legend printed after the catch follows the message; `exit _rc` gives the caller
@@ -3349,6 +3374,14 @@ the name to another program), a sub-option `stage1(keepbound)` (would set a patt
   They are diagnostic values with no established cutoff and no practitioner reading, so they
   are kept for specialists rather than printed, and no option exposes them. Checked by
   `test_dwlsmv_gaps.do` G15 against Module 10 computed directly.
+- **`efa()` rotation results from 0.9.0** (owner, 2026-12-04, Gate C A1 with A1-i; specified,
+  not built): the matrix `e(rot)`, one row per (block, group), with a numeric `nose` column;
+  `e(n_efa)`; per block k the locals `e(efa_bk)`, `e(efa_items_bk)`, `e(efa_role_bk)`,
+  `e(rotation_bk)`, `e(rot_input_bk)`, `e(rot_common_bk)` and the matrices `e(Lambda_bk)`,
+  `e(Phi_bk)`. Release A's `e(rot_*)`, `e(rot_nose)`, `e(efa)`, `e(rotation)`, `e(Lambda)` and
+  `e(Phi)` stay as documented aliases of block 1 through 0.9.x. Forms, columns and codes: Module 12
+  *Release C, Gate C conventions*, names. `e(b)` gains no names (D5, D6 unchanged): rotated values
+  are posted under the CFA names.
 - **Not stored:** Module 10's flags and notes and the admissibility verdict (derived, displayed
   only); Θ and standardized estimates (D7).
 
@@ -3468,7 +3501,8 @@ converge (`e(converged)` = 0) posts:
 - what identifies the model, the sample and the last iterate: `e(N)`, `e(rank)`, `e(df_T3)`,
   `e(converged)`, `e(iterations)`, the stored ratios of Module 10, and every macro, matrix and
   sample signature a converged fit of the same kind posts (`e(canon)`, `e(bound)`, `e(K)`, `e(Lambda)`,
-  `e(Phi)`, `e(Ev)`, the `e(rot_*)` scalars, `e(rot_nose)` = `unconverged`).
+  `e(Phi)`, `e(Ev)`, the `e(rot_*)` scalars, `e(rot_nose)` = `unconverged`; from 0.9.0 also
+  `e(rot)` with `nose` = 1 and the per-block names of D8d).
 
 It posts no `e(V)`, `e(T3)`, `e(p_T3)`, `e(rmsea_s)`, `e(cfi_s)`, `e(tli_s)`, `e(T3_b)` or `e(df_T3_b)`.
 Then `lincom`, `test` and `nlcom` cannot produce apparently valid inference from a non-solution. The
@@ -3566,7 +3600,9 @@ and a reverse-coded marker fit both reach the same T3.
 - **Scope.** Applies only to `metric(marker)`, the default. A `metric(unitvariance)` fit is never
   recovered. It applies to a conditional fit (one binary covariate, one group; §4.8, Conditional
   covariates) as to any other (owner, 2026-11-15; derivation `@sec-condx-recovery`); the rules that
-  differ for it are marked *conditional* below.
+  differ for it are marked *conditional* below. It is not attempted when an `efa()` block is
+  present (owner, 2026-12-04, Gate C B7; specified, not built): D11 is derived for CFA, and nothing
+  in `{#sec-esem-*}` extends it through the rotation. The note line says so.
 - **Trigger** (decided with the user 2026-10-06). The first marker fit is recovered when any of
   these holds:
   - `converged` = 0;
@@ -3757,7 +3793,9 @@ specified:
 - **Surface:** sem's own `cov(e.y1*e.y2[@v])` (Module 11, *Translation*).
 - **Admissibility:** Θ PSD and $\Sigma^*$ PD as separate conditions (Module 7, D1).
 - **Scope:** one group, single-group CFA and configural longitudinal models (D4), conditional mode
-  included (D5); `efa()` blocks refused unless the derivation covers them (D5). More than one group
+  included (D5); `efa()` blocks refused unless the derivation covers them (D5). The derivation
+  covers them since 2026-12-04 (`{#sec-esem-shared}`): outside–outside, block–outside and
+  block–block are admitted for 0.9.0 (Gate B, B1a and R1; not built). More than one group
   is refused at rc 198 and backed at rc 3498 (decision 2); the grouped θ position is nevertheless
   fixed (G6), so lifting that refusal moves nothing.
 
@@ -3984,9 +4022,15 @@ release (decided 2026-09-26):
     30). In 0.3.0 the model must be exactly one complete block: every latent variable in `efa()`,
     every block factor loading on every block item. Refused at rc 198: other paths, a second or
     partial block, `group()`, `invariance()`, `partial()`, `ginvariant()`, `metric()`,
-    `standardized` (the rotated Λ is already std.all), negative df; `difftest` refuses an EFA
-    result. df = 0 and $m=1$ are allowed. ESEM (release C) lifts the one-block refusal without
-    new syntax.
+    `standardized` (the rotated Λ is already std.all; lifted in release C, Gate H, see below), negative df; `difftest` refuses an EFA
+    result. df = 0 and $m=1$ are allowed. ESEM (release C) lifts the one-block refusal.
+    *Release C (0.9.0; owner, 2026-12-04, Gates B and C; specified, not built):*
+    "exactly one complete block" becomes the accepted class of Module 12 *ESEM* (one exogenous
+    block with outside factors, outside items, shared items and `rescov`s); `metric()` is lifted
+    for outside factors (Module 11, D2); `rotation(geomin)` is added, the one new option (the path
+    syntax and `efa()` are unchanged); a second block, `group()`, `invariance()`, `partial()`,
+    `ginvariant()` and `difftest` stay refused; `standardized` is allowed (Gate H, below). The refusals that
+    release C adds, and their texts, are in *Release C, Gate C conventions*.
   - *Posted results (2026-10-29, user; `e(V)` and SEs superseded from release A's build, see
     **Release A** below):* `e(b)` holds the rotated loadings, the factor
     correlations (under sem's `/cov(F,G)` names) and the thresholds; **no `e(V)`**, so `test` and
@@ -4063,7 +4107,7 @@ release (decided 2026-09-26):
   - *Comparator (A3.10).* Every lavaan rotated-SE fixture sets `std_ov = FALSE`. This is a
     comparator setting recorded in the generator, the MANIFEST and the development record, not a
     dwlsmv convention.
-  - *Refusals (A3.11).* `standardized` (rc 198) and `difftest` (rc 3498) stay refused on an EFA
+  - *Refusals (A3.11).* `standardized` (rc 198; lifted 2026-12-10, release C Gate H, pure blocks included) and `difftest` (rc 3498) stay refused on an EFA
     result.
   - *Formula (A3.13).* Production computes $J\,\mathrm{ACOV}_u\,J^\top$ (RS7 route 3) from the
     minimum snapshot of 2026-11-16, which therefore need not hold Γ or W. The bordered form
@@ -4863,7 +4907,174 @@ $$M_1 = \big(P_1 - P_1 H (H'P_1H)^{-1} H' P_1\big)\, V_1$$
   & Muthén 2009) is deferred past 1.0.0. Scope and units:
   E-108 §1 and §6; sessions and gates: E-122.
   How the rotation carries β and Ψ through the joint transformation is release C's derivation
-  (C2), not yet done.
+  (C2), done 2026-12-03/04 (`{#sec-esem-sym}`, `{#sec-esem-ident}`, `{#sec-esem-inf}`,
+  `{#sec-esem-shared}`; accepted class: Gate B, E-122).
+  - *Release C, Gate B accepted class (owner, 2026-12-04, options B1a, S1, I1, R1, H1;
+    E-122). Decided, not built.* The block is exogenous. Write
+    the block's items' loadings as Λ_e, the paths from the block to outside factors as B_oe and the
+    covariances of the block with exogenous outside factors as Ψ_eo.
+    - **The rule (ES2, a theorem).** A declared pattern is closed under the block's rotation iff
+      it restricts [Λ_e; B_oe] and Ψ_eo only by whole-row relations with right-hand side 0: for
+      each outside factor, all paths from the block or none, and all covariances with the block or
+      none; for each item, a loading on every block factor or on none; no block parameter fixed at
+      a nonzero value or constrained. Every `rescov` and every parameter of the outside model is
+      unrestricted.
+    - **Admissible and in 0.9.0.** (a) paths from every block factor to an outside factor;
+      (c) covariances of an exogenous outside factor with every block factor; (i) chains among
+      outside factors, mixed with (a) and (c); outside items loading on outside factors only;
+      **shared items**, block items that also load on an outside factor (S1); **residual
+      covariances** between two outside items, a block item and an outside item, and two block
+      items (B1a, R1; Module 11, *Translation*).
+    - **The criterion's input (I1).** Every block item's raw block row, shared items included.
+      Under the delta parameterization this is the total-variance-standardized input. R =
+      [R_blk, 0], so RG_T, J_0 and the rotation code are release A's; every outside parameter,
+      shared outside loadings and `rescov`s included, is an identity row of J (ES4.5). It is
+      lavaan's input with `std_ov = FALSE` (inferred; the C4 fixture checks it). A shared item's
+      rotated block loadings are pattern coefficients given η_o; its outside loading is
+      rotation-invariant (ES4.3).
+    - **Refused** (texts in the Gate C record below): (e) a path and a covariance for the same
+      block–outside pair, which is closed but not identified (m exact null curves, ES3.4); the
+      non-closed patterns (b) an outside factor predicted by some block factors only, (d)
+      covariances with some block factors only, (g) an item loading on some block factors only,
+      (h) an equality constraint or nonzero fixed value on a block parameter, a marker on a block
+      factor, equal covariances with the block.
+    - **Deferred.** A block as an outcome (a path into a block factor) and a second block, to
+      1.0.0 (owner, 2026-12-04, S-b and O-a); multiple groups with a block, to the first 1.y
+      release.
+    - **Identification, per case (R4's three levels, never merged).** *Mathematical:* local
+      identification up to rotation for every admissible case (ES3.5; for shared items and
+      `rescov`s, a.e., ES4.4); a block–block `rescov` has constructed points of deficiency on a
+      closed set (ES4.4(c), F1 shown). *Sufficient condition:* Anderson–Rubin on the block's pure
+      items P (|P| ≥ 2m+1) gives the uniqueness of the block up to rotation only; whole-model
+      uniqueness needs the outside part's conditional uniqueness (CU), which is not established
+      (F4). *Computational:* C5's multistart and C7's diagnostics, owed. The help states local
+      identification, AR as a sufficient condition for the block only, and multistart results as
+      evidence (H1; passage E2 of the Gate C record).
+    - **Owed before 0.9.0 claims the class.** C4: a shared-item fixture and one fixture with a
+      block–block and a block–outside `rescov`, beside the cases (a), (c), (i). C7: a shared-item
+      cell, which may carry the `rescov` cases (model `sr`). Calibration of the SEs of β and Ψ_eo
+      is C7's question.
+  - *Release C, Gate C conventions (owner, 2026-12-04; E-122).
+    Decided, not built.*
+    - **Names.** Rotation results go in one matrix `e(rot)`, a row per (block, group). Row names
+      are `b1`, `b2`, … in order of declaration, and the row equation is reserved for the group
+      (blank at one group). Columns: `starts converged minima atbest Q gpnorm eps gap cond nose`.
+      `nose` is numeric: 0 SEs posted; 1 unconverged; 2 inadmissible; 3 rank; 4 critical; 5 acov;
+      6 chart (below). Scalar `e(n_efa)`. Per block k, locals `e(efa_bk)` (factors),
+      `e(efa_items_bk)` (items in item-list order, shared items included), `e(efa_role_bk)`
+      (`exogenous`; `predicted` reserved), `e(rotation_bk)` (`geomin oblique`), `e(rot_input_bk)`
+      (`raw`), `e(rot_common_bk)` (`common`; `pergroup` reserved), and matrices `e(Lambda_bk)`,
+      `e(Phi_bk)`. Release A's `e(rot_*)` scalars, `e(rot_nose)`, `e(efa)`, `e(rotation)`,
+      `e(Lambda)` and `e(Phi)` are posted in 0.9.x as documented aliases of block 1. They are retired in the
+      release that admits a second block, before 1.0.0. `e(b)` gains no new names: rotated values
+      are posted under the CFA names (`G:F1`, `/cov(F1,G)`, `/cov(F1,F2)`, `/var(e.G)`,
+      `/cov(e.y1,e.y2)`), and block factor variances are not posted.
+    - **Refusals.** A refusal of the specification, before anything is fitted, exits rc 198 with
+      "No model was fitted.", as every earlier `efa()` refusal does. Each has an exact
+      `_rc == 198` test and a test that the message names the offending factor, item or parameter.
+      Refused with their own texts (Gate C, B2): (e) a path and a covariance between the block
+      and the same outside factor; the non-closed patterns (b), (d), (g), (h), each stating ES2's
+      rule; a path into a block factor; a second block. Kept: `group()`, `invariance()`,
+      `partial()`, `ginvariant()`, a covariate, a second-order factor, `mindices` and `difftest`.
+      **`standardized` is allowed (owner, Gate H, 2026-12-09; built session 20, 2026-12-10):** D7's
+      single-group map on the rotated `e(b)` with `e(V)` (derivation `{#sec-esem-std}`, ESS1–ESS4),
+      in `e(b)`'s order, so J_g and V share one order (ESS1(a)); the block's unposted ψ_ff = 1 enters
+      as a constant (ESS3(c): block loadings and correlations, values and SEs, are the rotated raw
+      ones). Also for a pure block. SEs conditional on the selected rotation (Gate H qualification
+      1). *Display (session 20):* the standardized table replaces the rotated matrices, under the
+      rotation line; it always shows SE, z, p and the interval at `level()`, so `se` and `ci` (which
+      add SEs and intervals to the rotated matrices) have no effect with it; refused (rc 198, fit
+      kept) where `e(V)` is not posted (`e(rot_nose)`, or no convergence). D11 marker recovery is not attempted with a block. A
+      covariance of the block with an endogenous factor's disturbance stays `sem`'s refusal (D4,
+      rc 498), tested with `efa()` present. Lifted: the closed class of Gate B, `rescov` (D5), and
+      `metric()`, which then applies to outside factors only, the block always at unit variance.
+      *As built (C5, session 12, 2026-12-07; `dwlsmv_m11_efa_canon.mata`, `dwlsmv_inject_efa.mata`,
+      `dwlsmv_tr_efatie.mata`).* **(e) is `sem`'s refusal at the surface** (probed 2026-12-07,
+      StataMP 18): once G has a path from the block, `cov(F1*G)` and `cov(F1*e.G)` both exit rc 498
+      at parse time, as in D4, so (e)'s text is reached only from a canonical text written by hand.
+      Module 11 keeps the check as the backstop, and (e) is tested at rc 498 with `efa()` present.
+      A fixed-0 line and an absent line are the same restriction, as `sem` drops a fixed-0 path or
+      covariance from its stripe; the text for (h) names the parameter as "the loading of y on F",
+      "the path G <- F", "the covariance of F and G" or "the variance of F". An equality touching
+      the block is refused with (h)'s text, naming the first block parameter of the constraint in
+      `e(b)`'s order, before the general refusal of ties. The echelon anchors are the block's items
+      (a free loading on the block, shared items included) in `ind` order: the k-th block factor is
+      fixed at 0 on the first k−1 of them (ES4.4(a): a shared anchor has the same block-row
+      structure). The block's factors get `var(F@1)` under either `metric()`; a loading fixed at 0
+      or 1 is not read as the user's scale, so a marker on a block factor reaches (h) by name.
+    - **Rotation.** The option is `rotation(geomin)`, default `geomin` and the only value toward
+      1.0.0. It applies to every block. ε follows release A's rule on each block's own m, and
+      `epsilon()` overrides it. With several blocks, a singular border in any block withholds the
+      whole `e(V)`. The canonical form gains no block directive in 0.9.0: Module 11 passes the block
+      list to the rotation step.
+    - **Start.** §4.8's start rule (θ⁽⁰⁾, then θ⁽²⁾) is kept. C5's multistart of the unrotated fit
+      evaluates it. A data-based start would be a separate decision, followed by a rerun.
+    - **Re-check at θ̂ (`chart`, code 6).** For every `efa()` fit, after codes 1 and 2 and before
+      any rotated SE: code 6 when both (i) W^½Δ_E(θ̂) of the echelon parameterization and (ii) the
+      block's m × m anchor submatrix A₁ of unrotated loadings are rank deficient under §4.8's relative
+      criterion (singular values below 10⁻⁸ σ_max). With (i) and not (ii) the code is 3. Under code 6,
+      `e(V)` is withheld. The estimates, T3 and fit indices are posted. The note names the anchor items. It
+      does not assert that the rotated model is unidentified (F4) or that the estimates are wrong, and
+      nothing is refitted. Tests: constructed points for codes 6 and 3, and mutants dropping (i) or
+      (ii) must fail. A point that cannot be constructed is a recorded coverage gap. Release A's
+      fixtures must not trigger code 6.
+    - **Anderson–Rubin.** Not evaluated in 0.9.0; the help states the condition (Gate B, H1).
+    - **ES6.** Key 1 counts positions among the block's own items, shared items included. A key 5
+      after key 4 orders tied columns by B_oe, then Ψ_eo (lexicographically largest first). es5-4 is
+      rerun with a shared item before C5 builds ES6.
+      *Derived and as built (C5, session 13, 2026-12-07).* The rerun is `es4-6` (`@sec-esem-shared`,
+      ES6(v)): ES6(i)–(iii) hold with shared items and `rescov`s, and with key 5 the posted solution is a
+      function of the orbit under signed permutations. A block factor's key-5 vector is its column of
+      B_oe, then its column of Ψ_oe = Ψ_eo′ (its row of Ψ_eo), over the outside factors in the factor
+      line's order, after the reflection. That reading of "the columns of Ψ_eo" is the session's: it is
+      the only one that orders block factors. Built in `dwlsmv_geomin.mata` (optional trailing arguments:
+      the final T, and the unrotated B_oe and Ψ_oe as key 5's data, used inside
+      `dwlsmv_geomin_colorder()`'s key-4 enumeration) and `dwlsmv_m11_efa_rotate.mata`. With M = T′ (T
+      the final matrix, sign and order applied), the block items' loadings become A M⁻¹, the paths from
+      the block B_oe M⁻¹ and the covariances with exogenous outside factors M Ψ_eo. Every other
+      parameter, a shared item's outside loading and every `rescov` included, is posted as fitted. A holds
+      the block items' rows only (shared items in, outside items out), so key 1 counts block-own positions
+      by construction. Without outside factors nothing new runs, and release A's results are bit for bit
+      unchanged (tested against a verbatim copy of the release A routine). The rotated e(b) is, in e(b)'s
+      order within each group: every loading, then every other parameter except the block's variances,
+      then the thresholds; for a pure block that is release A's e(b). **Gate E (agree):** against lavaan
+      (`lavaan_esem.csv`, no alignment step) every estimate of the six C4 cases is within spec 7.2's
+      estimate tier (largest gap ratio 0.030, case iv), and T3 and RMSEA, CFI and TLI within 1e-6 + 1e-5
+      (largest ratio 0.025, T3 of rc), df exact (`tests/unit/test_esem_rotate.do`). The multistart of the unrotated fit (R4, Gate C
+      D1-a) reached one solution in every fixture: E-122.
+    - *As built (C6, session 14, 2026-12-07; `dwlsmv_m11_efa_se.mata`, `dwlsmv.ado`).* The interim
+      refusal is lifted. **Joint `e(V)`** per ES5(d): the chain takes the whole echelon `e(V)` and
+      returns J ACOV_u J′ over every column of the rotated `e(b)`, with J's rows from ES5(b): unit rows for
+      every pass-through coordinate; release A's J₀ for the block loadings and φ; B_oe rows
+      (T′)⁻¹ on the same row's paths and −B*Y′Φ⁻¹ on a; Ψ_oe rows T on the same row's covariances and
+      Ψ*Φ⁻¹Y on a; dY = −H da with H = (RG_T)⁻¹RG_u. The (τ, Λ_b, φ) block is release A's chain, so a
+      pure block's `e(V)` is release A's bit for bit. A3.2's cut runs on Δ* over every free rotated column
+      with R = [0, R_blk, 0]; it adds no criterion (ES5(e)(i)) and keeps `cond` the same bordered matrix's.
+      **Code 6** is evaluated after codes 1 and 2 and before anything rotated, by
+      `dwlsmv_m11_efa_chart()`; (i) without (ii) gives code 3, so a pure block whose echelon Δ is rank
+      deficient now reports `rank` where release A reported `acov`. A fixed outside parameter (a marker, a
+      fixed variance) has an exact-zero row of `e(V)` and an `e(Cns)` row, posted with `e(V)` as the CFA
+      branch posts it. With outside factors `e(metric)` is the user's `metric()`, which scales them only;
+      the header says the block is at unit variance. The parameters outside the block are shown in their
+      own table. **Wald tests** are Stata's `test` on the posted rotated `e(b)` and `e(V)`: "the block
+      does not predict G" is `test [G]F1 [G]F2` (χ², df m), and a covariance needs the parenthesized form,
+      `test (_b[/cov(F1,G)]=0) (_b[/cov(F2,G)]=0)`. The statistic is the rotated parameterization's, as
+      lavaan and Mplus report it; a Wald statistic is not invariant to reparameterization, so the echelon
+      chart's would differ numerically (agreeing asymptotically under H₀). Tests
+      (`test_esem_se.do`, `test_esem_post.do`): every element of the joint covariance of the six C4 cases
+      against lavaan at 1e-8 + 1e-5 (V_ii V_jj)^½ (A3.9's form, chosen before the run; largest ratio 0.47)
+      and Mplus at 1e-4 + 1e-3|v| (Gate D's form; largest ratio 3.2e-3, the diagonal ratio 1.0002 =
+      N/(N−1)); exact identity rows; central differences of the re-rotation; the Wald χ² against lavaan's
+      to ≤ 1.4e-7 relative. Both chart codes are reached through the routine at constructed points of
+      esem_i's pure block (owner, 2026-12-07): a₁₁ = 0 gives code 6; a₃₂ = … = a₆₂ = 0 makes Δ_E's a₂₂
+      column exactly zero with A₁ nonsingular, so (i) without (ii) gives code 3 at the chart, told from the
+      A3.2 cut by `rot_cond`. Limitation: these are perturbed estimates, not the optimum of any fit, and no
+      data set is known to fit to either; through `dwlsmv.ado` the status mapping is tested with a stub.
+    - **Help.** E1 (what the rotation reads) and E2 (identification) are approved for C9. E3 (path
+      against covariance between blocks, P-R) ships with predicted blocks. Its closing advice is a
+      labelled "practical guidance" paragraph, not a result. The 0.9.0 sentence that a path and a
+      covariance with an outside factor give the same rotated loadings goes in only after a C5 test
+      confirms it.
 - **Release B (2026-11-16 plan): second-order factors.** Conventions decided at unit B3 (owner,
   2026-11-19: every item as recommended in E-114 (the decision package) except
   B3.9, which the owner revised); derivation `@sec-second-order`; probes

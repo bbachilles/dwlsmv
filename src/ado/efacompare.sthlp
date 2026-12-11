@@ -1,7 +1,7 @@
 {smcl}
-{* every example run 2026-12-03 on the 0.8.0 release tree (308f051 plus the version bump), residual diagnostics included, StataMP 18, linesize 80, on build/dwlsmv_example.dta: rc 0 throughout;}
+{* every example run 2026-12-11 on the 0.9.0 release tree (603b314 plus the version bump), residual diagnostics included, StataMP 18, linesize 80, on build/dwlsmv_example.dta: rc 0 throughout;}
 {* the screeplot example included (rc 0); the Scree plot remark checked 2026-11-21 on StataMP 18 (r(301) and the stale e(Ev) as stated).}{...}
-{* *! version 0.8.0  03dec2026}{...}
+{* *! version 0.9.0  11dec2026}{...}
 {vieweralsosee "dwlsmv" "help dwlsmv"}{...}
 {vieweralsosee "[MV] screeplot" "help screeplot"}{...}
 {viewerjumpto "Syntax" "efacompare##syntax"}{...}
@@ -140,8 +140,9 @@ a geomin epsilon that depends on m; see {help efacompare##remarks:Remarks}.
 
 {p 4 4 2}
 {cmd:group()}, {cmd:invariance()}, {cmd:metric()}, {cmd:standardized}, and the options for
-standard errors, intervals and thresholds are not options of {cmd:efacompare} (they belong to one
-fit, or are not available with {cmd:efa()}). Using one gives Stata's error 198.
+standard errors, intervals and thresholds are not options of {cmd:efacompare}: they belong to one
+fit, are not available with {cmd:efa()}, or, like {cmd:metric()}, apply only to factors outside the
+block, which an exploratory factor analysis does not have. Using one gives Stata's error 198.
 
 
 {marker remarks}{...}

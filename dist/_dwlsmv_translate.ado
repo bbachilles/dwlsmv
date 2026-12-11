@@ -1,9 +1,15 @@
-*! version 0.8.0  dwlsmv -- Module 11: sem's reading of the model, as the canonical form
+*! version 0.9.0  dwlsmv -- Module 11: sem's reading of the model, as the canonical form
 *!
 *! Internal; called by dwlsmv.ado. Spec Module 11 D1, D2, D9.
 *!
 *!   _dwlsmv_translate , paths(<sem paths>) [semopts(<sem options>) metric(marker|unitvariance)
-*!                       group(<varname>) gvals(<sorted group values>)]
+*!                       group(<varname>) gvals(<sorted group values>) efa(<namelist>)]
+*!
+*! With efa() (release C, unit C5; executed 2026-12-07, test_esem_canon.do) the
+*! forcenoanchor pass is read first under either metric: an equality touching
+*! the block is refused (dwlsmv_tr_efatie), and dwlsmv_inject_efa gives every
+*! block factor var(F@1) and the outside factors what metric() gives them.
+*! sem then runs again, so outside factors under metric(marker) take sem's anchor.
 *!
 *! With group() (invariance() only, 2026-10-12) the dummy data carry the
 *! group variable with the user's values, sem runs with ginvariant(none), and
@@ -37,7 +43,7 @@
 program _dwlsmv_translate, rclass
     version 16
     syntax , PATHS(string asis) [SEMopts(string asis) METRIC(string) ///
-        GROUP(name) GVALS(numlist integer >=0 sort)]
+        GROUP(name) GVALS(numlist integer >=0 sort) EFA(string)]
     if "`metric'" == "" local metric marker
     local G : word count `gvals'
 
@@ -113,7 +119,16 @@ program _dwlsmv_translate, rclass
             local ind `e(oyvars)'
         }
         else {
-            if "`metric'" == "unitvariance" {
+            if `"`efa'"' != "" {
+                * release C (Gate C B3): the block at unit variance whatever
+                * metric() says, outside factors by metric(); an equality touching
+                * the block is refused by its own text before the general one
+                quietly sem `paths', `semopts' forcenoanchor noestimate
+                mata: dwlsmv_tr_efatie(`"`efa'"')
+                mata: st_local("inj", dwlsmv_inject_efa(dwlsmv_translate(0), ///
+                    `"`efa'"', "`metric'" == "unitvariance"))
+            }
+            else if "`metric'" == "unitvariance" {
                 quietly sem `paths', `semopts' forcenoanchor noestimate
                 mata: st_local("inj", dwlsmv_inject(dwlsmv_translate(0)))
             }
@@ -125,7 +140,7 @@ program _dwlsmv_translate, rclass
                 mata: st_local("inj", dwlsmv_inject_so(dwlsmv_translate(0)))
                 local soinj `inj'
             }
-            if "`metric'" == "unitvariance" | `"`inj'"' != "" {
+            if "`metric'" == "unitvariance" | `"`inj'"' != "" | `"`efa'"' != "" {
                 quietly sem `paths', `semopts' `inj' noestimate
             }
             mata: st_local("canon", invtokens(dwlsmv_translate(1)', ";"))

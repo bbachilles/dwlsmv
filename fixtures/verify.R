@@ -75,6 +75,14 @@
 #                                  gen_rescov_std.R                (optional)
 #   fixtures/MANIFEST_rescov_fitidx.json  lavaan fit indices, SRMR, residuals, rescov P4/P5/P4one,
 #                                  gen_rescov_fitidx.R             (optional)
+#   fixtures/MANIFEST_esem_data.json  tier 1, single-block ESEM data, cases i, ii, iii,
+#                                  iv, sh, rc, gen_esem_data.R              (optional)
+#   fixtures/MANIFEST_lavaan_esem.json  lavaan 0.7-3 single-block ESEM references,
+#                                  gen_esem_lavaan.R                        (optional)
+#   fixtures/MANIFEST_mplus_esem.json  Mplus 8.10 single-block ESEM references (tier 3),
+#                                  gen_esem_mplus.R                         (optional)
+#   fixtures/MANIFEST_lavaan_esem_std.json  lavaan 0.7-3 standardized single-block ESEM
+#                                  references, gen_esem_std_lavaan.R        (optional)
 #
 # Tiers 2 and 3 are optional because they need lavaan and Mplus respectively,
 # and the whole point of the tier split is that tier 1 regenerates on any
@@ -251,7 +259,17 @@ optional <- list(
   list(file = "MANIFEST_rescov_fitidx.json", label = "residual covariances: lavaan fit indices, SRMR and residuals (P4, P5, P4one)",
        gen = "gen_rescov_fitidx.R"),
   list(file = "MANIFEST_mi.json", label = "modification indices: tier-1 base-R and lavaan values (Module 12)",
-       gen = "gen_mi.R")
+       gen = "gen_mi.R"),
+  # Release C (C4, 2026-12-04): single-block ordinal ESEM, tier 1 data then lavaan 0.7-3. Own manifests.
+  list(file = "MANIFEST_esem_data.json", label = "tier 1: single-block ESEM data (cases i, ii, iii, iv, sh, rc)",
+       gen = "gen_esem_data.R"),
+  list(file = "MANIFEST_lavaan_esem.json", label = "lavaan single-block ESEM references (release C, C4)",
+       gen = "gen_esem_lavaan.R"),
+  list(file = "MANIFEST_mplus_esem.json", label = "tier 3: Mplus 8.10 single-block ESEM references (release C, C4)",
+       gen = "gen_esem_mplus.R"),
+  # Release C (C8, session 20, 2026-12-10): lavaan 0.7-3 std.all solution and its covariance, same six cases.
+  list(file = "MANIFEST_lavaan_esem_std.json", label = "lavaan single-block ESEM standardized references (release C, C8)",
+       gen = "gen_esem_std_lavaan.R")
 )
 
 for (t in optional) {

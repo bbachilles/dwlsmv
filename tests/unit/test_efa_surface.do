@@ -28,11 +28,14 @@
 *!      stripe as e(b), e(rank) 23, no e(rot_nose)); values: test_rotse_post.do; e(efa)
 *!   3  epsilon(.001) and rstarts(40) reach e(rot_eps) and e(rot_starts)
 *!   4  df = 0 (Case E, one factor on y1-y3) is fitted and the note is printed
-*!   5  replay prints the rotated table; replay with standardized is rc 198
-*!   6  refusals rc 198, nothing fitted: group(), invariance(), metric(),
-*!      standardized, a name not latent, a latent not in efa(), a partial
-*!      block, an extra path, a fixed covariance, df < 0, epsilon() without
-*!      efa(), epsilon(-1), rstarts(2.5)
+*!   5  replay prints the rotated table; replay with standardized is rc 0
+*!      since release C, Gate H (2026-12-10; values: test_esem_standardized.do)
+*!   6  refusals rc 198, nothing fitted: group(), invariance(),
+*!      a name not latent, a partial block, a path into the
+*!      block, a fixed covariance, df < 0, epsilon() without efa(),
+*!      epsilon(-1), rstarts(2.5). Since 2026-12-07 (release C, Gate C B3)
+*!      metric() is not refused and a latent outside efa() is an outside
+*!      factor; both are tested in test_esem_canon.do
 *!   7  difftest refuses an EFA fit, rc 3498
 *!   8  over-extraction (3 factors on Case E): rc 3498, guidance printed,
 *!      nothing posted
@@ -193,9 +196,9 @@ forvalues i = 1/3 {
             display as error "test_efa_surface 5: replay rc " _rc
             local ++nfail
         }
-        capture dwlsmv, standardized
-        if _rc != 198 {
-            display as error "test_efa_surface 5: replay with standardized rc " _rc ", not 198"
+        capture noisily dwlsmv, standardized
+        if _rc != 0 {
+            display as error "test_efa_surface 5: replay with standardized rc " _rc ", not 0"
             local ++nfail
         }
 
@@ -271,10 +274,7 @@ forvalues i = 1/3 {
         foreach cmd in ///
             "dwlsmv (F1 F2 -> y1-y6), efa(F1 F2) group(g)"                          ///
             "dwlsmv (F1 F2 -> y1-y6), efa(F1 F2) invariance(configural)"            ///
-            "dwlsmv (F1 F2 -> y1-y6), efa(F1 F2) metric(unitvariance)"              ///
-            "dwlsmv (F1 F2 -> y1-y6), efa(F1 F2) standardized"                      ///
             "dwlsmv (F1 F2 -> y1-y6), efa(F1 F3)"                                   ///
-            "dwlsmv (F1 F2 -> y1-y6), efa(F1)"                                      ///
             "dwlsmv (F1 -> y1-y6) (F2 -> y2-y6), efa(F1 F2)"                        ///
             "dwlsmv (F1 F2 -> y1-y6) (F2 <- F1), efa(F1 F2)"                        ///
             "dwlsmv (F1 F2 -> y1-y6), efa(F1 F2) cov(F1*F2@0)"                      ///

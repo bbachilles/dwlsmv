@@ -1,14 +1,16 @@
 {smcl}
-{* Executed under StataMP 18 on 2026-12-03 on the 0.8.0 release tree (308f051 plus the version bump): every example in this file and in}{...}
-{* difftest.sthlp and efacompare.sthlp run on the source build, net get excepted, including esttab, the two covariate examples, the}{...}
-{* second-order example on dwlsmv_example_so.dta (its Note printed, the fit proper), the residual-covariance and modification-index}{...}
-{* examples; the random-intercept abort at rc 3498 as documented, every other command rc 0, every fit posting e(version) 0.8.0, no fit}{...}
-{* triggering recovery; tests/unit/test_dwlsmv_gaps.do G11-G15. The numbers quoted in "Modification indices" reproduce (RS 506.698,}{...}
-{* EPC 0.2373, refit 0.2342). The notes quoted under "Second-order factors" are copied from the source strings; the examples do not print}{...}
-{* all of them. The residual-covariance examples also ran under StataMP 16.1 on the source build on 2026-11-28 (rc 0, /cov(e.y1,e.y4)}{...}
-{* last in e(b)); the fit-index sentence in "Residual covariances among indicators" rests on tests/unit/test_fitidx_rescov.do (green}{...}
-{* 2026-12-01, a3611cf). The modification-index examples have not been run on 16.1.}{...}
-{* *! version 0.8.0  03dec2026}{...}
+{* Executed under StataMP 18 on 2026-12-11 on the 0.9.0 release tree (603b314 plus the version bump): every example in this file and in}{...}
+{* difftest.sthlp and efacompare.sthlp run in order on the source build, net get excepted, data from tools/build_example.do, esttab}{...}
+{* installed: the 38 commands of the Examples section, the ESEM example in "Exploratory blocks with other factors" (on}{...}
+{* dwlsmv_example_so.dta, y1-y9 used), and the difftest and efacompare examples. The random-intercept abort at rc 3498 as documented,}{...}
+{* every other command rc 0, every fit posting e(version) 0.9.0, no fit triggering recovery; T3 chi2(8) 5.154, p 0.7410. The numbers}{...}
+{* quoted in "Modification indices" reproduce (RS 506.698, EPC 0.2373, refit 0.2342 by one extra fit). The ESEM example: e(converged) 1,}{...}
+{* chi2(20) 25.313; G's marker y7, paths G <- F1 .192 and G <- F2 .248. tests/unit/test_dwlsmv_gaps.do G11-G15. The notes quoted under}{...}
+{* "Second-order factors" are copied from the source strings; the examples do not print all of them. The residual-covariance examples}{...}
+{* also ran under StataMP 16.1 on the source build on 2026-11-28 (rc 0, /cov(e.y1,e.y4) last in e(b)); the fit-index sentence in}{...}
+{* "Residual covariances among indicators" rests on tests/unit/test_fitidx_rescov.do (green 2026-12-01, a3611cf). The}{...}
+{* modification-index and ESEM examples have not been run on 16.1.}{...}
+{* *! version 0.9.0  11dec2026}{...}
 {vieweralsosee "[SEM] sem" "help sem"}{...}
 {vieweralsosee "[R] nlcom" "help nlcom"}{...}
 {vieweralsosee "[SEM] gsem" "help gsem"}{...}
@@ -24,7 +26,11 @@
 {viewerjumpto "Modification indices" "dwlsmv##mi"}{...}
 {viewerjumpto "Categories and indicator order" "dwlsmv##categories"}{...}
 {viewerjumpto "Measurement invariance across groups" "dwlsmv##invariance"}{...}
+{viewerjumpto "Exploratory factor analysis" "dwlsmv##efa"}{...}
+{viewerjumpto "Exploratory blocks with other factors" "dwlsmv##esem"}{...}
 {viewerjumpto "Output" "dwlsmv##output"}{...}
+{viewerjumpto "Fit indices" "dwlsmv##fitindices"}{...}
+{viewerjumpto "Residuals" "dwlsmv##residuals"}{...}
 {viewerjumpto "Standardized estimates" "dwlsmv##standardized"}{...}
 {viewerjumpto "Comparison with lavaan and Mplus" "dwlsmv##comparison"}{...}
 {viewerjumpto "Examples" "dwlsmv##examples"}{...}
@@ -184,11 +190,14 @@ equal, factor means estimated in the groups after the first). It requires
 available. See {help dwlsmv##invariance:Measurement invariance}.
 
 {phang}
-{opt efa(namelist)} fits an exploratory factor analysis (EFA). The paths must
-be one block in which every factor in {it:namelist} loads on every indicator,
-as in {cmd:dwlsmv (F1 F2 -> y1-y6), efa(F1 F2)}, and {it:namelist} must name
-every latent variable. dwlsmv fits the block, then rotates the loadings by
-oblique geomin. The rotated loadings and factor correlations are shown without
+{opt efa(namelist)} marks the factors in {it:namelist} as one exploratory
+block: every factor in {it:namelist} loads on every indicator of the block, as
+in {cmd:dwlsmv (F1 F2 -> y1-y6), efa(F1 F2)}. If {it:namelist} names every
+latent variable, the model is an exploratory factor analysis (EFA); if the
+model has other factors, it is an exploratory structural equation model (ESEM),
+subject to the conditions in
+{help dwlsmv##esem:Exploratory blocks with other factors}. dwlsmv fits the
+model, then rotates the block's loadings by oblique geomin. The rotated loadings and factor correlations are shown without
 standard errors unless you ask for them with {opt se} or {opt ci}; the
 covariance is stored in {cmd:e(V)} either way. See
 {help dwlsmv##efa:Exploratory factor analysis}.
@@ -322,8 +331,8 @@ a path from an observed variable that is not the covariate to a factor;{p_end}
 {p2col:o}a constrained indicator residual variance {cmd:var(e.}{it:y}{cmd:)}:
 residual variances are not parameters here, being
 1 - (Lambda Phi Lambda')_jj, derived from the model;{p_end}
-{p2col:o}a residual covariance among indicators with more than one group or
-with {opt efa()}, and an indicator's residual with a factor,
+{p2col:o}a residual covariance among indicators with more than one group,
+and an indicator's residual with a factor,
 {cmd:cov(e.}{it:y}{cmd:*e.}{it:F}{cmd:)}; a residual covariance of two
 indicators is otherwise accepted (see
 {help dwlsmv##rescov:Residual covariances among indicators});{p_end}
@@ -656,9 +665,6 @@ all: the model is the same as one that does not mention the pair.
 {p2col:o}more than one group, that is, with {opt group()}: "residual
 covariances among indicators are not available with more than one group in
 this version. No model was fitted.";{p_end}
-{p2col:o}an {opt efa()} block: "residual covariances are not available with
-efa() blocks in this version." The standard errors of the rotated solution
-have not been worked out for a model with a free residual covariance;{p_end}
 {p2col:o}a residual covariance tied to another parameter, as in
 {cmd:cov(e.y1*e.y2@c e.y3*e.y4@c)}: "a constraint ties several parameters
 together (for example a shared @name). dwlsmv accepts only constraints that
@@ -1025,7 +1031,9 @@ or is inadmissible, because the rotated model's weighted Jacobian is rank
 deficient (smallest to largest singular value below 1e-8), or because the geomin
 criterion has a degenerate critical point at the solution, the rotated estimates
 are shown without standard errors, {cmd:e(V)} is not stored, the output says why
-in error colour, and {cmd:e(rot_nose)} names the reason. The test statistic and the
+in error colour, and {cmd:e(rot_nose)} names the reason. A further reason,
+{cmd:chart}, is described under {help dwlsmv##esemident:Identification} in the
+next section; it applies to every {opt efa()} fit. The test statistic and the
 fit indices are still reported, except when the unrotated fit did not converge:
 then, as for any fit that does not converge, no inference is reported (see
 {help dwlsmv##unconverged:A fit that does not converge}).
@@ -1116,11 +1124,282 @@ reported. Whether having several minima goes with poorer coverage has not been
 studied.
 
 {pstd}
-{it:Not available with efa() in this version:} other paths, a second or
-partial block, constraints on the loadings or factor covariances,
-{opt group()}, {opt invariance()}, {opt metric()} (the block fixes the factor
-variances itself), {opt standardized} (the rotated loadings are already
-standardized), and {helpb difftest}.
+{it:Not available with efa() in this version:} a second or partial block,
+constraints on the block's loadings or factor covariances, {opt group()},
+{opt invariance()}, a covariate, a second-order factor, {opt mindices},
+and {helpb difftest}. Other factors, paths and residual
+covariances are available under the conditions in the next section, and
+{opt standardized} under
+{help dwlsmv##esemstd:Standardized estimates of an ESEM fit}.
+
+{marker esem}{...}
+{title:Exploratory blocks with other factors}
+
+{pstd}
+An {opt efa()} block can sit in a larger model, with other factors measured by
+their own indicators, paths and covariances between the block and those factors,
+and residual covariances. This is exploratory structural equation modeling
+(ESEM).
+
+{pstd}
+{bf:In this version the block must be exogenous.} Its factors can predict other
+factors and covary with exogenous ones, but no factor can predict a block factor: a path
+into the block, such as {cmd:(F1 <- G)}, is refused. For example,
+
+{phang2}
+{cmd:dwlsmv (F1 F2 -> y1-y6) (G -> y7-y9) (G <- F1 F2), efa(F1 F2)}
+
+{pstd}
+fits a two-factor exploratory block on {cmd:y1}-{cmd:y6} and a factor {cmd:G}
+measured by {cmd:y7}-{cmd:y9} and predicted by both block factors. Factors not
+named in {opt efa()} are called outside factors below, and their indicators
+outside indicators. The block's factors always have variance 1; {opt metric()}
+applies to the outside factors only.
+
+{pstd}
+{it:What is fitted.} The model is fitted with enough of the block's loadings
+fixed at 0 to identify it: the k-th block factor is fixed at 0 on the first k-1
+indicators of the block, in the order of the indicator list. The rotation then
+transforms every parameter that involves a block factor together: the block's
+loadings, the factor correlations within the block, and the block's paths to
+and covariances with outside factors. The fitted correlations do not change, so
+the test statistic, its degrees of freedom and the fit indices are those of the
+unrotated fit. Parameters that do not involve a block factor (the outside
+loadings, paths among outside factors, residual covariances, thresholds) are
+not changed by the rotation. Reversing or reordering a block factor (see
+{help dwlsmv##efaorder:Sign and order}) reverses or reorders its paths and
+covariances with outside factors as well.
+
+{marker esemcond}{...}
+{pstd}
+{it:Conditions for an ESEM fit.} A rotation can change a block's parameters
+only in ways that keep the model the same. So a restriction involving the block
+is accepted only when every rotation of the block keeps it. That holds exactly
+when each restriction applies to all of the block's factors at once and sets
+them to 0. In practice:
+
+{p2colset 8 12 12 2}{...}
+{p2col:o}each indicator loads on every block factor or on none;{p_end}
+{p2col:o}each outside factor is predicted by every block factor or by none;{p_end}
+{p2col:o}each outside factor covaries with every block factor or with none.
+{cmd:sem} frees the covariances among exogenous factors by default, so an
+exogenous outside factor covaries with the block unless you fix all those
+covariances at 0;{p_end}
+{p2col:o}a parameter involving the block is free or fixed at 0, never fixed at
+another value or tied to another parameter by a constraint;{p_end}
+{p2col:o}the block's factors are exogenous: nothing predicts them.{p_end}
+{p2colreset}{...}
+
+{pstd}
+Within these conditions the following are accepted:
+
+{p2colset 8 12 12 2}{...}
+{p2col:o}outside factors measured by outside indicators, with any paths and
+covariances among themselves;{p_end}
+{p2col:o}paths from the block to an outside factor, and covariances of the
+block with an exogenous outside factor;{p_end}
+{p2col:o}an indicator of the block that also loads on an outside factor (a
+shared indicator). Its loading on the outside factor is not changed by the
+rotation, and its rotated loadings on the block factors are its loadings given
+the outside factor;{p_end}
+{p2col:o}residual covariances between two outside indicators, between an
+indicator of the block and an outside indicator, and between two indicators of
+the block (see {help dwlsmv##rescov:Residual covariances among indicators});{p_end}
+{p2col:o}{opt metric(marker)} or {opt metric(unitvariance)} for the outside
+factors, and {opt se} and {opt ci}.{p_end}
+{p2colreset}{...}
+
+{pstd}
+{it:What is refused, with rc 198.} A specification outside these conditions is
+refused before anything is fitted, with a message that names the factor,
+indicator or parameter, followed by "No model was fitted.":
+
+{p2colset 8 12 12 2}{...}
+{p2col:o}a path into a block factor: "{it:F1} is predicted by {it:G}. A block
+factor cannot be predicted in this version.";{p_end}
+{p2col:o}an indicator loading on some block factors only: "{it:y} loads on
+{it:F1} but not on {it:F2}. An item loads on every factor of the block or on
+none.";{p_end}
+{p2col:o}an outside factor predicted by some block factors only, or covarying
+with some only: "{it:G} is predicted by {it:F1} but not by {it:F2}. ..." and
+"{it:G} covaries with {it:F1} but not with {it:F2}. ...";{p_end}
+{p2col:o}a parameter involving the block that is fixed at a value other than 0,
+or a marker on a block factor: "the loading of {it:y} on {it:F1} is constrained.
+The rotation sets the block's parameters, ..."; the same text names a path,
+a covariance or a block factor's variance;{p_end}
+{p2col:o}a constraint on the covariances among the block's factors, as in
+release A;{p_end}
+{p2col:o}a model with negative degrees of freedom.{p_end}
+{p2colreset}{...}
+
+{pstd}
+An equality constraint that involves a block parameter is refused with the
+text for a constrained parameter, naming the first block parameter it touches.
+A path from the block to an outside factor together with a covariance between
+the block and the same factor is refused by {cmd:sem} itself (rc 498) before
+{cmd:dwlsmv} sees the model: the two together are not identified after
+rotation. Declare the paths or the covariances, not both.
+
+{pstd}
+{it:Not available with an ESEM fit in this version:} a block predicted by
+another factor, a second block, {opt group()} and {opt invariance()}, a
+covariate, a second-order factor, {opt mindices} and
+{helpb difftest}, each refused with its message.
+
+{marker esemident}{...}
+{pstd}
+{it:Identification.} An ESEM fit is identified locally up to rotation: near the
+solution, models with the same fitted correlations differ only by a rotation of
+the block. When the block has at least 2m+1 indicators that load on block
+factors only, and the loading matrix of those indicators meets the
+Anderson-Rubin rank condition, the block's loadings are unique up to rotation.
+That is a statement about the block, not about the whole model. {cmd:dwlsmv}
+does not evaluate the condition. The rotation is started from several points,
+and {cmd:e(rot)} reports how many reached the best minimum. That is evidence
+the minimum was found, not proof.
+
+{pstd}
+After every {opt efa()} fit, {cmd:dwlsmv} checks the identifying zeros at the
+estimate. If
+both the model's weighted Jacobian and the m x m matrix of the unrotated
+loadings of the first m indicators of the block are rank deficient (smallest to
+largest singular value below 1e-8), the zeros fell on a point where they do not
+identify the model. The estimates, the test statistic and the fit indices are
+posted, {cmd:e(V)} is withheld, {cmd:e(rot_nose)} is {cmd:chart}, and a note
+names those indicators. The note does not say that the model is unidentified or
+that the estimates are wrong; listing the indicators in another order changes
+the zeros.
+
+{marker esemrot}{...}
+{pstd}
+{it:What the rotation reads.} The rotation criterion reads each block
+indicator's raw loadings on the block factors: the loadings of the fitted
+model, in which the indicators' latent responses and the block factors have
+unit variance. A shared indicator enters with its block loadings only; its
+loading on the outside factor is not part of the criterion. lavaan's
+{cmd:efa()} blocks do the same with {cmd:rotation.args = list(std.ov = FALSE)}.
+lavaan's default ({cmd:std.ov = TRUE}) rescales those rows first, and for shared
+indicators it can give different rotated loadings; without shared indicators
+the two agree. In the six reference models used to check {cmd:dwlsmv}, one of
+them with a shared indicator, Mplus 8.10's rotated solution agreed with
+lavaan's with {cmd:std.ov = FALSE}.
+
+{marker esempath}{...}
+{pstd}
+{it:A path or a covariance between the block and an outside factor.} With one
+outside factor {cmd:G}, {cmd:(G <- F1 F2)} and {cmd:cov(F1*G F2*G)} describe the
+same model: the fitted correlations, the test statistic and the fit indices are
+the same. What is posted differs: with the path, {cmd:G} is predicted, its
+disturbance variance is reported, and the rotated values are paths; with the
+covariance, they are covariances. Choose the one that matches the substantive
+claim: a path when the block is meant to explain {cmd:G}, a covariance when it
+is not. In this version the block is exogenous, so declaring a relation with an
+outside factor as a path or as a covariance gives the same rotated loadings.
+
+{* C9: the E3 sentence above is confirmed by tests/unit/test_esem_pathcov.do (2026-12-11). *}{...}
+{marker esemse}{...}
+{pstd}
+{it:Standard errors of an ESEM fit.} They are computed as with {opt efa()}
+alone (see {help dwlsmv##efase:Remarks on rotated standard errors}): by the
+delta method, at the rotated solution that {cmd:dwlsmv} reports, and conditional
+on it. The rotation changes the paths and covariances between the block and the
+outside factors, and a shared indicator's block loadings, so their standard
+errors are rotated ones too. A shared indicator's loading on the outside factor,
+the outside factors' own loadings, the residual covariances and the thresholds
+are not changed by the rotation.
+
+{pstd}
+{it:What was tested.} The standard errors and point estimates were checked in a
+simulation study of eight cases: four populations, each at N = 500 and
+N = 2000, with about 4,000 samples per case. Every population had one exogenous
+two-factor block with ten indicators and one outside factor {cmd:G} with three
+indicators of its own, at the default epsilon, fitted in the marker metric. The
+indicators were ordinal with three categories unless stated. The populations
+were: (1) the block predicts {cmd:G}; (2) as (1), with every indicator binary;
+(3) the block covaries with {cmd:G} instead; (4) as (1), with one block
+indicator also loading on {cmd:G} (a shared indicator) and with residual
+covariances within the block and between the block and {cmd:G}'s indicators.
+The study decided the two paths or covariances between the block and {cmd:G}
+and, in population 4, the shared indicator's three loadings: 22 estimates in
+all. The block's other loadings and its factor correlation were not decided
+here; for them, see the studies above. Nothing is claimed beyond these cases:
+not for larger N, for more than two block factors, for more than one outside
+factor, for other epsilon values, or for the unitvariance metric.
+
+{pstd}
+{it:What the simulation showed.}
+
+{phang2}
+{c -} {bf:Standard errors.} For all 22 estimates, 95% intervals from the
+standard errors were classified as calibrated by the study's rule. They covered
+the true value in 93.7% to 95.3% of the samples, except the shared indicator's
+loading on the second block factor, whose true value is zero: 99.0% at N = 500
+and 96.3% at N = 2000.
+
+{phang2}
+{c -} {bf:Point estimates.} The rotated estimates were slightly displaced from
+their true values. In seven of the eight cases at least one of the paths,
+covariances or shared-indicator block loadings was displaced by more than a
+tenth of its sampling standard deviation, which is how the study defined a
+material bias. In the units of the parameter the displacement is small: about
+1% to 7% of the value at N = 500 and at most about 2.5% at N = 2000. For the
+shared indicator's zero loading it was about -.015 at N = 500 and -.008 at
+N = 2000, with most samples close to zero and a long tail of negative estimates.
+For the path from the first block factor, the whole distribution was shifted;
+the displacement was not carried by a few outlying samples.
+
+{phang2}
+{c -} {bf:Where it arises.} The fitted correlations, which the rotation does not
+change, were close to centred in every case, and so was the shared indicator's
+loading on {cmd:G}. The displacement arises in the rotation. Why it does is not
+known: the shape of the rotation, the geomin epsilon and the choice of starting
+points could not be separated in this study.
+
+{phang2}
+{c -} {bf:Sample size.} The displacement was smaller at N = 2000 than at
+N = 500, but for most estimates by less than the factor of 4 expected if it
+shrank like 1/N. Two sample sizes do not establish a rate, and nothing is
+claimed beyond N = 2000.
+
+{pstd}
+So: in the cases tested, Wald intervals and tests from the rotated standard
+errors of an ESEM fit performed close to nominal, while the rotated point
+estimates were slightly displaced from the true values, by a small amount in
+the parameter's units that shrank with N. The size of the displacement in the tested cases does not carry over to other
+models.
+
+{* C9: Gate G (decisions.md 2026-12-09) is the basis of "Standard errors of an ESEM fit"; Gate H qualification 1 (decisions.md 2026-12-09) is the basis of the next paragraph. *}{...}
+{marker esemstd}{...}
+{pstd}
+{it:Standardized estimates of an ESEM fit.} {opt standardized} works with
+{opt efa()}, alone or with other factors, and uses the same map as any other
+fit (see {help dwlsmv##standardized:Standardized estimates}), applied to the
+rotated solution. The block's factors have variance 1 and no predictors, so
+the block's loadings and the correlations among its factors are already
+standardized: their standardized values and standard errors are the rotated
+ones. What changes are the rows that involve the outside factors (their
+loadings, the paths and covariances between them and the block), the
+residual covariances, and the {cmd:/var(e.}{it:y}{cmd:)} rows that the table
+adds. Their standard errors come from the whole rotated covariance matrix,
+by the delta method, so they are conditional on the selected rotation, as
+the raw ones are, and what the simulation above showed for the raw estimates
+is all that is known about them: the standardized ones were not studied
+separately. The table replaces the rotated loadings and correlations, as it
+replaces the coefficient table of any other fit, and it needs those standard
+errors: where they could not be computed, {opt standardized} is refused. It
+always shows standard errors and intervals, so {opt se} and {opt ci}, which
+add them to the rotated matrices, have no effect with it.
+
+{pstd}
+On six test models (a block that predicts or covaries with outside factors,
+two outside factors, binary indicators, a shared indicator, residual
+covariances), the standardized values and their covariance matrix agree with
+lavaan 0.7.3's {cmd:std.all} solution, fitted with the same rotation settings.
+That is a check of the standardization of the rotated solution, not of the
+rotation itself or of the calibration of the standard errors. On one of
+them, listing the block's indicators in another order, or reverse-coding a
+block indicator and an outside one, changed the standardized results only by
+the matching reordering of the block's factors and change of signs.
 
 {marker output}{...}
 {title:Output}
@@ -1502,90 +1781,162 @@ The example data, {cmd:dwlsmv_example.dta}, {cmd:dwlsmv_example_mg.dta} and
 {cmd:dwlsmv_example_so.dta}, are ancillary files of the package: {cmd:net install}
 does not copy them. {cmd:net get dwlsmv}, with the same {cmd:from()} location used
 to install, copies them into the current working directory (see {helpb net});
-change to the directory where you want the files before running it.
+change to the directory where you want the files before running it:
 
-{pstd}Setup{p_end}
 {phang2}{cmd:. net get dwlsmv, from(}{it:location}{cmd:)}{p_end}
-{phang2}{cmd:. use dwlsmv_example.dta, clear}{p_end}
 
-{pstd}Two factors, F2 predicted by F1, marker metric{p_end}
-{phang2}{cmd:. dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (F2 <- F1)}{p_end}
+{p 4 4 2}
+Once the files are in the working directory, click a command below to run it.
+Each subsection starts with a Setup that loads its data, so the subsections can
+be run in any order; within one, run the commands in the order shown.
 
-{pstd}Standardized loadings by nlcom{p_end}
-{phang2}{cmd:. nlcom _b[y2:F1]*sqrt(_b[/var(F1)])}{p_end}
-{phang2}{cmd:. nlcom _b[y5:F2]*sqrt(_b[F2:F1]^2*_b[/var(F1)] + _b[/var(e.F2)])}{p_end}
+{p 4 4 2}
+{cmd:dwlsmv_example.dta} holds six ordinal indicators with three categories
+({cmd:y1}-{cmd:y6}), 5,000 observations, generated from two correlated factors.
+{cmd:dwlsmv_example_mg.dta} holds five indicators of one factor ({cmd:y1}-{cmd:y3}
+with four categories, {cmd:y4} and {cmd:y5} binary) in two groups ({cmd:grp}),
+1,200 and 2,800 observations. {cmd:dwlsmv_example_so.dta} holds twelve ordinal indicators
+with four categories ({cmd:y1}-{cmd:y12}: four factors of three indicators) and a
+thirteenth ({cmd:y13}), 1,000 observations.
+
+
+{pstd}{bf:(a) Confirmatory models}{p_end}
+
+{pstd}Two factors and the metric{p_end}
+    {hline}
+{pstd}Setup{p_end}
+{phang2}{stata "use dwlsmv_example.dta, clear":. use dwlsmv_example.dta, clear}{p_end}
+
+{pstd}Two factors, F2 predicted by F1, marker metric
+({help dwlsmv##metric:The metric}){p_end}
+{phang2}{stata "dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (F2 <- F1)":. dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (F2 <- F1)}{p_end}
+
+{pstd}Standardized loadings by {cmd:nlcom}{p_end}
+{phang2}{stata "nlcom _b[y2:F1]*sqrt(_b[/var(F1)])":. nlcom _b[y2:F1]*sqrt(_b[/var(F1)])}{p_end}
+{phang2}{stata "nlcom _b[y5:F2]*sqrt(_b[F2:F1]^2*_b[/var(F1)] + _b[/var(e.F2)])":. nlcom _b[y5:F2]*sqrt(_b[F2:F1]^2*_b[/var(F1)] + _b[/var(e.F2)])}{p_end}
 
 {pstd}Unit variance: var(F1) = 1 and var(e.F2) = 1{p_end}
-{phang2}{cmd:. dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (F2 <- F1), metric(unitvariance)}{p_end}
+{phang2}{stata "dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (F2 <- F1), metric(unitvariance)":. dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (F2 <- F1), metric(unitvariance)}{p_end}
 
-{pstd}Stored results and the bound marker{p_end}
-{phang2}{cmd:. ereturn list}{p_end}
-{phang2}{cmd:. matrix list e(bound)}{p_end}
+{pstd}Stored results and the bound marker
+({help dwlsmv##results:Stored results}){p_end}
+{phang2}{stata "ereturn list":. ereturn list}{p_end}
+{phang2}{stata "matrix list e(bound)":. matrix list e(bound)}{p_end}
 
 {pstd}Random intercept: aborts (no scale for F1, F2), then the remedy{p_end}
-{phang2}{cmd:. dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (G -> y1@1 y2@1 y3@1 y4@1 y5@1 y6@1), cov(G*F1@0) cov(G*F2@0)}{p_end}
+{phang2}{stata "dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (G -> y1@1 y2@1 y3@1 y4@1 y5@1 y6@1), cov(G*F1@0) cov(G*F2@0)":. dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (G -> y1@1 y2@1 y3@1 y4@1 y5@1 y6@1), cov(G*F1@0) cov(G*F2@0)}{p_end}
 {phang2}{cmd:. dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (G -> y1@1 y2@1 y3@1 y4@1 y5@1 y6@1), cov(G*F1@0) cov(G*F2@0) metric(unitvariance)}{p_end}
+{phang2}{stata "dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (G -> y1@1 y2@1 y3@1 y4@1 y5@1 y6@1), cov(G*F1@0) cov(G*F2@0) metric(unitvariance)":(click to run)}{p_end}
 
-{pstd}Standardized solution of the last fit, with residual variances{p_end}
-{phang2}{cmd:. dwlsmv, standardized}{p_end}
+{pstd}Standardized solutions{p_end}
+    {hline}
+{pstd}Setup{p_end}
+{phang2}{stata "use dwlsmv_example.dta, clear":. use dwlsmv_example.dta, clear}{p_end}
+{phang2}{stata "dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (F2 <- F1)":. dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (F2 <- F1)}{p_end}
+
+{pstd}Standardized solution of the last fit, with residual variances
+({help dwlsmv##standardized:Standardized estimates}){p_end}
+{phang2}{stata "dwlsmv, standardized":. dwlsmv, standardized}{p_end}
 
 {pstd}Correlated factors, standardized at the fit{p_end}
-{phang2}{cmd:. dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6), standardized}{p_end}
+{phang2}{stata "dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6), standardized":. dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6), standardized}{p_end}
 
-{pstd}Measurement invariance: the second example dataset, also copied by
-{cmd:net get dwlsmv}{p_end}
-{phang2}{cmd:. use dwlsmv_example_mg.dta, clear}{p_end}
+{pstd}Residual covariances and modification indices{p_end}
+    {hline}
+{pstd}Setup{p_end}
+{phang2}{stata "use dwlsmv_example.dta, clear":. use dwlsmv_example.dta, clear}{p_end}
 
-{pstd}Configural and scalar invariance across the two groups of {cmd:grp}{p_end}
-{phang2}{cmd:. dwlsmv (F -> y1-y5), group(grp) invariance(configural) metric(unitvariance)}{p_end}
-{phang2}{cmd:. estimates store configural}{p_end}
-{phang2}{cmd:. dwlsmv (F -> y1-y5), group(grp) invariance(scalar) metric(unitvariance)}{p_end}
-{phang2}{cmd:. estimates store scalar}{p_end}
+{pstd}A residual covariance between two indicators
+({help dwlsmv##rescov:Residual covariances among indicators}). The data were
+simulated without one, so this shows the syntax only. The second command fixes
+the covariance at .2 instead{p_end}
+{phang2}{stata "dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6), cov(e.y1*e.y4)":. dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6), cov(e.y1*e.y4)}{p_end}
+{phang2}{stata "dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6), cov(e.y1*e.y4@.2)":. dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6), cov(e.y1*e.y4@.2)}{p_end}
+
+{pstd}Modification indices ({help dwlsmv##mi:Modification indices}). The factor
+covariance is left out on purpose, so the index for {cmd:cov(F1,F2)} is large;
+the two paths between the factors have the same index. The second command shows
+only the indices of at least 250, without refitting{p_end}
+{phang2}{stata "dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6), cov(F1*F2@0) mindices":. dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6), cov(F1*F2@0) mindices}{p_end}
+{phang2}{stata "dwlsmv, minchi2(250)":. dwlsmv, minchi2(250)}{p_end}
+{phang2}{stata "matrix list e(MI)":. matrix list e(MI)}{p_end}
+
+
+{pstd}{bf:(b) Second-order factors}{p_end}
+
+{pstd}Setup{p_end}
+{phang2}{stata "use dwlsmv_example_so.dta, clear":. use dwlsmv_example_so.dta, clear}{p_end}
+
+{pstd}One second-order factor {cmd:G} over four factors
+({help dwlsmv##secondorder:Second-order factors}). {cmd:G} is scaled by its
+variance, and a note says so{p_end}
+{phang2}{stata "dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (F3 -> y7 y8 y9) (F4 -> y10 y11 y12) (G -> F1 F2 F3 F4)":. dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (F3 -> y7 y8 y9) (F4 -> y10 y11 y12) (G -> F1 F2 F3 F4)}{p_end}
+
+{pstd}The standardized solution of that fit: the paths from {cmd:G} to the four
+factors are the standardized second-order loadings{p_end}
+{phang2}{stata "dwlsmv, standardized":. dwlsmv, standardized}{p_end}
+
+
+{pstd}{bf:(c) Multiple groups and invariance}{p_end}
+
+{pstd}Setup{p_end}
+{phang2}{stata "use dwlsmv_example_mg.dta, clear":. use dwlsmv_example_mg.dta, clear}{p_end}
+
+{pstd}Configural and scalar invariance across the two groups of {cmd:grp}
+({help dwlsmv##invariance:Measurement invariance across groups}), and the
+difference test between them ({helpb difftest}){p_end}
+{phang2}{stata "dwlsmv (F -> y1-y5), group(grp) invariance(configural) metric(unitvariance)":. dwlsmv (F -> y1-y5), group(grp) invariance(configural) metric(unitvariance)}{p_end}
+{phang2}{stata "estimates store configural":. estimates store configural}{p_end}
+{phang2}{stata "dwlsmv (F -> y1-y5), group(grp) invariance(scalar) metric(unitvariance)":. dwlsmv (F -> y1-y5), group(grp) invariance(scalar) metric(unitvariance)}{p_end}
+{phang2}{stata "estimates store scalar":. estimates store scalar}{p_end}
+{phang2}{stata "difftest configural scalar":. difftest configural scalar}{p_end}
 
 {pstd}A table of both fits with {cmd:esttab}, if installed
 ({cmd:ssc install estout}): the rows fixed in both fits dropped, the fit
 statistics added. {cmd:esttab} writes the first group's tag as {cmd:1.grp},
 not {cmd:1bn.grp}, and {cmd:drop()} needs that form; {cmd:/:} names the
 parameters outside the equations.{p_end}
-{phang2}{cmd:. esttab configural scalar, se nostar varwidth(24) mtitles(configural scalar) drop(y*:1.grp y*:2.grp /:var(F)#1.grp /:scale(*)#1.grp /:mean(F)#1.grp) stats(N T3 df_T3 p_T3)}{p_end}
+{phang2}{stata "esttab configural scalar, se nostar varwidth(24) mtitles drop(y*:*.grp /:*#1.grp) stats(N T3 df_T3 p_T3)":. esttab configural scalar, se nostar varwidth(24) mtitles drop(y*:*.grp /:*#1.grp) stats(N T3 df_T3 p_T3)}{p_end}
 
-{pstd}A binary covariate, on the same data: the factor regressed on an indicator
-of the second group, coded 0 and 1. The thresholds are those of the group coded
-0, and the slope is the difference in the mean of the factor between the groups. A covariate
-cannot be combined with {opt group()}.{p_end}
-{phang2}{cmd:. generate byte grp2 = (grp == 2)}{p_end}
-{phang2}{cmd:. dwlsmv (F -> y1-y5) (F <- grp2)}{p_end}
+
+{pstd}{bf:(d) A binary covariate}{p_end}
+
+{pstd}Setup{p_end}
+{phang2}{stata "use dwlsmv_example_mg.dta, clear":. use dwlsmv_example_mg.dta, clear}{p_end}
+{phang2}{stata "generate byte grp2 = (grp == 2)":. generate byte grp2 = (grp == 2)}{p_end}
+
+{pstd}The factor regressed on an indicator of the second group, coded 0 and 1.
+The thresholds are those of the group coded 0, and the slope is the difference
+in the mean of the factor between the groups. A covariate cannot be combined
+with {opt group()}.{p_end}
+{phang2}{stata "dwlsmv (F -> y1-y5) (F <- grp2)":. dwlsmv (F -> y1-y5) (F <- grp2)}{p_end}
 
 {pstd}A direct effect of the covariate on one item, {cmd:y5}: a shift of its
 thresholds between the groups beyond what the factor explains{p_end}
-{phang2}{cmd:. dwlsmv (F -> y1-y5) (F <- grp2) (y5 <- grp2)}{p_end}
+{phang2}{stata "dwlsmv (F -> y1-y5) (F <- grp2) (y5 <- grp2)":. dwlsmv (F -> y1-y5) (F <- grp2) (y5 <- grp2)}{p_end}
 
-{pstd}A second-order factor: the third example dataset, also copied by
-{cmd:net get dwlsmv}, holds twelve ordinal indicators with four categories each
-({cmd:y1}-{cmd:y12}: four factors of three indicators) and a thirteenth
-({cmd:y13}), 1,000 observations. One second-order factor {cmd:G} stands over
-the four. {cmd:G} is scaled by its variance, and a note says so{p_end}
-{phang2}{cmd:. use dwlsmv_example_so.dta, clear}{p_end}
-{phang2}{cmd:. dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (F3 -> y7 y8 y9) (F4 -> y10 y11 y12) (G -> F1 F2 F3 F4)}{p_end}
 
-{pstd}The standardized solution of that fit: the paths from {cmd:G}
-to the four factors are the standardized second-order loadings{p_end}
-{phang2}{cmd:. dwlsmv, standardized}{p_end}
+{pstd}{bf:(e) Exploratory factor analysis}{p_end}
 
-{pstd}A residual covariance between two indicators, on the first example
-dataset. The data were simulated without one, so this shows the syntax only.
-The second command fixes the covariance at .2 instead{p_end}
-{phang2}{cmd:. use dwlsmv_example.dta, clear}{p_end}
-{phang2}{cmd:. dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6), cov(e.y1*e.y4)}{p_end}
-{phang2}{cmd:. dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6), cov(e.y1*e.y4@.2)}{p_end}
+{pstd}Setup{p_end}
+{phang2}{stata "use dwlsmv_example.dta, clear":. use dwlsmv_example.dta, clear}{p_end}
 
-{pstd}Modification indices. The factor covariance is left out on purpose, so the
-index for {cmd:cov(F1,F2)} is large; the two paths between the factors have the same
-index. The second command shows only the indices of at least 250, without
-refitting{p_end}
-{phang2}{cmd:. dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6), cov(F1*F2@0) mindices}{p_end}
-{phang2}{cmd:. dwlsmv, minchi2(250)}{p_end}
-{phang2}{cmd:. matrix list e(MI)}{p_end}
+{pstd}A two-factor exploratory factor analysis with oblique geomin rotation
+({help dwlsmv##efa:Exploratory factor analysis}){p_end}
+{phang2}{stata "dwlsmv (F1 F2 -> y1-y6), efa(F1 F2)":. dwlsmv (F1 F2 -> y1-y6), efa(F1 F2)}{p_end}
+
+{pstd}The same fit, replayed with the standard errors of the rotated loadings and
+factor correlations; see
+{help dwlsmv##efase:Remarks on rotated standard errors} for what they do and do
+not support{p_end}
+{phang2}{stata "dwlsmv, se":. dwlsmv, se}{p_end}
+
+{pstd}A scree plot of the eigenvalues of the polychoric correlation matrix{p_end}
+{phang2}{stata "screeplot":. screeplot}{p_end}
+
+{pstd}Fit and rotation diagnostics by number of factors, side by side;
+see {helpb efacompare}{p_end}
+{phang2}{stata "efacompare y1-y6":. efacompare y1-y6}{p_end}
 
 
 {marker results}{...}
@@ -1708,10 +2059,25 @@ correlations and the thresholds. {cmd:e(V)} is the covariance of these rotated
 estimates, over every column of {cmd:e(b)}; it is posted except when
 {cmd:e(rot_nose)} is set, and then {cmd:e(properties)} is {cmd:b eigen} rather
 than {cmd:b V eigen}. {cmd:e(rank)} is the number of free parameters of the
-unrotated model that was fitted, which is also the rank of {cmd:e(V)}. In addition:
+unrotated model that was fitted, which is also the rank of {cmd:e(V)}. In an ESEM
+fit, {cmd:e(b)} also holds the outside parameters under their usual names; the
+rotated paths and covariances of the block are posted under those names too
+(for example {cmd:G:F1} and {cmd:/cov(F1,G)}), and the block factors' variances,
+fixed at 1, are not posted.
+
+{p 4 4 2}
+The rotation results are kept per block. {cmd:e(rot)} has one row per block,
+named {cmd:b1}, {cmd:b2}, ... in order of declaration (this version admits one
+block), with a blank row equation, which is reserved for the group. The
+per-block names below end in {cmd:_b}{it:k}. The release-A names that follow
+them ({cmd:e(rot_starts)} to {cmd:e(rot_cond)}, {cmd:e(rot_nose)}, {cmd:e(efa)},
+{cmd:e(rotation)}, {cmd:e(Lambda)}, {cmd:e(Phi)}) hold the same values for block
+1. They are kept in 0.9.x and will be retired in the release that admits a
+second block; new code should read {cmd:e(rot)} and the {cmd:_b}{it:k} names.
 
 {synoptset 20 tabbed}{...}
 {p2col 5 20 24 2: Scalars}{p_end}
+{synopt:{cmd:e(n_efa)}}number of {opt efa()} blocks{p_end}
 {synopt:{cmd:e(rot_starts)}}rotation starts tried{p_end}
 {synopt:{cmd:e(rot_converged)}}rotation starts that converged{p_end}
 {synopt:{cmd:e(rot_minima)}}distinct minima among the converged starts{p_end}
@@ -1726,16 +2092,37 @@ covariance; stored for inspection, with no cutoff; it does not indicate how well
 the intervals cover{p_end}
 
 {p2col 5 20 24 2: Matrices}{p_end}
-{synopt:{cmd:e(Lambda)}}rotated loadings, indicators by factors{p_end}
-{synopt:{cmd:e(Phi)}}factor correlations{p_end}
+{synopt:{cmd:e(rot)}}rotation results, one row per block; columns {cmd:starts}
+{cmd:converged} {cmd:minima} {cmd:atbest} {cmd:Q} {cmd:gpnorm} {cmd:eps}
+{cmd:gap} {cmd:cond} {cmd:nose}, as the scalars of the same names ({cmd:cond}
+is missing where {cmd:e(rot_cond)} is not stored); {cmd:nose} is
+0 when the covariance is posted, otherwise 1 {cmd:unconverged}, 2
+{cmd:inadmissible}, 3 {cmd:rank}, 4 {cmd:critical}, 5 {cmd:acov}, 6
+{cmd:chart}{p_end}
+{synopt:{cmd:e(Lambda_b}{it:k}{cmd:)}}rotated loadings of block {it:k}, its
+indicators by its factors{p_end}
+{synopt:{cmd:e(Phi_b}{it:k}{cmd:)}}factor correlations of block {it:k}{p_end}
+{synopt:{cmd:e(Lambda)}}rotated loadings of block 1, its indicators by its
+factors{p_end}
+{synopt:{cmd:e(Phi)}}factor correlations (block 1){p_end}
 {synopt:{cmd:e(Ev)}}eigenvalues of the indicators' polychoric correlation matrix,
 largest first, 1 x p; used by {helpb screeplot}{p_end}
 
 {p2col 5 20 24 2: Macros}{p_end}
-{synopt:{cmd:e(efa)}}the factors named in {opt efa()}{p_end}
+{synopt:{cmd:e(efa_b}{it:k}{cmd:)}}the factors of block {it:k}{p_end}
+{synopt:{cmd:e(efa_items_b}{it:k}{cmd:)}}its indicators, in the order of the
+indicator list, shared indicators included{p_end}
+{synopt:{cmd:e(efa_role_b}{it:k}{cmd:)}}{cmd:exogenous}{p_end}
+{synopt:{cmd:e(rotation_b}{it:k}{cmd:)}}{cmd:geomin oblique}{p_end}
+{synopt:{cmd:e(rot_input_b}{it:k}{cmd:)}}{cmd:raw}: what the criterion reads (see
+{help dwlsmv##esemrot:What the rotation reads}){p_end}
+{synopt:{cmd:e(rot_common_b}{it:k}{cmd:)}}{cmd:common}: one rotation for all
+groups{p_end}
+{synopt:{cmd:e(efa)}}the factors named in {opt efa()} (block 1){p_end}
 {synopt:{cmd:e(rotation)}}{cmd:geomin oblique}{p_end}
 {synopt:{cmd:e(rot_nose)}}set only when no covariance is stored: {cmd:unconverged},
-{cmd:inadmissible}, {cmd:rank}, {cmd:critical} or {cmd:acov}, naming why{p_end}
+{cmd:inadmissible}, {cmd:rank}, {cmd:critical}, {cmd:acov} or {cmd:chart}, naming
+why{p_end}
 {p2colreset}{...}
 
 {p 4 4 2}

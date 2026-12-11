@@ -394,9 +394,10 @@ forvalues i = 1/3 {
             display as error "test_rotse_post 4: replay with level(90) rc " _rc
             local ++nfail
         }
-        capture dwlsmv, standardized
-        if _rc != 198 {
-            display as error "test_rotse_post 4: replay with standardized rc " _rc ", not 198 (A3.11)"
+        * A3.11's refusal was lifted by release C, Gate H (2026-12-10): rc 0 now (a success check)
+        capture noisily dwlsmv, standardized
+        if _rc != 0 {
+            display as error "test_rotse_post 4: replay with standardized rc " _rc ", not 0 (Gate H)"
             local ++nfail
         }
         tempname V0
@@ -480,6 +481,19 @@ else {
 if !(`rc6' == 0 & "`e(rot_nose)'" == "unconverged") {
     display as error "test_rotse_post 6: expected the A3.4 path with e(rot_nose) = unconverged (measured 2026-11-17); got rc `rc6', e(rot_nose) '`e(rot_nose)''"
     local ++nfail
+}
+* session 15 (C6 review, gap 1; mutant C6-M43): release C's numeric nose code, e(rot)[1,10] == 1 for unconverged
+if `rc6' == 0 {
+    tempname R6
+    capture matrix `R6' = e(rot)
+    if _rc {
+        display as error "test_rotse_post 6: e(rot) not posted"
+        local ++nfail
+    }
+    else if `R6'[1, 10] != 1 {
+        display as error "test_rotse_post 6: e(rot)[1,10] is " `R6'[1, 10] ", expected 1 (unconverged)"
+        local ++nfail
+    }
 }
 
 * ---- 7  no converged start: unchanged, rc 3498, nothing posted (A3.4, 2026-10-29) --------

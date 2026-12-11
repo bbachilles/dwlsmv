@@ -268,6 +268,14 @@ void dwlsmv_ct_plan(string matrix stp, real rowvector b, real matrix V, real sca
             }
         }
     }
+    // an efa() block factor has no variance row (psi_ff = 1 fixed, not posted); it is a factor
+    // all the same (release C, Gate H: reached by the standardized table of an efa() fit)
+    w = tokens(st_global("e(efa)"))
+    for (i = 1; i <= cols(w); i++) {
+        if (!anyof(fac, w[i])) {
+            fac = fac, w[i]
+        }
+    }
     nf = cols(fac)
     if (nf == 0) {
         dwlsmv_ct_bad("no factor variance row in e(b)")

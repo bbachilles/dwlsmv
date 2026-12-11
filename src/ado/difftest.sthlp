@@ -1,4 +1,14 @@
 {smcl}
+{viewerjumpto "Syntax" "difftest##syntax"}{...}
+{viewerjumpto "Description" "difftest##description"}{...}
+{viewerjumpto "What is checked" "difftest##checked"}{...}
+{viewerjumpto "Output" "difftest##output"}{...}
+{viewerjumpto "Stored results" "difftest##results"}{...}
+{viewerjumpto "Example" "difftest##examples"}{...}
+{viewerjumpto "Reference" "difftest##references"}{...}
+{viewerjumpto "Author" "difftest##author"}{...}
+{viewerjumpto "Acknowledgments" "difftest##acknowledgments"}{...}
+{viewerjumpto "Also see" "difftest##alsosee"}{...}
 {title:Title}
 
 {p2colset 5 17 19 2}{...}
@@ -6,6 +16,7 @@
 {p2colreset}{...}
 
 
+{marker syntax}{...}
 {title:Syntax}
 
 {p 8 16 2}
@@ -17,6 +28,7 @@ where {it:modelspec} is the name of results saved by {cmd:estimates store}, or
 compared with the active results.
 
 
+{marker description}{...}
 {title:Description}
 
 {p 4 4 2}
@@ -50,6 +62,7 @@ the number of processors the same ({help set processors}): that is the setting
 under which {cmd:difftest}'s check of the refit has been validated for them.
 
 
+{marker checked}{...}
 {title:What is checked}
 
 {p 4 4 2}
@@ -83,6 +96,7 @@ last case, so a valid comparison may also be refused. A covariance fixed at 0
 is allowed.
 
 
+{marker output}{...}
 {title:Output}
 
 {p 4 4 2}
@@ -100,6 +114,7 @@ tested". Differences in CFI or RMSEA are descriptive, not a
 test; see {help dwlsmv##fitindices:Fit indices}.
 
 
+{marker results}{...}
 {title:Stored results}
 
 {p 4 4 2}
@@ -123,6 +138,7 @@ they were named, so use the row names to tell the rows apart: each row of
 active results ({cmd:.}) is not fixed and may change.
 
 
+{marker examples}{...}
 {title:Example}
 
 {phang2}{cmd:. dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6), cov(F1*F2@0) metric(unitvariance)}{p_end}
@@ -131,6 +147,7 @@ active results ({cmd:.}) is not fixed and may change.
 {phang2}{cmd:. difftest indep}{p_end}
 
 
+{marker references}{...}
 {title:Reference}
 
 {p 4 8 2}

@@ -8,19 +8,19 @@ polychoric correlations, with robust standard errors and the mean- and variance-
 scaled-and-shifted (T3) test statistic, the approach known as WLSMV. Stata's `sem` and `gsem` do
 not offer this estimator.
 
-Current version: **0.8.0**. Requires Stata 16 or later. Tested on Stata 16.1 and 18 on Windows;
+Current version: **0.9.0**. Requires Stata 16 or later. Tested on Stata 16.1 and 18 on Windows;
 other platforms have not been checked.
 
 ## Install
 
 ```stata
-net install dwlsmv, from("https://raw.githubusercontent.com/bbachilles/dwlsmv/v0.8.0/dist/") replace
+net install dwlsmv, from("https://raw.githubusercontent.com/bbachilles/dwlsmv/v0.9.0/dist/") replace
 ```
 
 To get the example datasets, change to the folder where you want them and run:
 
 ```stata
-net get dwlsmv, from("https://raw.githubusercontent.com/bbachilles/dwlsmv/v0.8.0/dist/")
+net get dwlsmv, from("https://raw.githubusercontent.com/bbachilles/dwlsmv/v0.9.0/dist/")
 ```
 
 Then see `help dwlsmv`, `help difftest` and `help efacompare`.
@@ -122,6 +122,12 @@ dwlsmv (F1 F2 -> y1-y6), efa(F1 F2)
   factor correlations are shown on request (`se`, `ci`). They are delta-method approximations,
   conditional on the reported rotation, and were tested in a limited set of simulations; `help dwlsmv`
   describes what has and has not been checked.
+- **Exploratory blocks in a larger model (ESEM):** one `efa()` block, which must be exogenous (nothing
+  predicts its factors), with other factors, paths from
+  the block to them or covariances with them, indicators shared between the block and another factor,
+  and residual covariances. A pattern that the rotation would not preserve is refused with a message;
+  `help dwlsmv` gives the conditions. The rotation reads the block's raw loadings, as lavaan does with
+  `std.ov = FALSE`; lavaan's default can differ when an indicator is shared.
 - **Fit by number of factors:** `efacompare` fits the exploratory model with one factor, two, and so on,
   and shows one row per number of factors: the fit and some over-extraction diagnostics of the
   rotated solution. It names no best number of factors and applies no cutoff.
@@ -135,7 +141,9 @@ dwlsmv (F1 F2 -> y1-y6), efa(F1 F2)
 
 - Continuous or mixed continuous and ordinal indicators.
 - Observed variables as predictors, including observed covariates of a factor.
-- Residual covariances among indicators with `group()` or `efa()`. Both are refused with a message.
+- Residual covariances among indicators with `group()`. It is refused with a message.
+- With `efa()`: a block predicted by another factor, a second block, `group()` or a covariate. Each
+  is refused with a message.
 - Modification indices with `group()` or `efa()`, or for adding several parameters at once. With
   either option, `mindices` is refused with a message.
 - Second-order factors together with `group()`, `efa()` or a covariate, and `difftest` between a
@@ -143,7 +151,7 @@ dwlsmv (F1 F2 -> y1-y6), efa(F1 F2)
 - Sampling weights, clustering, or full-information handling of missing data. Estimation uses
   listwise deletion.
 - Partial invariance, or `invariance(scalar)` when any factor has only binary indicators.
-- `difftest` or `standardized` on EFA fits. The rotated loadings are already standardized.
+- `difftest` on EFA fits.
 - Standard errors of rotated loadings known to be reliable near zero. Those for loadings close to zero can
   undercover, and the package does not flag which; `help dwlsmv` gives the cases tested.
 

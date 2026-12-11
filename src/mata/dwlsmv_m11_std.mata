@@ -22,7 +22,11 @@
 *! psi_fg / sqrt(psi_ff psi_gg) (2026-12-03, stop/go B point 10, derivation
 *! @sec-standardize-psi, spec D7 Factor ~~ rows; missing where psi_ff or
 *! psi_gg <= 0); for an exogenous pair it is the factor correlation.
-*! Every factor has a psi_ff entry, which fixes the factor order. Fixed
+*! Every factor has a psi_ff entry, which fixes the factor order, except an
+*! efa() block factor (e(efa); release C, Gate H, derivation @sec-esem-std):
+*! its psi_ff = 1 is not posted, so it is appended with psi_ff = 1 as a
+*! constant, and s_f = 1 with ds_f = 0 exactly (ESS3(c)). e(V) of an efa()
+*! fit is the rotated V_rot in e(b)'s order, so J_g and V share it (ESS1(a)). Fixed
 *! parameters keep their e(b) value and have zero rows in e(V) (D5), so the
 *! full-table J_g gives the free-block result. v1 is recursive (spec 4.8):
 *! B is nilpotent, and (I-B)^-1 = I + B + ... + B^(n-1) is computed exactly,
@@ -42,9 +46,9 @@ void dwlsmv_m11_std(string scalar bn, string scalar vn, string scalar cn)
     real matrix V, L, B, P, A, Bk, Phi, dL, dB, dP, dPhi, Jg, Vs, Cns, LPhi
     real colvector s, ds
     string matrix stp, out
-    string rowvector ind, fac
+    string rowvector ind, fac, blk
     string scalar eq, nm, x, y
-    real scalar n, q, nI, nf, i, j, k, m, f, t, ss, dss, nfix, c
+    real scalar n, q, nI, nf, nb, i, j, k, m, f, t, ss, dss, nfix, c
 
     b   = st_matrix("e(b)")
     V   = st_matrix("e(V)")
@@ -62,6 +66,17 @@ void dwlsmv_m11_std(string scalar bn, string scalar vn, string scalar cn)
                 x = substr(x, 3, .)
             }
             fac = fac, x
+        }
+    }
+    // an efa() block factor has no /var() column: its psi_ff is fixed at 1 and not
+    // posted (release C, Gate H; derivation @sec-esem-std ESS3(c)). It joins the
+    // factor list after the posted ones, with psi_ff = 1 set below as a constant.
+    blk = tokens(st_global("e(efa)"))
+    nb  = 0
+    for (k = 1; k <= cols(blk); k++) {
+        if (!anyof(fac, blk[k])) {
+            fac = fac, blk[k]
+            nb++
         }
     }
     nf = cols(fac)
@@ -134,6 +149,9 @@ void dwlsmv_m11_std(string scalar bn, string scalar vn, string scalar cn)
             P[r1[i], r2[i]] = b[i]
             P[r2[i], r1[i]] = b[i]
         }
+    }
+    for (k = nf - nb + 1; k <= nf; k++) {
+        P[k, k] = 1
     }
     // (I-B)^-1 by the finite series; B is nilpotent (v1 recursive)
     A  = I(nf)

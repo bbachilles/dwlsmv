@@ -1,12 +1,16 @@
 *! dwlsmv -- oblique geomin rotation of an unrotated EFA solution (Module 12, 0.3.0)
 *!
-*! Executed under StataMP 18 on 2026-10-29. tests/unit/test_geomin.do: rotated
+*! Release C form (session 13, unit C5: Tf and key 5) executed under StataMP 18 on 2026-12-07:
+*! tests/unit/test_esem_rotate.do. The 0.3.0 form was executed under StataMP 18 on 2026-10-29.
+*! tests/unit/test_geomin.do: rotated
 *! Lambda, Phi and Q match lavaan 0.7.2 geomin on Cases E, F, G at the theta-hat
 *! tier (worst ratio 7.1e-3). Nothing in this file broke on the first run.
 *!
 *!     real matrix dwlsmv_geomin(real matrix A, real scalar eps,
 *!                               real scalar nstart, real matrix Phi,
-*!                               real rowvector info [, real scalar maxit])
+*!                               real rowvector info
+*!                               [, real scalar maxit, real matrix Tf,
+*!                               real matrix Boe, real matrix Poe])
 *!
 *! Returns the rotated loadings Lambda = A (T')^-1 and sets Phi = T'T, for
 *! the T (unit-length columns) that minimizes the geomin criterion
@@ -40,9 +44,24 @@
 *!            lexicographically largest. The order depends on the solution
 *!            alone, never on which start reached it. Phi follows.
 *!
-*!     real rowvector dwlsmv_geomin_colorder(real matrix L, real matrix Phi)
+*!     real rowvector dwlsmv_geomin_colorder(real matrix L, real matrix Phi
+*!                                           [, real matrix Br, real matrix Qr])
 *!         the permutation: L[., ord], Phi[ord, ord] is the posted order.
 *!         Idempotent: on an already ordered solution it returns 1..m.
+*!         Key 5 (release C, Gate C D5; spec Module 12), only when Br and Qr are
+*!         passed: among the arrangements tied in keys 1-4, the lexicographic
+*!         maximum of (the columns of Br in the arrangement's order, then the
+*!         columns of Qr in that order), each column read down its rows (the
+*!         outside factors in the parameter table's order). Br is the
+*!         reflected-rotated B_oe (n_o x m), Qr the reflected-rotated Psi_oe =
+*!         Psi_eo' (n_o x m), both with their columns in the order of L's columns
+*!         as passed. Passing Br without Qr is an error (rc 3498). Without Br and
+*!         Qr, or with n_o = 0 rows, nothing changes.
+*!     void dwlsmv_geomin_post(real matrix A, real matrix T0, real matrix Boe,
+*!                             real matrix Poe, real scalar use5, real matrix L,
+*!                             real matrix Tb)
+*!         the sign and the order (keys 1-5) applied to one T0; dwlsmv_geomin()'s last step,
+*!         split out so a test can construct an exact tie
 *!     real rowvector dwlsmv_geomin_tiekeys(real matrix L, real matrix Phi)
 *!         for an ordered solution, 1 x (m-1): entry j is the key (1-4) that
 *!         decides columns j and j+1, 0 when nothing does (identical L and
@@ -56,8 +75,19 @@
 *! Two converged starts are the same minimum iff their Q differ by at most
 *! 1e-8 + 1e-6 Q_best (the distinct-minimum tolerance, spec Module 12).
 *!
-*! maxit (default 10000) caps GPA iterations per start; tests lower it to
-*! reach the none-converged error.
+*! maxit (default 10000, also when passed as missing) caps GPA iterations per start;
+*! tests lower it to reach the none-converged error.
+*!
+*! Release C (ESEM, session 13, unit C5), optional trailing arguments, all untouched by
+*! a call without them (the call of release A and of every existing test):
+*!     Tf   the final T on return (m x m, the sign and the order of the output applied):
+*!          Lambda = A (Tf')^-1 and Phi = Tf'Tf, so M = Tf' carries the block's parameters
+*!          through the whole table (derivation ES1(a)): B_oe (M)^-1, M Psi_eo
+*!     Boe, Poe   key 5's data, the UNROTATED B_oe (n_o x m) and Psi_oe = Psi_eo' (n_o x m),
+*!          columns in A's column order. dwlsmv_geomin() forms the reflected-rotated
+*!          matrices Boe (Tf1')^-1 and Poe Tf1 (Tf1 = T after the sign rule, before the
+*!          order) and passes them to dwlsmv_geomin_colorder(). Both or neither;
+*!          n_o = 0 rows is the same as neither. Tf may be passed without them.
 *!
 *! m = 1 has nothing to rotate: Lambda = A with the sign rule, Phi = 1.
 *!
@@ -153,10 +183,27 @@ real scalar dwlsmv_geomin_lexcmp(real rowvector u, real rowvector v)
     return(0)
 }
 
-real rowvector dwlsmv_geomin_colorder(real matrix L, real matrix Phi)
+// Key 5's vector for one arrangement: Br's columns in that order, then Qr's, each read down
+// its rows (column-major, as the derivation's es4_rule: as.vector(Br[, pm]), as.vector(Qr[, pm]))
+real rowvector dwlsmv_geomin_key5(real matrix Br, real matrix Qr, real rowvector cand)
 {
-    real scalar m, i, j, key, ng, g, c, more
-    real rowvector idx, ss, ord, grp, cand, bestv, bestord, v
+    real scalar j
+    real rowvector v
+
+    v = J(1, 0, .)
+    for (j = 1; j <= cols(cand); j++) {
+        v = v, Br[., cand[j]]'
+    }
+    for (j = 1; j <= cols(cand); j++) {
+        v = v, Qr[., cand[j]]'
+    }
+    return(v)
+}
+
+real rowvector dwlsmv_geomin_colorder(real matrix L, real matrix Phi, | real matrix Br, real matrix Qr)
+{
+    real scalar m, i, j, key, ng, g, c, more, use5, r5
+    real rowvector idx, ss, ord, grp, cand, bestv, bestord, v, bestk, kv
     real colvector pc
     real matrix gs, cnt, nper
     transmorphic info
@@ -166,6 +213,25 @@ real rowvector dwlsmv_geomin_colorder(real matrix L, real matrix Phi)
     if (m < 2) {
         return(1..m)
     }
+    // key 5 is active only with both matrices passed and at least one outside factor
+    use5 = 0
+    if (args() == 3) {
+        errprintf("dwlsmv_geomin_colorder(): Br and Qr must be passed together\n")
+        _error(3498, "dwlsmv_geomin_colorder(): Br without Qr")
+    }
+    if (args() >= 4) {
+        if (rows(Br) != rows(Qr) | cols(Br) != m | cols(Qr) != m) {
+            errprintf("dwlsmv_geomin_colorder(): Br and Qr must be n_o x %g, got %g x %g and %g x %g\n",
+                      m, rows(Br), cols(Br), rows(Qr), cols(Qr))
+            _error(3498, "dwlsmv_geomin_colorder(): invalid key 5 data")
+        }
+        if (missing(Br) | missing(Qr)) {
+            errprintf("dwlsmv_geomin_colorder(): Br and Qr must have no missing value\n")
+            _error(3498, "dwlsmv_geomin_colorder(): missing key 5 data")
+        }
+        use5 = (rows(Br) > 0)
+    }
+    bestk = J(1, 0, .)
     idx = dwlsmv_geomin_index(L)
     ss  = colsum(L :^ 2)
     // keys 1-3: insertion sort with the exact comparator (m is small)
@@ -227,10 +293,29 @@ real rowvector dwlsmv_geomin_colorder(real matrix L, real matrix Phi)
         if (cols(bestv) == 0) {
             bestv = v
             bestord = cand
+            if (use5) {
+                bestk = dwlsmv_geomin_key5(Br, Qr, cand)
+            }
         }
-        else if (dwlsmv_geomin_lexcmp(v, bestv) < 0) {
-            bestv   = v
-            bestord = cand
+        else {
+            r5 = dwlsmv_geomin_lexcmp(v, bestv)
+            if (r5 < 0) {
+                bestv   = v
+                bestord = cand
+                if (use5) {
+                    bestk = dwlsmv_geomin_key5(Br, Qr, cand)
+                }
+            }
+            else if (r5 == 0) {
+                // tied in keys 1-4 (key 4 exactly): key 5, lexicographically largest first
+                if (use5) {
+                    kv = dwlsmv_geomin_key5(Br, Qr, cand)
+                    if (dwlsmv_geomin_lexcmp(kv, bestk) < 0) {
+                        bestord = cand
+                        bestk   = kv
+                    }
+                }
+            }
         }
         // odometer over the runs
         g = 1
@@ -376,17 +461,52 @@ real matrix dwlsmv_geomin_start(real scalar m, real scalar k)
     return(S)
 }
 
+// The output rule applied to the selected T0 (spec Module 12): the sign (positive column sums, a sum of
+// exactly 0 is not reflected), then the order (keys 1-5). L and Tb return Lambda = A (Tb')^-1 and the
+// T with both applied. With use5 = 1, Boe (n_o x m, the unrotated B_oe) and Poe (n_o x m, Psi_oe =
+// Psi_eo') feed key 5 as the REFLECTED-rotated Boe (Tb1')^-1 and Poe Tb1, Tb1 = T0 after the sign
+// and before the order; use5 = 0 is release A's rule exactly. Split out so a constructed T0 can
+// make an exact tie (tests/unit/test_esem_rotate.do).
+void dwlsmv_geomin_post(real matrix A, real matrix T0, real matrix Boe, real matrix Poe,
+                        real scalar use5, real matrix L, real matrix Tb)
+{
+    real colvector sg
+    real rowvector ord
+    real matrix Br, Qr
+
+    L  = dwlsmv_geomin_rot(A, T0)
+    sg = (colsum(L) :< 0)'
+    sg = 1 :- 2 :* sg
+    L  = L :* sg'
+    Tb = T0 :* sg'
+    if (use5) {
+        // B_oe (T')^-1 and Psi_oe T (derivation ES1(a), M = T'; Psi_oe = Psi_eo')
+        Br  = Boe * luinv(Tb')
+        Qr  = Poe * Tb
+        ord = dwlsmv_geomin_colorder(L, Tb' * Tb, Br, Qr)
+    }
+    else {
+        ord = dwlsmv_geomin_colorder(L, Tb' * Tb)
+    }
+    L  = L[., ord]
+    Tb = Tb[., ord]
+}
+
 real matrix dwlsmv_geomin(real matrix A, real scalar eps, real scalar nstart,
                           real matrix Phi, real rowvector info,
-                          | real scalar maxit)
+                          | real scalar maxit, real matrix Tf,
+                          real matrix Boe, real matrix Poe)
 {
-    real matrix T, Tb, L
-    real colvector f, s, conv, fc, sg
-    real rowvector ord
-    real scalar m, k, b, nconv, tol, ndist, nbest, gap, fk, sk, fprev, gtol
+    real matrix T, Tb, Tz, L, B5, Q5
+    real colvector f, s, conv, fc
+    real scalar m, k, b, nconv, tol, ndist, nbest, gap, fk, sk, fprev, gtol, mx, use5
 
-    if (args() < 6) {
-        maxit = 10000
+    // maxit: the caller's, 10000 when absent or missing (no caller passes a missing one today)
+    mx = 10000
+    if (args() >= 6) {
+        if (!missing(maxit)) {
+            mx = maxit
+        }
     }
     m = cols(A)
     if (rows(A) < 1 | m < 1 | missing(A)) {
@@ -405,11 +525,33 @@ real matrix dwlsmv_geomin(real matrix A, real scalar eps, real scalar nstart,
         errprintf("dwlsmv_geomin(): nstart must be a positive integer, got %g\n", nstart)
         _error(3498, "dwlsmv_geomin(): nstart must be a positive integer")
     }
+    // key 5's data: both or neither, n_o x m, no missing value; none or n_o = 0 is release A
+    use5 = 0
+    if (args() == 8) {
+        errprintf("dwlsmv_geomin(): Boe and Poe must be passed together\n")
+        _error(3498, "dwlsmv_geomin(): Boe without Poe")
+    }
+    if (args() >= 9) {
+        if (rows(Boe) != rows(Poe) | cols(Boe) != m | cols(Poe) != m) {
+            errprintf("dwlsmv_geomin(): Boe and Poe must be n_o x %g, got %g x %g and %g x %g\n",
+                      m, rows(Boe), cols(Boe), rows(Poe), cols(Poe))
+            _error(3498, "dwlsmv_geomin(): invalid Boe or Poe")
+        }
+        if (missing(Boe) | missing(Poe)) {
+            errprintf("dwlsmv_geomin(): Boe and Poe must have no missing value\n")
+            _error(3498, "dwlsmv_geomin(): missing value in Boe or Poe")
+        }
+        use5 = (rows(Boe) > 0)
+    }
 
     if (m == 1) {
         L   = (sum(A) < 0 ? -A : A)
         Phi = 1
         info = (1, 1, 1, 1, dwlsmv_geomin_q(L, eps), 0, eps, .)
+        if (args() >= 7) {
+            // L = A (Tf')^-1 with Tf = -1 when the column is reflected
+            Tf = (sum(A) < 0 ? -1 : 1)
+        }
         return(L)
     }
 
@@ -421,7 +563,7 @@ real matrix dwlsmv_geomin(real matrix A, real scalar eps, real scalar nstart,
     s    = J(nstart, 1, .)
     b    = 0
     for (k = 1; k <= nstart; k++) {
-        T = dwlsmv_geomin_gpa(A, dwlsmv_geomin_start(m, k - 1), eps, maxit, fk, sk)
+        T = dwlsmv_geomin_gpa(A, dwlsmv_geomin_start(m, k - 1), eps, mx, fk, sk)
         f[k] = fk
         s[k] = sk
         if (sk < gtol) {
@@ -463,17 +605,19 @@ real matrix dwlsmv_geomin(real matrix A, real scalar eps, real scalar nstart,
     }
 
     // sign: positive column sums (a sum of exactly 0 is not reflected); order: the complete
-    // rule of spec Module 12 (lavaan's "index", then dwlsmv_geomin_colorder()'s keys 2-4)
-    L  = dwlsmv_geomin_rot(A, Tb)
-    sg = (colsum(L) :< 0)'
-    sg = 1 :- 2 :* sg
-    L  = L :* sg'
-    Tb = Tb :* sg'
-    ord = dwlsmv_geomin_colorder(L, Tb' * Tb)
-    L   = L[., ord]
-    Tb  = Tb[., ord]
-
+    // rule of spec Module 12 (lavaan's "index", then dwlsmv_geomin_colorder()'s keys 2-5)
+    B5 = J(0, m, .)
+    Q5 = J(0, m, .)
+    if (use5) {
+        B5 = Boe
+        Q5 = Poe
+    }
+    dwlsmv_geomin_post(A, Tb, B5, Q5, use5, L, Tz)
+    Tb   = Tz
     Phi  = Tb' * Tb
+    if (args() >= 7) {
+        Tf = Tb
+    }
     info = (nstart, nconv, ndist, nbest, f[b], s[b], eps, gap)
     return(L)
 }

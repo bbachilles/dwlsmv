@@ -21,7 +21,8 @@
 *!      covariances; 2b cov(e.y1*e.F2) beside (F2 <- F1); 2c a rescov with group(g) through
 *!      _dwlsmv_translate gives the RESCOV message, not the general multi-group one; 2d the same
 *!      through dwlsmv with invariance(); neither multi-group message names scale, omega, ties
-*!      or constraints (RC10 is open); 2e a rescov with an efa() block.
+*!      or constraints (RC10 is open); 2e a rescov with an efa() block (since 2026-12-07,
+*!      release C: the interim refusal of a block inside a larger model, D5 being lifted).
 *!   3  end to end, cell P4 (fixtures/data/rescov_long.csv, lavaan_rescov_parameters.csv, rows
 *!      cell == P4 and free == 1): e(b) at spec 7.2's theta-hat tier, SEs at its SE tier, the
 *!      exact list of e(b) names, three rescov lines in e(canon).
@@ -597,10 +598,27 @@ else {
 }
 tr_load
 
-* 2e: an efa() block
-tr_refuse "2e efa() block" "residual covariances are not available with efa() blocks in this version. No model was fitted." ///
-    dwlsmv (F1 F2 -> y1-y6), efa(F1 F2) cov(e.y1*e.y2)
-local nfail = `nfail' + `tr_bad'
+* 2e: an efa() block. D5 is lifted for efa() (release C, Gate B B1a; Gate C B3) and, since the ado wiring of
+* session 14, a block inside a larger model fits: the residual covariance of two block items is a free
+* /cov(e.y1,e.y2) column of the rotated e(b), and e(n_efa) is 1. Run on esem_i.csv; tr_load restores the data.
+import delimited using "fixtures/data/esem_i.csv", clear varnames(1) delimiters(",")
+capture noisily quietly dwlsmv (F1 F2 -> y1-y6), efa(F1 F2) cov(e.y1*e.y2)
+local rc2e = _rc
+local nefa2e = .
+local pos2e 0
+if `rc2e' == 0 {
+    local nefa2e = e(n_efa)
+    local names2e : colfullnames e(b)
+    local pos2e : list posof "/cov(e.y1,e.y2)" in names2e
+}
+if `rc2e' != 0 | `nefa2e' != 1 | `pos2e' == 0 {
+    display as error "  2e FAILED: rc `rc2e' (want 0); e(n_efa) `nefa2e' (want 1); /cov(e.y1,e.y2) at `pos2e' (want > 0)"
+    local ++nfail
+}
+else {
+    display as text "  2e efa() block with cov(e.y1*e.y2) fits; /cov(e.y1,e.y2) is in e(b)"
+}
+tr_load
 
 * ---- 3. end to end, cell P4 ---------------------------------------------------------------------
 display as text "3. cell P4 against lavaan (tier 2), theta-hat and SE tiers of spec 7.2"
