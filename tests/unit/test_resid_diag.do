@@ -28,8 +28,8 @@
 *!      and bound pairs together, and ties in the ranking.
 *!   D  Every guard, _rc == 3498 exactly, and the phrase of its errprintf.
 *!
-*! Fit routes. EFA fits: dwlsmv ..., efa() and rho from e(Lambda) e(Phi) (rotation-invariant,
-*! SR6). CFA fits: e(Lambda) and e(Phi) are posted only for efa(); e(b)'s labels are not used.
+*! Fit routes. EFA fits: dwlsmv ..., efa() and rho from e(Lambda_b1) e(Phi_b1) (rotation-invariant,
+*! SR6). CFA fits: e(Lambda_b1) and e(Phi_b1) are posted only for efa(); e(b)'s labels are not used.
 *! The CFA implied rho comes from the Mata layer on dwlsmv's own Stage 1: dwls_identify on a
 *! canonical specification (all loadings free, metric unitvariance, f1 ~~ f2 for m = 2),
 *! dwls_fit, dwls_model, as test_lavaan_emptycell.do check 4.
@@ -354,16 +354,16 @@ void tr_b(string scalar fid, string scalar items, string scalar model, real scal
 
     // ---- model-implied rho at theta-hat, in the map's pair order
     if (model == "efa") {
-        L  = st_matrix("e(Lambda)")
-        rn = st_matrixrowstripe("e(Lambda)")
+        L  = st_matrix("e(Lambda_b1)")
+        rn = st_matrixrowstripe("e(Lambda_b1)")
         if (rows(L) != p | cols(L) != m) {
-            tr_fail("B " + fid + ": e(Lambda) is not p x m")
+            tr_fail("B " + fid + ": e(Lambda_b1) is not p x m")
             dwlsmv_m11_clear()
             return
         }
         for (k = 1; k <= p; k++) {
             if (rn[k, 2] != it[k]) {
-                tr_fail("B " + fid + ": e(Lambda) row order differs from the item order")
+                tr_fail("B " + fid + ": e(Lambda_b1) row order differs from the item order")
                 dwlsmv_m11_clear()
                 return
             }
@@ -372,7 +372,7 @@ void tr_b(string scalar fid, string scalar items, string scalar model, real scal
             Ph = I(1)
         }
         else {
-            Ph = st_matrix("e(Phi)")
+            Ph = st_matrix("e(Phi_b1)")
         }
         S   = L * Ph * L'
         rho = tr_lt(S, st.map)

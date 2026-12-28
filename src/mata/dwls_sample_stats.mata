@@ -103,9 +103,11 @@ struct dwlsmv_stage1 scalar dwls_sample_stats(real matrix Y, real colvector K,
     struct dwlsmv_pairfit scalar f
     struct dwlsmv_pairfit colvector pairs
     real matrix psi_tau, n
-    pointer(real matrix) colvector tabs
-    real colvector tau_i, tau_j, cls, ecell, rep
-    real rowvector r
+    pointer(real matrix) colvector tabs, fitted
+    pointer(real colvector) colvector tau, ta, tb
+    real matrix L, R, V
+    real colvector tau_i, cls, ecell, rep, owed
+    real rowvector lo, hi
     real scalar j, c, k, pos, vi, vj, kb, nbad, nkeep, nbad2, allkeepable, nrep
     string scalar line
 
@@ -164,19 +166,37 @@ struct dwlsmv_stage1 scalar dwls_sample_stats(real matrix Y, real colvector K,
     // repair below works on a local copy; the shared tables stay raw.
     tabs  = dwlsmv_pairtabs(Y, st.map)
 
+    // Thresholds are sliced out of s rather than recomputed. The map makes a
+    // variable's thresholds contiguous, so this is a slice and not a gather --
+    // and re-running the estimator would be a second route to a quantity
+    // already in hand.
+    tau = J(st.map.p, 1, NULL)
+    for (j = 1; j <= st.map.p; j++) {
+        tau[j] = &(st.s[|st.map.Coff[j] + 1 \ st.map.Coff[j] + st.map.C[j]|])
+    }
+
+    // 3a. Each pair's root and information quantities. fitted, ta, tb, L and R
+    // keep what the endpoint check needs; status 0 marks the pairs that owe it.
+    fitted = tabs
+    ta = tb = J(st.map.P, 1, NULL)
+    L  = R  = J(st.map.P, 5, .)
     for (k = 1; k <= st.map.P; k++) {
-        pos = st.map.T + k
-        vi  = st.map.var_i[pos]
-        vj  = st.map.var_j[pos]
+        pos   = st.map.T + k
+        vi    = st.map.var_i[pos]
+        vj    = st.map.var_j[pos]
+        ta[k] = tau[vi]
+        tb[k] = tau[vj]
+        lo = hi = J(1, 5, .)
+        f  = dwlsmv_polychoric_root(*tabs[k], *tabs[k], *ta[k], *tb[k], lo, hi)
 
-        // Thresholds are sliced out of s rather than recomputed. The map makes
-        // a variable's thresholds contiguous, so this is a slice and not a
-        // gather -- and re-running the estimator would be a second route to a
-        // quantity already in hand.
-        tau_i = st.s[|st.map.Coff[vi] + 1 \ st.map.Coff[vi] + st.map.C[vi]|]
-        tau_j = st.s[|st.map.Coff[vj] + 1 \ st.map.Coff[vj] + st.map.C[vj]|]
-
-        f = dwlsmv_polychoric_tab(*tabs[k], tau_i, tau_j)
+        // The one-empty-cell repair: refit on n+, information at the RAW
+        // weights (construction (a)). The raw fit above is replaced here,
+        // before its endpoint check; it is still made, so that whatever it
+        // refuses is refused as before.
+        if (rep[k]) {
+            fitted[k] = &(dwlsmv_emptycell_repair(*tabs[k]))
+            f = dwlsmv_polychoric_root(*fitted[k], *tabs[k], *ta[k], *tb[k], lo, hi)
+        }
 
         // The pair fit is not told which variables it was handed, which
         // is deliberate -- a pair estimator has no business knowing its
@@ -185,25 +205,38 @@ struct dwlsmv_stage1 scalar dwls_sample_stats(real matrix Y, real colvector K,
         f.i = vi
         f.j = vj
 
-        // The one-empty-cell repair: refit on n+, information at the RAW
-        // weights (construction (a)). The raw fit above is kept only as the
-        // classification it would have had; it is replaced here.
-        if (rep[k]) {
-            n = *tabs[k]
-            r = dwlsmv_rootfind(&dwlsmv_rf_eval(), dwlsmv_emptycell_repair(n),
-                                tau_i, tau_j, (., .), 0.999, 40, 54)
-            f.rho        = r[1]
-            f.status     = r[2]
-            f.converged  = (f.status == 1)
-            f.iterations = r[3]
-            dwlsmv_pairinfo(f, tau_i, tau_j, f.rho, n :/ st.N)
-        }
-
+        L[k, .]   = lo
+        R[k, .]   = hi
         pairs[k]  = f
         st.s[pos] = f.rho
+    }
+
+    // 3b. The endpoint check, all pairs at once (dwlsmv_rf_checkall()): the
+    // same points and decisions as pair by pair, B and the cap of 54 included.
+    owed = J(st.map.P, 1, 0)
+    for (k = 1; k <= st.map.P; k++) {
+        owed[k] = (pairs[k].status == 0)
+    }
+    if (any(owed)) {
+        owed = selectindex(owed)
+        V    = dwlsmv_rf_checkall(fitted[owed], ta[owed], tb[owed], 0.999,
+                                  L[owed, .], R[owed, .], 54)
+        for (j = 1; j <= rows(owed); j++) {
+            k = owed[j]
+            pairs[k].status     = V[j, 1]
+            pairs[k].converged  = (V[j, 1] == 1)
+            pairs[k].iterations = pairs[k].iterations + V[j, 2]
+        }
+    }
+
+    // 3c. Which pairs enter.
+    for (k = 1; k <= st.map.P; k++) {
+        f  = pairs[k]
+        vi = f.i
+        vj = f.j
 
         // Status 1 enters. Status 6 enters only from the endpoint check, which
-        // evaluates at least once per side, so it has five or more
+        // evaluates at least once per side, so it has at least four
         // evaluations; the zero-probe branch returns at exactly three.
         if (f.status == 1 | (f.status == 6 & f.iterations != 3)) {
             continue

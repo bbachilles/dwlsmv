@@ -4,12 +4,13 @@
 *!                               string scalar sln, string scalar spn)
 *!
 *! bn, vn  copies of the posted rotated e(b) and e(V) (e(V) is posted over every e(b) column);
-*! ln      a copy of e(Lambda), whose stripes name the indicators (rows) and factors (columns);
-*! sln     filled with the p x m matrix of sqrt(V[i,i]) at each loading, e(Lambda)'s stripes;
+*! ln      a copy of e(Lambda_b1), whose stripes name the indicators (rows) and factors (columns);
+*! sln     filled with the p x m matrix of sqrt(V[i,i]) at each loading, e(Lambda_b1)'s stripes;
 *! spn     filled with the m x m matrix of sqrt(V[i,i]) at each factor correlation, both triangles,
 *!         the diagonal missing (fixed at 1), the factor names on both stripes.
 *! Entries are found by NAME from e(b)'s stripe (loading: equation = indicator, name = factor;
-*! correlation: name cov(a,b)), never by position. A negative variance (rounding) gives missing.
+*! correlation: name cov(a,b), or cov(e.a,e.b) for a predicted block, whose matrix is that of the
+*! disturbances: release D, D13c), never by position. A negative variance (rounding) gives missing.
 *!
 *! SPDX-License-Identifier: GPL-3.0-or-later
 *! SPDX-FileCopyrightText: 2026 Erik Ruzek
@@ -22,7 +23,7 @@ void dwlsmv_m11_efa_semat(string scalar bn, string scalar vn, string scalar ln,
                           string scalar sln, string scalar spn)
 {
     real matrix V, SL, SP
-    string matrix stp, lrow, lcol
+    string matrix stp, lrow, lcol, pe
     string rowvector ind, lab
     string scalar nm, a, b2
     real scalar i, c, ja, jb, j, k, m
@@ -45,8 +46,9 @@ void dwlsmv_m11_efa_semat(string scalar bn, string scalar vn, string scalar ln,
             SL[j, k] = c
         }
         else if (substr(nm, 1, 4) == "cov(") {
-            a  = substr(nm, 5, strpos(nm, ",") - 5)
-            b2 = substr(nm, strpos(nm, ",") + 1, strlen(nm) - strpos(nm, ",") - 1)
+            pe = dwlsmv_m11_efa_psiends(nm)
+            a  = pe[1, 1]
+            b2 = pe[1, 2]
             ja = selectindex(lab :== a)
             jb = selectindex(lab :== b2)
             if (length(ja) == 1 & length(jb) == 1) {

@@ -48,7 +48,13 @@ bound, an estimator's numerics). Otherwise, say why it does not apply.
    not an excluded point.
 4. **Provenance**: precision, package and version, method agreement, and machine, recorded with
    the result. A reference that becomes a committed value goes through `fixtures/generate/*.R`
-   and its manifest.
+   and its manifest. **The numerical reference layer** (moved from the project rules 2026-12-12):
+   certified values for the hard ordinal-probability cases (both tails, |ρ| near B, empty and
+   one-observation cells, conditional-mode shifted bounds, ratio terms) are tier-1 fixtures,
+   curated by regime, tagged with why each is there, stored as hi/lo pairs with provenance and
+   certified scope in the manifest. Only values certified by at least two independent methods
+   qualify; generation is offline. Regression tests assert against the certified budgets
+   (δ_Φ, δ_P, τ_U), not fresh measurements, and only within the certified scope.
 5. **What this study does not certify.** Name the neighbouring layers (the reference, the
    estimator, the inference, rotation) and the conditions it leaves open, so that a pass here is
    not read as a pass there.

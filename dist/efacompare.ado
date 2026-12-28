@@ -1,4 +1,4 @@
-*! version 0.9.0  efacompare -- fit and over-extraction diagnostics by number of factors, one row per m
+*! version 0.10.0  efacompare -- fit and over-extraction diagnostics by number of factors, one row per m
 *!
 *!   efacompare varlist [if] [in] [, maxfactors(#) epsilon(#) rstarts(#) keepbound]
 *!
@@ -23,6 +23,9 @@
 *!   rc 3498, m >= 2, and the Mata external dwlsmv_rotfail exists (dwlsmv sets it on the geomin
 *!                                 "no converged start" exit only, owner 2026-11-18, option A):
 *!                                 m, df, all else missing (status 3)
+*!   rc 3498, any m, and the Mata external dwlsmv_startfail exists (0.10.0, D14e: no usable starting
+*!                                 values for the loadings; owner 2026-12-25): m, df, all else
+*!                                 missing (status 4)
 *!   any other rc                  the command stops with that rc (one line names m and the
 *!                                 standalone command that shows dwlsmv's own message)
 *!
@@ -33,6 +36,10 @@
 *! e(Nresid): ties by item order), the signed residual from e(Resid). Rows not converged or whose rotation
 *! failed are left out with a footnote, and a df = 0 row gets one of its own; pairs with no normalized residual (one-empty-cell
 *! repair or held at the bound, O1/O2) are named in a footnote. The top 3 is not returned in r().
+*!
+*! Correlations returned (2026-12-22, D14b; owner decisions of that day): r(R), the polychoric matrix the fits are
+*! based on, and r(Rstatus) (0 ordinary, 1 one-empty-cell repair, 2 held at the bound), from the first
+*! converged row by dwlsmv_efacompare_r(); neither is returned when no row converged.
 *!
 *! SPDX-License-Identifier: GPL-3.0-or-later
 *! SPDX-FileCopyrightText: 2026 Erik Ruzek
@@ -117,10 +124,11 @@ program efacompare, rclass
     if "`keepbound'" != "" local opts `opts' keepbound
 
     * the caller's e() is held and restored when this program ends, on every exit path
-    tempname eh tab row evm ev top res
+    tempname eh tab row evm ev top res R Rst
     _estimates hold `eh', restore nullok
 
     local evset 0
+    local rset 0
     local rn ""
     local excl ""
     display as text "Fitting m = 1, ..., `mmax' (one dot per m): " _continue
@@ -128,7 +136,13 @@ program efacompare, rclass
         capture matrix drop `evm'
         capture matrix drop `top'
         local efc_excl ""
-        _efacompare_row `items' if `touse', m(`m') matname(`row') evname(`evm') topname(`top') `opts'
+        * the correlations depend on Stage 1 only, not on m: the first converged row supplies them
+        local ropt = cond(`rset', "", "rname(`R') rsname(`Rst')")
+        _efacompare_row `items' if `touse', m(`m') matname(`row') evname(`evm') topname(`top') `ropt' `opts'
+        if !`rset' {
+            capture confirm matrix `R'
+            if !_rc local rset 1
+        }
         matrix `tab' = nullmat(`tab') \ `row'
         capture confirm matrix `top'
         if !_rc matrix `res' = nullmat(`res') \ `top'
@@ -157,20 +171,25 @@ program efacompare, rclass
     return scalar p = `p'
     return scalar maxfactors = `mmax'
     if `evset' return matrix Ev = `ev'
+    if `rset' {
+        return matrix Rstatus = `Rst'
+        return matrix R = `R'
+    }
     return matrix table = `tab'
 end
 
 * one row for one m. Columns: m df status conv T3 p RMSEA CFI TLI minima gap lam3 phimax comm1 ev_m srmr
-* status 1 fitted, 2 not converged, 3 rotation failed. matname() receives the 1 x 16 row; evname(),
+* status 1 fitted, 2 not converged, 3 rotation failed, 4 no usable start. matname() receives the 1 x 16 row; evname(),
 * if given, receives e(Ev) when dwlsmv returned rc 0. topname(), if given, receives for a fitted row
 * (any df) the largest normalized residuals, up to 3 x 6: (m, rank, i, j, residual, normalized),
 * i < j item positions; for such a row the caller's local efc_excl receives the pairs with no
-* normalized residual, "a-b" each. eclass because of ereturn clear; tests call it directly, in any
-* order, after `program drop efacompare' and `run src/ado/efacompare.ado'
+* normalized residual, "a-b" each. rname() and rsname(), if given (together), receive for a fitted
+* row the correlation matrix and its status matrix, p x p. eclass because of ereturn clear; tests
+* call it directly, in any order, after `program drop efacompare' and `run src/ado/efacompare.ado'
 program _efacompare_row, eclass
     version 16
-    syntax varlist [if], M(integer) MATname(name) [EVname(name) TOPname(name) EPSilon(string) ///
-        RSTARTS(string) KEEPBOUND]
+    syntax varlist [if], M(integer) MATname(name) [EVname(name) TOPname(name) RNAME(name) RSNAME(name) ///
+        EPSilon(string) RSTARTS(string) KEEPBOUND]
     local p : word count `varlist'
     local fl ""
     forvalues k = 1/`m' {
@@ -184,15 +203,22 @@ program _efacompare_row, eclass
     if "`keepbound'" != "" local opts `opts' keepbound
 
     * dwlsmv never clears e() on entry: a failed call leaves the previous fit there. Clear it, so e()
-    * is read only after rc 0. The mark is dropped here as well (dwlsmv drops it on entry too).
+    * is read only after rc 0. The marks are dropped here as well (dwlsmv drops them on entry too).
     ereturn clear
     capture mata: rmexternal("dwlsmv_rotfail")
+    capture mata: rmexternal("dwlsmv_startfail")
     capture quietly dwlsmv (`fl' -> `varlist') `if', efa(`fl') `opts'
     local rc = _rc
 
     local rot 0
     if `rc' == 3498 & `m' >= 2 {
         mata: st_local("rot", strofreal(findexternal("dwlsmv_rotfail") != NULL))
+    }
+
+    * no usable start can happen at any m, 1 included
+    local nostart 0
+    if `rc' == 3498 {
+        mata: st_local("nostart", strofreal(findexternal("dwlsmv_startfail") != NULL))
     }
 
     local cn m df status conv T3 p RMSEA CFI TLI minima gap lam3 phimax comm1 ev_m srmr
@@ -205,15 +231,21 @@ program _efacompare_row, eclass
             * One Mata line per column, no subscript on a call result, no brace block.
             scalar `L3' = .
             forvalues k = 1/`m' {
-                mata: dnfL = abs(st_matrix("e(Lambda)")); dnfx = sort(dnfL[., `k'], -1); st_numscalar("`T3k'", dnfx[3])
+                mata: dnfL = abs(st_matrix("e(Lambda_b1)")); dnfx = sort(dnfL[., `k'], -1); st_numscalar("`T3k'", dnfx[3])
                 scalar `L3' = min(`L3', `T3k')
             }
             * phimax: the largest absolute off-diagonal of Phi (missing at m = 1)
-            mata: dnfP = abs(st_matrix("e(Phi)")); st_numscalar("`PH'", (cols(dnfP) > 1 ? max(dnfP - diag(diagonal(dnfP))) : .))
+            mata: dnfP = abs(st_matrix("e(Phi_b1)")); st_numscalar("`PH'", (cols(dnfP) > 1 ? max(dnfP - diag(diagonal(dnfP))) : .))
             capture mata: mata drop dnfL dnfx dnfP
-            local comm1 = ("`e(rot_nose)'" == "inadmissible")
+            * 0.10.0 (D11b): e(rot) by column name; nose code 2 is inadmissible (release A's
+            * e(rot_minima), e(rot_gap) and e(rot_nose) are retired)
+            tempname R MN GP
+            matrix `R' = e(rot)
+            scalar `MN' = el(`R', 1, colnumb(`R', "minima"))
+            scalar `GP' = el(`R', 1, colnumb(`R', "gap"))
+            local comm1 = (el(`R', 1, colnumb(`R', "nose")) == 2)
             matrix `matname' = (`m', e(df_T3), 1, 1, e(T3), e(p_T3), e(rmsea_s), e(cfi_s), e(tli_s), ///
-                e(rot_minima), e(rot_gap), `L3', `PH', `comm1', el(`EvM', 1, `m'), e(srmr))
+                `MN', `GP', `L3', `PH', `comm1', el(`EvM', 1, `m'), e(srmr))
             * the largest normalized residuals of every fitted row, df = 0 included (owner 2026-11-22):
             * there they are near zero when the model reproduces the correlations, larger when it
             * does not (as when no exact solution exists); no cutoff tells the two apart
@@ -221,16 +253,21 @@ program _efacompare_row, eclass
                 mata: dwlsmv_efacompare_top(`m', "`topname'")
                 c_local efc_excl `"`efc_excl'"'
             }
+            if "`rname'" != "" mata: dwlsmv_efacompare_r("`rname'", "`rsname'")
         }
         else {
             * the unrotated fit did not converge: the last iterate is not a solution, so nothing but
-            * m and df is read, although e(rot_minima), e(Lambda), e(Phi) are posted
+            * m and df is read, although e(rot), e(Lambda_b1), e(Phi_b1) are posted
             matrix `matname' = (`m', e(df_T3), 2, 0, ., ., ., ., ., ., ., ., ., ., ., .)
         }
     }
     else if `rot' {
         * the geomin "no converged start" exit (the mark): nothing posted, e() is cleared
         matrix `matname' = (`m', `dfm', 3, ., ., ., ., ., ., ., ., ., ., ., ., .)
+    }
+    else if `nostart' {
+        * the efa() start could not be used (the mark): nothing posted, e() is cleared
+        matrix `matname' = (`m', `dfm', 4, ., ., ., ., ., ., ., ., ., ., ., ., .)
     }
     else {
         local hint ""
@@ -249,6 +286,7 @@ program _efacompare_show
     local nr = rowsof(`matname')
     local l2 ""
     local l3 ""
+    local l4 ""
     local l0 ""
     local lr ""
     local r0 ""
@@ -257,6 +295,7 @@ program _efacompare_show
         local st = el(`matname', `r', 3)
         if `st' == 2 local l2 `l2' `mm'
         if `st' == 3 local l3 `l3' `mm'
+        if `st' == 4 local l4 `l4' `mm'
         if el(`matname', `r', 2) == 0 local l0 `l0' `mm'
         * rows left out of the residual table: not fitted; fitted rows at df = 0 are in it
         if `st' != 1 local lr `lr' `mm'
@@ -274,7 +313,7 @@ program _efacompare_show
     display as text "{hline 77}"
     forvalues r = 1/`nr' {
         local st = el(`matname', `r', 3)
-        local lab = cond(`st' == 1, "fitted", cond(`st' == 2, "not conv", "rot fail"))
+        local lab = cond(`st' == 1, "fitted", cond(`st' == 2, "not conv", cond(`st' == 3, "rot fail", "no start")))
         display as result _col(2) %3.0f el(`matname', `r', 1) _col(7) %4.0f el(`matname', `r', 2) ///
             _col(13) %-8s "`lab'" _col(23) %9.3f el(`matname', `r', 5) _col(34) %7.3f el(`matname', `r', 6) ///
             _col(43) %7.3f el(`matname', `r', 7) _col(52) %7.3f el(`matname', `r', 8) ///
@@ -322,6 +361,9 @@ program _efacompare_show
     if "`l3'" != "" {
         display as text "{p 0 6 2}Rotation failed (m = `l3'): the geomin rotation did not converge from any of its starts, and nothing is reported for these rows. dwlsmv itself suggests fewer factors or more starts with rstarts().{p_end}"
     }
+    if "`l4'" != "" {
+        display as text "{p 0 6 2}No start (m = `l4'): no usable starting values could be computed for the loadings, so nothing was fitted. This concerns the starting values, not whether the model is identified. It can happen when an item, or every item, is uncorrelated with the others.{p_end}"
+    }
     if "`l0'" != "" {
         display as text "{p 0 6 2}df = 0 (m = `l0'): T3, p and the fit indices are shown as dwlsmv posts them; a value dwlsmv does not post is missing.{p_end}"
     }
@@ -332,7 +374,7 @@ program _efacompare_show
         display as text "{p 0 6 2}Rotated quantities (minima, gap, lam3, phimax) are conditional on the selected minimum.{p_end}"
     }
     if "`lr'" != "" {
-        display as text "{p 0 6 2}Largest residuals: m = `lr' left out because they did not converge or rotation failed.{p_end}"
+        display as text "{p 0 6 2}Largest residuals: m = `lr' left out because they did not converge`=cond("`l4'" == "", " or rotation failed", ", rotation failed or there was no usable start")'.{p_end}"
     }
     if "`resname'" != "" & "`r0'" != "" {
         display as text "{p 0 6 2}Largest residuals at df = 0 (m = `r0'): residuals near zero mean the model reproduces the correlations exactly; larger ones mean the model does not reproduce them, as happens when no exact solution exists, which T3 and the fit indices cannot show.{p_end}"

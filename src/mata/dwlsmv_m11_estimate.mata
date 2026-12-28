@@ -8,7 +8,8 @@
 *!                              struct dwlsmv_parmap scalar par,
 *!                              struct dwlsmv_fit    scalar fit,
 *!                              real matrix A, real matrix Bd,
-*!                              string scalar rec, string scalar rnote)
+*!                              string scalar rec, string scalar rnote
+*!                              [, string scalar efalist])
 *!
 *! canon is the single-line, ";"-separated canonical text dwlsmv.ado passes.
 *! Outputs: par, fit (inference done), A (dwlsmv_admissible), Bd
@@ -16,6 +17,11 @@
 *! of the reported fit: under metric "marker", D11's recovery replaces the
 *! first fit when it returns "recovered". A conditional fit (one covariate) takes the same path (2026-11-15);
 *! its Bd is dwlsmv_breaddiag() too, and the bread-rank term is part of its trigger (owner, 2026-11-15; see the body).
+*!
+*! efalist (0.10.0, D14e): the efa() block list, "F1 F2 | F3 F4"; canon is then the echelon text. The
+*! blocks' loadings start from dwlsmv_efa_start() and the fit takes no retry (spec 4.8, Module 7). When
+*! that start cannot be used the local startfail (1 not computable, 2 rank deficient) is set and the
+*! routine aborts at rc 3498; dwlsmv.ado words the message. Omitted or "": as before, difftest included.
 *!
 *! SPDX-License-Identifier: GPL-3.0-or-later
 *! SPDX-FileCopyrightText: 2026 Erik Ruzek
@@ -29,18 +35,28 @@ void dwlsmv_m11_estimate(string scalar canon, string scalar metric,
                          struct dwlsmv_parmap scalar par,
                          struct dwlsmv_fit    scalar fit,
                          real matrix A, real matrix Bd,
-                         string scalar rec, string scalar rnote)
+                         string scalar rec, string scalar rnote, | string scalar efalist)
 {
     struct dwlsmv_parmap scalar parr
     struct dwlsmv_fit    scalar fitr
-    real scalar cx, bread_cx
+    real scalar cx, bread_cx, sf
+    real colvector start
 
     par = dwls_identify(subinstr(canon, ";", char(10)), st.map)
     // D11's trigger reads the first run, so a marker fit takes no retry (spec Module 7). That holds with a
     // covariate as well (owner, 2026-11-15, decision 3); a conditional fit under unitvariance takes
     // dwls_fit, as every unit-variance fit does.
     cx  = (dwlsmv_statmap_q(st.map) > 0)
-    if (metric == "marker") {
+    if (efalist != "") {
+        start = J(0, 1, .)
+        sf    = dwlsmv_efa_start(st, par, canon, efalist, start)
+        if (sf) {
+            st_local("startfail", strofreal(sf))
+            _error(3498, "dwlsmv: no usable starting values for the efa() loadings")
+        }
+        fit = dwlsmv_fit_noretry(st, par)
+    }
+    else if (metric == "marker") {
         fit = dwlsmv_fit_noretry(st, par)
     }
     else {

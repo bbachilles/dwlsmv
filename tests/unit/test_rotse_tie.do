@@ -32,13 +32,13 @@
 *!   them occurs is the finding (A3.7's revisit trigger), not a tolerance.
 *!
 *! DIAGNOSTICS (printed, never deciding, never counted):
-*!   - dwlsmv's per-column index statistic from its posted e(Lambda) (mean row index of
+*!   - dwlsmv's per-column index statistic from its posted e(Lambda_b1) (mean row index of
 *!     |l| >= 0.8 max|l| in the column), and whether both are 4.5 (the Case T precondition; if
 *!     not, "tie not reached" is PRINTED and reported, it is not a failure, and nothing is reseeded)
 *!   - |l| / (0.8 max) of every loading within 10% of the cutoff (the y8 ratio on Case B)
 *!   - lavaan's "order" and "tie" rows and its criterion value Q, from the fixture
-*!   - e(rot_cond) and the minima information dwlsmv posts: e(rot_starts), e(rot_converged),
-*!     e(rot_minima), e(rot_atbest), e(rot_Q), e(rot_gpnorm), e(rot_gap)
+*!   - e(rot)[b1,cond] and the minima information dwlsmv posts in e(rot): starts, converged,
+*!     minima, atbest, Q, gpnorm, gap (by column name)
 *!   - the worst estimate ratio of each of the 8 signed permutations (the Step A table)
 *!
 *! WHAT IT DOES NOT CERTIFY. Ties at m >= 3 or among more than two columns; Mplus's order (tier 3
@@ -237,7 +237,7 @@ real rowvector tpt_case(string scalar cs, real scalar hasV)
 
     // ---- Step B: SEs and covariance through that P --------------------------------------
     if (!hasV) {
-        printf("TIEOUTCOME case %s: FAIL, Step B: no e(V) posted (e(rot_nose) set)\n", cs)
+        printf("TIEOUTCOME case %s: FAIL, Step B: no e(V) posted (a nose code set in e(rot))\n", cs)
         return(out)
     }
     V   = st_matrix("e(V)")
@@ -339,18 +339,18 @@ real rowvector tpt_case(string scalar cs, real scalar hasV)
     return(out)
 }
 
-// diagnostics: never deciding. dwlsmv's index statistic from e(Lambda); lavaan's rows.
+// diagnostics: never deciding. dwlsmv's index statistic from e(Lambda_b1); lavaan's rows.
 void tpt_diag(string scalar cs)
 {
     external string colvector XC, XQ, XL
     external real colvector XV
-    real matrix L
+    real matrix L, R
     real colvector ix, hi
     real rowvector idx, cmax
-    real scalar k, j, p, m, both, rt
+    real scalar k, j, p, m, both, rt, rq
     string scalar nm
 
-    L = st_matrix("e(Lambda)")
+    L = st_matrix("e(Lambda_b1)")
     p = rows(L)
     m = cols(L)
     idx  = J(1, m, .)
@@ -379,7 +379,10 @@ void tpt_diag(string scalar cs)
     }
     ix = selectindex((XC :== cs) :& (XQ :== "rot") :& (XL :== "Q"))
     if (length(ix) == 1) {
-        printf("  DIAG case %s: lavaan criterion Q = %15.10g; dwlsmv e(rot_Q) = %15.10g\n", cs, XV[ix], st_numscalar("e(rot_Q)"))
+        // e(rot)'s Q column by name (0.10.0, D11b: e(rot_Q) is retired)
+        R = st_matrix("e(rot)")
+        rq = R[1, selectindex(st_matrixcolstripe("e(rot)")[., 2] :== "Q")]
+        printf("  DIAG case %s: lavaan criterion Q = %15.10g; dwlsmv e(rot)[b1,Q] = %15.10g\n", cs, XV[ix], rq)
     }
 }
 
@@ -405,11 +408,14 @@ foreach c in T B {
     }
     capture confirm matrix e(V)
     local hasv = (_rc == 0)
-    display as text "  case `c': n* " colsof(e(b)) ", e(rank) " e(rank) ", e(rot_cond) " %9.3e e(rot_cond) ///
-        ", e(rot_nose) '`e(rot_nose)''"
-    display as text "  case `c': rotation starts " e(rot_starts) ", converged " e(rot_converged) ///
-        ", distinct minima " e(rot_minima) ", starts at the reported minimum " e(rot_atbest) ///
-        ", e(rot_Q) " %12.8f e(rot_Q) ", e(rot_gpnorm) " %9.2e e(rot_gpnorm) ", e(rot_gap) " %9.2e e(rot_gap)
+    * 0.10.0 (D11b): e(rot)'s entries by column name (release A's e(rot_*) scalars and e(rot_nose) are retired)
+    tempname RT
+    matrix `RT' = e(rot)
+    display as text "  case `c': n* " colsof(e(b)) ", e(rank) " e(rank) ", cond " %9.3e `RT'[1, colnumb(`RT', "cond")] ///
+        ", nose " `RT'[1, colnumb(`RT', "nose")]
+    display as text "  case `c': rotation starts " `RT'[1, colnumb(`RT', "starts")] ", converged " `RT'[1, colnumb(`RT', "converged")] ///
+        ", distinct minima " `RT'[1, colnumb(`RT', "minima")] ", starts at the reported minimum " `RT'[1, colnumb(`RT', "atbest")] ///
+        ", Q " %12.8f `RT'[1, colnumb(`RT', "Q")] ", gpnorm " %9.2e `RT'[1, colnumb(`RT', "gpnorm")] ", gap " %9.2e `RT'[1, colnumb(`RT', "gap")]
 
     mata: tpt_diag("`c'")
     mata: TPO = tpt_case("`c'", `hasv')

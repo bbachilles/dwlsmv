@@ -1,4 +1,4 @@
-*! version 0.9.0  dwlsmv -- SEM/CFA for ordinal indicators by DWLS with the WLSMV test
+*! version 0.10.0  dwlsmv -- SEM/CFA for ordinal indicators by DWLS with the WLSMV test
 *!
 *! Executed under StataMP 18 on 2026-10-04: tests/unit/test_dwlsmv.do;
 *! standardized on 2026-10-05: tests/unit/test_standardized.do.
@@ -8,6 +8,9 @@
 *!                                   <sem options>]
 *!   dwlsmv (F1 F2 -> y1-y6) [if] [in], efa(F1 F2) [epsilon(#) rstarts(#)
 *!                                   keepbound]           (EFA, 0.3.0)
+*!   dwlsmv <sem paths>, efa(F1 F2 [, rotation(geomin) epsilon(#)]) [efa(F3 F4 [, ...]) ...]
+*!                       [rotation(geomin) epsilon(#) rstarts(#)]   (several blocks, 0.10.0:
+*!                       exogenous or predicted; release D, D13c: e(efa_role_b<k>), e(Psi_b<k>))
 *!   dwlsmv [, standardized level(#) se ci thresholds nothresholds mindices minchi2(#)]   (replay)
 *!
 *! The group surface (spec principle 4; decisions 2026-10-10 and 2026-10-12;
@@ -61,13 +64,22 @@ program dwlsmv, eclass
     version 16
     if replay() {
         if "`e(cmd)'" != "dwlsmv" error 301
+        * a saved efa() fit from before 0.10.0 (owner, 2026-12-18, D11b): releases 0.3.0 to 0.9.0 all
+        * post e(efa) and 0.10.0 never does, so it alone tells such a fit, whatever e(version) says.
+        * The ONE deliberate read of a retired name: 0.10.0 cannot replay the 0.9.x layout correctly.
+        if "`e(efa)'" != "" {
+            display as error "These efa() results were made by dwlsmv `e(version)'."
+            display as error "This version cannot read them: refit the model with the installed dwlsmv."
+            exit 198
+        }
         local zero `"`0'"'
         * nothresholds first: with THResholds declared in the same call, syntax takes nothresholds
         * as its negation and records neither (verified, StataMP 18, 2026-11-18)
         syntax [, NOTHResholds *]
         local 0 , `options'
         syntax [, STANDardized Level(cilevel) SE CI THResholds MINDICES MINCHI2(string)]
-        local isefa = ("`e(efa)'" != "")
+        * an efa() fit posts e(n_efa) (0.10.0: e(efa) is retired, D11b)
+        local isefa = !missing(e(n_efa))
         _dwlsmv_dispchk, isefa(`isefa') `se' `ci' `thresholds' `nothresholds'
         * standardized with efa() since release C, Gate H (2026-12-09; session 20): dwlsmv_m11_std
         * supplies the block's unposted psi_ff = 1 (derivation @sec-esem-std)
@@ -94,12 +106,17 @@ program dwlsmv, eclass
         }
         if `hasminchi' _dwlsmv_minchi `minchi2'
         _dwlsmv_header
-        if "`e(efa)'" != "" & "`standardized'" != "" {
-            _dwlsmv_efastd, level(`level') `thresholds' `nothresholds'
+        if `isefa' & "`standardized'" != "" {
+            * the reason for a refusal (no e(V)) comes last, as at estimation
+            capture noisily _dwlsmv_efastd, level(`level') `thresholds' `nothresholds'
+            local tabrc = _rc
+            if e(converged) != 0 _dwlsmv_nosereason
+            if `tabrc' exit `tabrc'
         }
-        else if "`e(efa)'" != "" _dwlsmv_efatable, level(`level') `se' `ci' `thresholds' `nothresholds'
+        else if `isefa' _dwlsmv_efatable, level(`level') `se' `ci' `thresholds' `nothresholds'
         else _dwlsmv_table, `standardized' level(`level') `thresholds' `nothresholds'
         if `hasmi' mata: dwlsmv_m11_mitab(strtoreal("`minchi2'"), `=c(linesize)')
+        if `isefa' & "`standardized'" == "" _dwlsmv_nosereason
         exit
     }
     * the rotation-failure mark (owner 2026-11-18, option A; spec Module 12, Surface): a Mata external
@@ -107,19 +124,58 @@ program dwlsmv, eclass
     * Dropped on entry to every estimation call (not on replay), so a mark never outlives the call
     * that set it
     capture mata: rmexternal("dwlsmv_rotfail")
+    * the start-failure mark (0.10.0, D14e; owner 2026-12-25; spec Module 12, No usable start): 1 the start of
+    * an efa() block cannot be computed, 2 Delta is rank deficient at it. The same rule; never both set
+    capture mata: rmexternal("dwlsmv_startfail")
     * nothresholds is parsed on its own first (see the replay branch); `0' is kept for e(cmdline)
     local zero `"`0'"'
     syntax anything(name=paths equalok) [if] [in] [, NOTHResholds *]
-    local 0 `"`paths' `if' `in' , `options'"'
+    * several efa() blocks (release D, D10; spec Module 12, Surface (G-surface)): syntax keeps the
+    * first efa() and passes the later ones through * in order (measured, StataMP 18, 2026-12-14 and
+    * 2026-12-18; the Stata 16 milestone confirms it, D17), so the blocks are taken off one at a time
+    * and numbered b1...bK in the order they appear. Each is namelist [, rotation() epsilon()]; an
+    * unknown suboption is syntax's rc 198. What is left goes on to sem, which refuses an unknown
+    * option at rc 198: no leftover option is silently accepted.
+    * syntax clears if and in even when it does not declare them (measured, StataMP 18, 2026-12-18:
+    * an if before the loop was empty after it), so both are kept aside first
+    local ifq `"`if'"'
+    local inq `"`in'"'
+    local nefa 0
+    local efalist
+    local efau
+    local rest `"`options'"'
+    while 1 {
+        local 0 , `rest'
+        syntax [, EFA(string asis) *]
+        local rest `"`options'"'
+        if `"`efa'"' == "" continue, break
+        local ++nefa
+        local 0 `efa'
+        * suboptions without names (efa(, epsilon(.001))) are syntax's rc 100: refused at 198
+        capture syntax namelist(name=enames) [, ROTation(string) EPSilon(string)]
+        if _rc == 100 {
+            display as error "efa() needs the block's factor names, as in efa(F1 F2)."
+            exit 198
+        }
+        syntax namelist(name=enames) [, ROTation(string) EPSilon(string)]
+        local efarot`nefa' `"`rotation'"'
+        local efaeps`nefa' `"`epsilon'"'
+        local efalist = cond(`nefa' == 1, "`enames'", "`efalist' | `enames'")
+        local efau `efau' `enames'
+        local efanames`nefa' `enames'
+    }
+    local 0 `"`paths' `ifq' `inq' , `rest'"'
     syntax anything(name=paths equalok) [if] [in] ///
         [, METRIC(string) KEEPBOUND STANDardized Level(cilevel) ///
         VCE(string) METHod(string) ITERate(string) TECHnique(string) ///
         TOLerance(string) LTOLerance(string) NRTOLerance(string) NONRTOLerance ///
         FROM(string) STARTValues(string) STARTGrouping(string) NOIVSTart ///
         DIFficult GRoup(varname) INVariance(string) PARTIAL(string) ///
-        GINVariant(string) EFA(string) EPSilon(string) RSTARTS(string) ///
+        GINVariant(string) ROTation(string) EPSilon(string) RSTARTS(string) ///
         SE CI THResholds MINDICES MINCHI2(string) *]
     local 0 `"`zero'"'
+    * efa is the block list for Module 11 ("F1 F2 | F3 F4"; one block: its names, as before 0.10.0)
+    local efa `"`efalist'"'
 
     * display options (release A, owner 2026-11-17): se and ci belong to efa(); thresholds and
     * nothresholds override the default for hiding or showing the threshold rows. rc 198, nothing run.
@@ -148,8 +204,12 @@ program dwlsmv, eclass
     * EFA with oblique geomin (0.3.0; spec section 5 Module 12, Surface,
     * 2026-10-29): one complete block, every refusal rc 198 before anything is
     * run. The block's own shape is checked on the canonical text below.
-    if `"`efa'"' == "" & regexm(`"`0'"', "[, ]efa\( *\)") {
+    if regexm(`"`0'"', "[, ]efa\( *\)") {
         display as error "efa() needs the block's factor names, as in efa(F1 F2)."
+        exit 198
+    }
+    if `"`efa'"' == "" & `"`rotation'"' != "" {
+        display as error "rotation() needs efa(); it sets the rotation of the efa() blocks."
         exit 198
     }
     if `"`efa'"' == "" & (`"`epsilon'"' != "" | `"`rstarts'"' != "") {
@@ -157,19 +217,36 @@ program dwlsmv, eclass
         exit 198
     }
     if `"`efa'"' != "" {
+        * rotation() and epsilon() at top level and per block (G-surface): a block's value overrides
+        * the top-level one, which is the default; rotation() absent at both levels is geomin, the only
+        * rotation toward 1.0.0. efaeps is the epsilon each block uses, "." for release A's rule on the
+        * block's own m; the rotation step takes the list (D12b).
+        local efaeps
+        forvalues k = 0/`nefa' {
+            local r = cond(`k' == 0, `"`rotation'"', `"`efarot`k''"')
+            if `"`r'"' != "" & `"`r'"' != "geomin" {
+                display as error "rotation() must be geomin; it is the only rotation in this version."
+                exit 198
+            }
+            local e = cond(`k' == 0, `"`epsilon'"', `"`efaeps`k''"')
+            if `"`e'"' != "" {
+                capture confirm number `e'
+                if _rc | real(`"`e'"') <= 0 {
+                    display as error "epsilon() must be a positive number."
+                    exit 198
+                }
+            }
+            if `k' > 0 {
+                if `"`e'"' == "" local e = cond(`"`epsilon'"' == "", ".", `"`epsilon'"')
+                local efaeps `efaeps' `e'
+            }
+        }
         * metric() is lifted (release C, Gate C B3): it scales outside factors only,
         * the block stays at unit variance (_dwlsmv_translate, efa())
         foreach o in group invariance partial ginvariant {
             if `"``o''"' != "" {
                 display as error "option `o'() is not available with efa() in this version."
                 display as error "No model was fitted."
-                exit 198
-            }
-        }
-        if `"`epsilon'"' != "" {
-            capture confirm number `epsilon'
-            if _rc | real(`"`epsilon'"') <= 0 {
-                display as error "epsilon() must be a positive number."
                 exit 198
             }
         }
@@ -273,6 +350,7 @@ program dwlsmv, eclass
     local semnames `r(semnames)'
     local cov      `r(cov)'
     local sofac    `r(sofac)'
+    local endog    `r(endog)'
     if `"`efa'"' != "" & "`sofac'" != "" {
         * release B, B3.5: a second-order factor with efa() is refused before anything is built
         display as error "efa() is not available with a second-order factor (`sofac') in this version. No model was fitted."
@@ -298,15 +376,27 @@ program dwlsmv, eclass
             display as error "No model was fitted."
             exit 198
         }
+        * release D, D13c: the role of each block, exogenous or predicted. sem's own reading decides: a block
+        * whose every path is fixed at 0 has no beta line in the canonical text, yet its factors are endogenous
+        * to sem and its covariances carry the names of disturbances, so it is predicted
+        local efaroles
+        forvalues k = 1/`nefa' {
+            local bpred : list efanames`k' & endog
+            local efaroles `efaroles' `=cond("`bpred'" != "", "predicted", "exogenous")'
+        }
         * release C, unit C6 (session 14): a block inside a larger model (efaout 1) goes through the
         * rotation and the posting below, as a pure block does. The fit itself always runs at
         * unit variance (fitmetric): D11's marker recovery is never attempted with a block (spec
         * Gate C, Refusals), and metric() scales the OUTSIDE factors only, which _dwlsmv_translate has
-        * already put into the canonical text. A pure block is release A's model, so its e(metric)
-        * stays unitvariance whatever metric() says; a block inside a larger model posts the
-        * user's metric() for its outside factors (the header says so).
+        * already put into the canonical text. e(metric) is therefore unitvariance whatever metric()
+        * says when every factor is in a block, for any number of blocks, also with a residual
+        * covariance (which sets efaout 1; owner, 2026-12-20). With a factor outside the blocks it is
+        * the user's metric(), and the header says which factors it scales.
         local fitmetric unitvariance
         if "`efaout'" != "1" local metric unitvariance
+        * blocks that hold every factor: metric() has no outside factor to scale (D12b; K = 1, D15a)
+        gettoken facline : canon, parse(";")
+        if `: word count `facline'' == 1 + `: word count `efau'' local metric unitvariance
     }
     * a non-numeric indicator is Module 11's refusal, rc 198 (D8a; decided
     * 2026-10-05), not confirm's own rc
@@ -441,7 +531,7 @@ program dwlsmv, eclass
         ereturn local recovery   "none"
         ereturn local indicators "`ind'"
         ereturn local cmdline    `"dwlsmv `0'"'
-        ereturn local version    "0.9.0"
+        ereturn local version    "0.10.0"
         // what difftest refits from at G > 1 (spec Module 12, 2026-10-31):
         // e(canon) and e(canon_configural) (dwlsmv_m11_post_g_e), the group
         // variable, keepbound, and the data signature over the indicators
@@ -488,9 +578,30 @@ program dwlsmv, eclass
     }
 
     tempname b V C bnd
+    local startfail
     capture noisily mata: dwlsmv_m11_fit(`"`canon'"', "`ind'", "`semnames'", ///
-        "`b'", "`V'", "`C'", "`bnd'", "`fitmetric'", `=("`mindices'" != "")')
+        "`b'", "`V'", "`C'", "`bnd'", "`fitmetric'", `=("`mindices'" != "")', `"`efa'"')
     local rc = _rc
+    if `rc' & "`startfail'" != "" {
+        * no usable start for the efa() loadings (spec 4.8, The start of an efa() block; owner, 2026-12-25):
+        * nothing posted, no other start and no second attempt. Module 3 has already passed the model, so the
+        * message is about the starting values only
+        if `startfail' == 1 {
+            display as error "No starting values could be computed for the efa() loadings from the items'"
+            display as error "correlations."
+        }
+        else {
+            display as error "The starting values computed for the efa() loadings cannot be used: at them"
+            display as error "the model's parameters cannot be told apart (the Jacobian is rank deficient)."
+            display as error "This can happen when an item, or every item, is uncorrelated with the others."
+        }
+        display as error "This concerns the starting values, not whether the model is identified."
+        display as error "No results were posted."
+        capture mata: dwlsmv_m11_clear()
+        * the mark efacompare reads, set only here
+        capture mata: dwlsmv_startfail = `startfail'
+        exit 3498
+    }
     if `rc' {
         * Module 3's message stays as it is (D8a); the remedy in the
         * command's terms for each factor left without a scale
@@ -513,83 +624,100 @@ program dwlsmv, eclass
     }
 
     if `"`efa'"' != "" {
-        * rotated estimates; their covariance e(V) from release A (unit A5) unless withheld (A3.2, A3.4)
-        tempname rb lam phi
-        capture mata: dwlsmv_m11_efa_rotate("`b'", `"`canon'"', ///
-            "`epsilon'", "`rstarts'", "`rb'", "`lam'", "`phi'", `"`efa'"')
+        * rotated estimates; their covariance e(V) from release A (unit A5) unless withheld (A3.2, A3.4).
+        * Release D, D12b: one path for every number of blocks K = nefa >= 1. efaeps holds each block's own
+        * resolved epsilon ("." = Mplus's rule by that block's m); the Mata loop rotates the blocks in order
+        * and fills lam<k>, phi<k> and info (rows b1...bK; column eps is the value each rotation used)
+        tempname rb lam phi info
+        capture mata: dwlsmv_m11_efa_rotate_mb("`b'", `"`canon'"', `"`efa'"', ///
+            "`efaeps'", "`rstarts'", "`rb'", "`lam'", "`phi'", "`info'")
         local rc = _rc
         if `rc' & "`rot_stage'" != "rotate" {
             * not the rotation's non-convergence: show the real abort
             * (CLAUDE.md: capture hides it), rethrown as it is
-            capture noisily mata: dwlsmv_m11_efa_rotate("`b'", `"`canon'"', ///
-                "`epsilon'", "`rstarts'", "`rb'", "`lam'", "`phi'", `"`efa'"')
+            capture noisily mata: dwlsmv_m11_efa_rotate_mb("`b'", `"`canon'"', `"`efa'"', ///
+                "`efaeps'", "`rstarts'", "`rb'", "`lam'", "`phi'", "`info'")
+            _dwlsmv_efadrop, nblock(`nefa') stems(`lam' `phi')
             capture mata: dwlsmv_m11_clear()
             exit `rc'
         }
         if `rc' {
             * no converged start is an error (spec Module 12), explained in
-            * the command's terms (the user's choice, 2026-10-29); nothing posted
+            * the command's terms (the user's choice, 2026-10-29); nothing posted.
+            * The failing block is rot_block; rot_inadm is a list, one 0/1 per block rotated so far, so
+            * the failing block's entry is read, never the list (D12a)
             local ns = cond("`rstarts'" == "", 30, real("`rstarts'"))
-            display as error "The geomin rotation did not converge from any of its `ns' starts."
+            local iab : word `rot_block' of `rot_inadm'
+            if `nefa' == 1 display as error "The geomin rotation did not converge from any of its `ns' starts."
+            else {
+                local bf = strtrim("`efanames`rot_block''")
+                display as error "The geomin rotation of block b`rot_block' (`bf') did not converge"
+                display as error "from any of its `ns' starts."
+            }
             display as error "The unrotated fit " ///
                 cond(`converged' == 1, "converged", "did not converge") ///
-                cond("`rot_inadm'" == "1", " and is inadmissible (an indicator's communality exceeds 1)", "") "."
+                cond("`iab'" == "1", " and is inadmissible (an indicator's communality exceeds 1)", "") "."
             display as error "This often means more factors than the data support: try fewer factors,"
             display as error "or more starts with rstarts(). No results were posted."
+            _dwlsmv_efadrop, nblock(`nefa') stems(`lam' `phi')
             capture mata: dwlsmv_m11_clear()
             * option A (owner 2026-11-18): the mark efacompare reads, set after the clear (the clear
             * removes only the dwlsmv_m11_* externals, so the order is not load-bearing), only here
             capture mata: dwlsmv_rotfail = 1
             exit 3498
         }
+        * through %21.0g text, as 0.9.x passed these numbers (locals), so one block's e(rot), e(crit) and the
+        * epsilon its standard errors read are bit-identical to before (the K = 1 gate; without it gpnorm
+        * differs in its last bits)
+        mata: st_replacematrix("`info'", strtoreal(strofreal(st_matrix("`info'"), "%21.0g")))
         * release A (unit A5, spec Module 12 A3.2-A3.5, A3.13-A3.15): the covariance of the rotated
         * estimates, J ACOV_u J' at the GPA stall point, over every rotated e(b) column. No e(V) (the
         * rotated e(b) alone, A3.4) for an unrotated fit that did not converge or is inadmissible, for
         * the section 4.8 rank cut (A3.2), and for a degenerate critical point or a missing value.
-        * e(rot_nose) names the reason; it is absent when e(V) is posted.
-        * unit C6: e(rot)'s nose is numeric (0 SEs posted, 1 unconverged, 2 inadmissible, 3 rank, 4 critical,
-        * 5 acov, 6 chart); e(rot_nose) keeps release A's word, and gains "chart" for 6
+        * nosec holds one numeric code per block, in block order (0 no problem in the block, 1 unconverged,
+        * 2 inadmissible, 3 rank, 4 critical, 5 acov, 6 chart); hasnose is 1 when any is not 0, and then the
+        * whole e(V) is withheld (G-degen). 1, 3 and 5 are the fit's and stand in every row; 2, 4 and 6 are
+        * the block's own (owner, 2026-12-19, D12a)
         tempname Vr
-        local nose ""
-        local nosec 0
+        local nosec
         local rot_cond .
-        if `converged' == 0 {
-            local nose unconverged
-            local nosec 1
-        }
-        else if "`rot_inadm'" == "1" {
-            local nose inadmissible
-            local nosec 2
-        }
-        if "`nose'" == "" {
-            capture noisily mata: st_local("sest", strofreal(dwlsmv_m11_efa_se("`b'", "`V'", ///
-                `"`canon'"', "`rb'", "`lam'", "`phi'", "`Vr'", `"`efa'"')))
-            local rc = _rc
-            if `rc' {
-                capture mata: dwlsmv_m11_clear()
-                exit `rc'
-            }
-            if `sest' == 1 {
-                local nose rank
-                local nosec 3
-            }
-            else if `sest' == 2 {
-                local nose critical
-                local nosec 4
-            }
-            else if `sest' == 3 {
-                local nose acov
-                local nosec 5
-            }
-            else if `sest' == 6 {
-                local nose chart
-                local nosec 6
-            }
-            else if `sest' != 0 {
-                display as error "dwlsmv: internal error, dwlsmv_m11_efa_se() returned status `sest'."
+        forvalues k = 1/`nefa' {
+            local iab : word `k' of `rot_inadm'
+            if !inlist("`iab'", "0", "1") {
+                display as error "dwlsmv: internal error, no admissibility entry for block b`k'."
+                _dwlsmv_efadrop, nblock(`nefa') stems(`lam' `phi')
                 capture mata: dwlsmv_m11_clear()
                 exit 3498
             }
+            local nosec `nosec' `=cond(`converged' == 0, 1, cond(`iab' == 1, 2, 0))'
+        }
+        local hasnose = (strtrim(subinstr("`nosec'", "0", "", .)) != "")
+        if !`hasnose' {
+            capture noisily mata: st_local("sest", strofreal(dwlsmv_m11_efa_se_mb("`b'", "`V'", ///
+                `"`canon'"', "`rb'", "`lam'", "`phi'", "`Vr'", `"`efa'"', "`info'")))
+            local rc = _rc
+            * the statuses of dwlsmv_m11_efa_se_mb(), one per block, as e(rot)'s codes
+            local nosec
+            if !`rc' {
+                forvalues k = 1/`nefa' {
+                    local st : word `k' of `rot_se_status'
+                    if "`st'" == "0" local nosec `nosec' 0
+                    else if "`st'" == "1" local nosec `nosec' 3
+                    else if "`st'" == "2" local nosec `nosec' 4
+                    else if "`st'" == "3" local nosec `nosec' 5
+                    else if "`st'" == "6" local nosec `nosec' 6
+                    else {
+                        display as error "dwlsmv: internal error, dwlsmv_m11_efa_se_mb() returned status `st' for block b`k'."
+                        local rc 3498
+                    }
+                }
+            }
+            if `rc' {
+                _dwlsmv_efadrop, nblock(`nefa') stems(`lam' `phi')
+                capture mata: dwlsmv_m11_clear()
+                exit `rc'
+            }
+            local hasnose = (strtrim(subinstr("`nosec'", "0", "", .)) != "")
         }
         * rot_cond is not set when the status was decided before the bordered system
         if "`rot_cond'" == "" local rot_cond .
@@ -599,7 +727,7 @@ program dwlsmv, eclass
         * Not posted without e(V) (e(Cns) cannot be set without it; the efa() table needs no e(Cns_b)).
         tempname Cr
         local ncr 0
-        if "`nose'" == "" {
+        if !`hasnose' {
             _dwlsmv_efacns, bmat(`rb') vmat(`Vr') cmat(`Cr')
             local ncr = r(n)
         }
@@ -609,45 +737,63 @@ program dwlsmv, eclass
         capture noisily mata: dwlsmv_m11_efa_ev("`ev'")
         if _rc {
             local rc = _rc
+            _dwlsmv_efadrop, nblock(`nefa') stems(`lam' `phi')
             capture mata: dwlsmv_m11_clear()
             exit `rc'
         }
-        * e(rot): one row per (block, group); b1, blank equation (one group); columns as the spec's Gate C names
-        tempname rotm lam1 phi1
-        matrix `rotm' = (`rot_starts', `rot_converged', `rot_minima', `rot_atbest', `rot_Q', `rot_gpnorm', ///
-            `rot_eps', `rot_gap', `rot_cond', `nosec')
-        matrix colnames `rotm' = starts converged minima atbest Q gpnorm eps gap cond nose
-        matrix rownames `rotm' = b1
-        * copies for the per-block names (ereturn matrix moves its source)
-        matrix `lam1' = `lam'
-        matrix `phi1' = `phi'
-        if "`nose'" == "" {
+        * release D, D13c: for a predicted block, psi<k> is the disturbance correlation matrix the rotation and
+        * the standard errors used (e(Psi_b<k>)), and phi<k> becomes the derived total-factor matrix (e(Phi_b<k>)).
+        * After dwlsmv_m11_efa_se_mb(), which reads phi<k> as the disturbance matrix
+        tempname psi
+        capture noisily mata: dwlsmv_m11_efa_total("`rb'", `"`canon'"', `"`efa'"', "`efaroles'", "`phi'", "`psi'")
+        if _rc {
+            local rc = _rc
+            _dwlsmv_efadrop, nblock(`nefa') stems(`lam' `phi' `psi')
+            capture mata: dwlsmv_m11_clear()
+            exit `rc'
+        }
+        * e(rot) and e(crit): one row per (block, group), rows b1...bK, blank equation (one group). 0.10.0
+        * names (spec Module 12, Names (G-api, P-a); D11b, D12b). cond is the one joint bordered matrix's
+        * condition number, the same in every row (owner, 2026-12-19). e(crit): one column per scalar
+        * criterion argument named for its option (geomin: epsilon), each block's own.
+        tempname rotm critm onev nosev
+        local rows
+        local ncode : subinstr local nosec " " "\", all
+        matrix `nosev' = (`ncode')
+        matrix `onev' = J(`nefa', 1, `rot_cond')
+        matrix `rotm' = `info'[1..., 1..6], `info'[1..., 8], `onev', `nosev'
+        matrix `critm' = `info'[1..., 7]
+        forvalues k = 1/`nefa' {
+            local rows `rows' b`k'
+            * block k's items, shared items included, in the item list's order: the rows of its rotated Lambda
+            local blkitems`k' : rownames `lam'`k'
+        }
+        matrix colnames `rotm' = starts converged minima atbest Q gpnorm gap cond nose
+        matrix rownames `rotm' = `rows'
+        matrix colnames `critm' = epsilon
+        matrix rownames `critm' = `rows'
+        if !`hasnose' {
             if `ncr' ereturn post `rb' `Vr' `Cr', esample(`touse') obs(`N') properties(b V eigen)
             else         ereturn post `rb' `Vr', esample(`touse') obs(`N') properties(b V eigen)
         }
         else               ereturn post `rb', esample(`touse') obs(`N') properties(b eigen)
-        ereturn matrix Lambda = `lam'
-        ereturn matrix Phi    = `phi'
-        ereturn matrix Ev     = `ev'
-        ereturn matrix Lambda_b1 = `lam1'
-        ereturn matrix Phi_b1    = `phi1'
+        ereturn matrix Ev        = `ev'
         ereturn matrix rot       = `rotm'
-        foreach s in starts converged minima atbest Q gpnorm eps gap {
-            ereturn scalar rot_`s' = `rot_`s''
+        ereturn matrix crit      = `critm'
+        ereturn scalar n_efa = `nefa'
+        forvalues k = 1/`nefa' {
+            ereturn matrix Lambda_b`k' = `lam'`k'
+            ereturn matrix Phi_b`k'    = `phi'`k'
+            local role : word `k' of `efaroles'
+            if "`role'" == "predicted" ereturn matrix Psi_b`k' = `psi'`k'
+            ereturn local efa_b`k'        "`efanames`k''"
+            ereturn local efa_items_b`k'  "`blkitems`k''"
+            ereturn local efa_role_b`k'   "`role'"
+            ereturn local criterion_b`k'  "geomin"
+            ereturn local rotation_b`k'   "oblique"
+            ereturn local crit_input_b`k' "raw"
+            ereturn local rot_common_b`k' "common"
         }
-        if "`nose'" != "" ereturn local rot_nose "`nose'"
-        if `rot_cond' < . ereturn scalar rot_cond = `rot_cond'
-        ereturn local efa      "`efa'"
-        ereturn local rotation "geomin oblique"
-        * the block's items, shared items included, in the item list's order: the rows of the rotated Lambda
-        local blkitems : rownames e(Lambda)
-        ereturn scalar n_efa = 1
-        ereturn local efa_b1        "`efa'"
-        ereturn local efa_items_b1  "`blkitems'"
-        ereturn local efa_role_b1   "exogenous"
-        ereturn local rotation_b1   "geomin oblique"
-        ereturn local rot_input_b1  "raw"
-        ereturn local rot_common_b1 "common"
     }
     else {
         if `converged' == 0 {
@@ -705,7 +851,7 @@ program dwlsmv, eclass
     if "`cov'" != "" ereturn local covariates "`cov'"
     ereturn local cmdline  `"dwlsmv `0'"'
     // the release; must equal line 1 (test_dwlsmv_gaps.do G14, stage_release.ps1)
-    ereturn local version  "0.9.0"
+    ereturn local version  "0.10.0"
     // what difftest refits from (spec Module 12, D8d addition, 2026-10-23):
     // the canonical text as dwlsmv_m11_fit received it, keepbound, and the
     // data signature that check 2 tests with checkestimationsample
@@ -742,6 +888,9 @@ program dwlsmv, eclass
     }
     mata: dwlsmv_m11_notes()
     capture mata: dwlsmv_m11_clear()
+    * why e(V) is withheld, after the category counts (owner, 2026-12-19); standardized on a fit that did
+    * not converge has given its own reason
+    if `"`efa'"' != "" & !("`standardized'" != "" & `converged' == 0) _dwlsmv_nosereason
     if `tabrc' exit `tabrc'
 end
 
@@ -765,27 +914,166 @@ end
 * threshold rows, and one line saying e(V) is posted. Option se adds the standard-error matrices;
 * option ci puts a bracketed Wald interval at level() beside each estimate (a grouped long table
 * when m is too wide for the line); either prints the caveat of A3.1. thresholds / nothresholds:
-* the threshold rows of e(b), hidden by default. Without e(V) (e(rot_nose), A3.2, A3.4): the two
-* matrices and no standard errors; the header carries the reason.
+* the threshold rows of e(b), hidden by default. Without e(V) (a nose code in e(rot), A3.2, A3.4): the two
+* matrices and no standard errors; one line in the header says so and the reason comes last (_dwlsmv_nosereason).
 * The wording of the caveat, the minima and tie notes and the no-SE reasons is A7's (owner 2026-11-18).
 * standardized with efa() (release C, Gate H, session 20): the standardized table replaces the
 * rotated matrices, as it replaces the coefficient table of any other fit, under the rotation line.
-* It needs e(V): without it (e(rot_nose); a fit that did not converge) it is refused, rc 198.
+* It needs e(V): without it (a nose code in e(rot); a fit that did not converge) it is refused, rc 198.
+* 0.10.0 (D11b, D12b; spec Module 12, Names (G-api, P-a)): the rotation results of every block, read by
+* row name b<k> and column name from e(rot) and e(crit), never by position. Release A's aliases (e(rot_*),
+* e(rot_nose), e(efa), e(rotation), e(Lambda), e(Phi)) are retired. With several blocks, every title and
+* note names its block. The owner's display review of 2026-12-19 changed the one-block output too: docs/decisions.md.
+* _dwlsmv_rotget lname k col: puts e(rot)'s entry (row b<k>, column col) in the caller's local lname; with
+* col epsilon, e(crit)'s. An absent row or column is an internal error (el() and colnumb() would give
+* missing, with no error).
+program _dwlsmv_rotget
+    args lname k col
+    tempname R
+    local src = cond("`col'" == "epsilon", "crit", "rot")
+    matrix `R' = e(`src')
+    local i = rownumb(`R', "b`k'")
+    local j = colnumb(`R', "`col'")
+    if missing(`i') | missing(`j') {
+        display as error "dwlsmv: e(`src') has no entry `col' for block b`k'."
+        exit 3498
+    }
+    local v = `R'[`i', `j']
+    c_local `lname' `v'
+end
+
+* _dwlsmv_noseword lname [k]: the word of block k's numeric nose code in e(rot) (0: empty; 1 unconverged,
+* 2 inadmissible, 3 rank, 4 critical, 5 acov, 6 chart). Without k, the FIT's: empty only when every block's
+* code is 0, else the first nonzero block's word. No reader takes one block's code for the fit's: any
+* nonzero code withholds the whole e(V).
+program _dwlsmv_noseword
+    args lname k
+    local w ""
+    local k1 = cond("`k'" == "", 1, real("`k'"))
+    local k2 = cond("`k'" == "", e(n_efa), real("`k'"))
+    forvalues i = `k1'/`k2' {
+        _dwlsmv_rotget c `i' nose
+        if `c' != 0 & "`w'" == "" local w : word `c' of unconverged inadmissible rank critical acov chart
+    }
+    c_local `lname' `w'
+end
+
+* the rotation settings, from e(crit) and e(rot), after the caller's lead-in (lead, e.g. "Rotation")
+program _dwlsmv_rotline
+    args k lead
+    foreach s in epsilon starts converged {
+        _dwlsmv_rotget `s' `k' `s'
+    }
+    display as text "`lead': geomin, oblique (epsilon = " as result `epsilon' ///
+        as text ", " as result `starts' as text " starts, " ///
+        as result `converged' as text " converged)"
+end
+
+* _dwlsmv_rotsame lname kname: lname is 1 when every block with m >= 2 has the same epsilon, starts and
+* converged starts, so one line says it for all (owner, 2026-12-19, display review 1), else 0. kname: the
+* blocks with m >= 2, a list of numbers (empty when every block has one factor)
+program _dwlsmv_rotsame
+    args lname kname
+    local same 1
+    local ks
+    forvalues k = 1/`=e(n_efa)' {
+        if `: word count `e(efa_b`k')'' < 2 continue
+        foreach s in epsilon starts converged {
+            _dwlsmv_rotget `s' `k' `s'
+            if "`ks'" == "" local `s'0 ``s''
+            else if ``s'' != ``s'0' local same 0
+        }
+        local ks `ks' `k'
+    }
+    c_local `lname' `same'
+    c_local `kname' `ks'
+end
+
+* the matrices lam<k>, phi<k> that the rotation loop creates under a tempname stem are not temporary
+* names themselves: dropped here on every exit that does not post them
+program _dwlsmv_efadrop
+    syntax , NBLOCK(integer) STEMS(string)
+    foreach s of local stems {
+        forvalues k = 1/`nblock' {
+            capture matrix drop `s'`k'
+        }
+    }
+end
+
+* a paragraph at most 80 columns wide (narrower on a narrower line), color text or error
+program _dwlsmv_para
+    args color txt
+    display as `color' "{p 0 4 0 `=min(80, c(linesize))'}" `"`txt'"' "{p_end}"
+end
+
 program _dwlsmv_efastd
     syntax [, NOTHResholds *]
     local 0 , `options'
     syntax [, Level(cilevel) THResholds]
-    display _n as text "Rotation: geomin, oblique (epsilon = " as result e(rot_eps) ///
-        as text ", " as result e(rot_starts) as text " starts, " ///
-        as result e(rot_converged) as text " converged)"
-    if "`e(rot_nose)'" != "" & e(converged) != 0 {
-        display as error "standardized is not available for this fit: its standard errors could not be computed"
-        display as error "(e(rot_nose) is `e(rot_nose)'), and the standardized ones need them."
+    local K = e(n_efa)
+    display
+    if `K' == 1 _dwlsmv_rotline 1 "Rotation"
+    else {
+        * the table has no block headings, so the blocks and their factors are listed once here
+        local bl
+        forvalues k = 1/`K' {
+            local fk "`e(efa_b`k')'"
+            local one = cond("`e(efa_role_b`k')'" == "predicted", "; predicted", "") + cond(`: word count `fk'' == 1, "; one factor, no rotation", "")
+            local bl "`bl'`=cond(`k' > 1, ", ", "")'b`k' (`fk'`one')"
+        }
+        _dwlsmv_para text "Blocks: `bl'"
+        _dwlsmv_rotsame same ks
+        if `same' & `: word count `ks'' > 1 _dwlsmv_rotline `: word 1 of `ks'' "Rotation per block"
+        else {
+            foreach k of local ks {
+                _dwlsmv_rotline `k' "Rotation, block b`k'"
+            }
+        }
+    }
+    _dwlsmv_noseword nosew
+    if "`nosew'" != "" & e(converged) != 0 {
+        * the reason follows, in plain words, from _dwlsmv_nosereason (the last thing printed)
+        display as error "standardized is not available for this fit: it needs standard errors, and"
+        display as error "they could not be computed."
         exit 198
     }
     _dwlsmv_table, standardized level(`level') `thresholds' `nothresholds'
     if e(converged) != 0 {
-        display as text "Standard errors are conditional on the selected rotation; see help dwlsmv##esemstd."
+        display as text "Standard errors are conditional on the selected rotation;"
+        display as text "see help dwlsmv##esemstd."
+        _dwlsmv_minnote 1
+    }
+end
+
+* The multiple-minima note of every affected block (A3.3; one per block and naming it, never one joint
+* count, since the joint solutions are the product of the blocks' minima: owner, 2026-12-14). hasv: 1 when
+* standard errors exist. Shared by the rotated matrices and the standardized table (owner, 2026-12-19). A
+* one-factor block has nothing to select; with several blocks its heading says so.
+program _dwlsmv_minnote
+    args hasv
+    local K = e(n_efa)
+    local any 0
+    forvalues k = 1/`K' {
+        * read by name; a missing count would read as > 1, so it is refused, not displayed
+        _dwlsmv_rotget minima `k' minima
+        if missing(`minima') {
+            display as error "dwlsmv: e(rot) has no minima count for block b`k'."
+            exit 3498
+        }
+        if `minima' <= 1 continue
+        local any 1
+        _dwlsmv_rotget atbest `k' atbest
+        _dwlsmv_rotget gap `k' gap
+        local lead = cond(`K' > 1, "Block b`k': the rotation", "The rotation")
+        display as text "`lead' found " as result `minima' as text " distinct minima; " ///
+            as result `atbest' as text " of the converged starts"
+        display as text "reached the reported one (criterion gap to the next " ///
+            as result strtrim("`: display %9.2e `gap''") as text ")."
+    }
+    if `any' & `hasv' {
+        if `K' == 1 display as text "Standard errors are conditional on the reported minimum and differ between"
+        else        display as text "Standard errors are conditional on the reported minima and differ between"
+        display as text "minima."
     }
 end
 
@@ -796,33 +1084,67 @@ program _dwlsmv_efatable
     _dwlsmv_thrshow, `thresholds' `nothresholds'
     local showthr = r(show)
     tempname L P SL SP b V
-    matrix `L' = e(Lambda)
-    matrix `P' = e(Phi)
-    display _n as text "Rotation: geomin, oblique (epsilon = " as result e(rot_eps) ///
-        as text ", " as result e(rot_starts) as text " starts, " ///
-        as result e(rot_converged) as text " converged)"
+    local K = e(n_efa)
+    _dwlsmv_noseword nosew
     capture confirm matrix e(V)
     * no e(V) to use when the fit did not converge (owner 2026-11-18), also when e(converged) is set by hand
-    local hasv = (_rc == 0 & "`e(rot_nose)'" == "" & e(converged) != 0)
+    local hasv = (_rc == 0 & "`nosew'" == "" & e(converged) != 0)
     local wantse = ("`se'" != "")
     local wantci = ("`ci'" != "")
     if `hasv' & (`wantse' | `wantci') {
         * plain copies, so the Mata routine reads names it can rely on
         matrix `b' = e(b)
         matrix `V' = e(V)
-        mata: dwlsmv_m11_efa_semat("`b'", "`V'", "`L'", "`SL'", "`SP'")
     }
-    if `hasv' & `wantci' {
-        _dwlsmv_efaci `L', se(`SL') level(`level') title("Rotated loadings")
-        _dwlsmv_efaci `P', se(`SP') level(`level') title("Factor correlations") phi
+    * Layout with several blocks (owner, 2026-12-19, display review): one rotation line when the blocks with
+    * m >= 2 share their settings, else one under each block's heading. The heading has the block's factors,
+    * says "one factor, no rotation" (then no settings and no 1 x 1 correlation table), and carries a short
+    * flag when the block's own code withholds the standard errors. With one block there is no heading
+    local same 1
+    local ks 1
+    if `K' > 1 _dwlsmv_rotsame same ks
+    local shared = (`K' > 1 & `same' & `: word count `ks'' > 1)
+    if `shared' {
+        display
+        _dwlsmv_rotline `: word 1 of `ks'' "Rotation per block"
     }
-    else {
-        matlist `L', title("Rotated loadings") format(%9.3f) border(rows) lines(oneline)
-        matlist `P', title("Factor correlations") format(%9.3f) border(rows) lines(oneline)
-    }
-    if `hasv' & `wantse' {
-        matlist `SL', title("Standard errors of the rotated loadings") format(%9.3f) border(rows) lines(oneline)
-        matlist `SP', title("Standard errors of the factor correlations") format(%9.3f) border(rows) lines(oneline)
+    forvalues k = 1/`K' {
+        local ib = cond(`K' > 1, ", block b`k'", "")
+        matrix `L' = e(Lambda_b`k')
+        * a predicted block (release D, D13c): the matrix shown, with its standard errors, is that of the
+        * disturbances, which its rotation sets; the derived total-factor matrix is in e(Phi_b<k>) only
+        local pred = ("`e(efa_role_b`k')'" == "predicted")
+        if `pred' matrix `P' = e(Psi_b`k')
+        else      matrix `P' = e(Phi_b`k')
+        local ptl = cond(`pred', "Disturbance correlations", "Factor correlations")
+        local psl = cond(`pred', "disturbance correlations", "factor correlations")
+        local onef = (`K' > 1 & colsof(`L') == 1)
+        local tl = cond(`onef', "Loadings", "Rotated loadings")
+        local sl = cond(`onef', "loadings", "rotated loadings")
+        display
+        if `K' > 1 _dwlsmv_blkhead `k'
+        if !`shared' & !`onef' _dwlsmv_rotline `k' "Rotation"
+        if `hasv' & (`wantse' | `wantci') {
+            mata: dwlsmv_m11_efa_semat("`b'", "`V'", "`L'", "`SL'", "`SP'")
+        }
+        if `hasv' & `wantci' {
+            _dwlsmv_efaci `L', se(`SL') level(`level') title("`tl'`ib'")
+            if !`onef' _dwlsmv_efaci `P', se(`SP') level(`level') title("`ptl'`ib'") phi `=cond(`pred', "disturbance", "")'
+        }
+        else {
+            matlist `L', title("`tl'`ib'") format(%9.3f) border(rows) lines(oneline)
+            if !`onef' matlist `P', title("`ptl'`ib'") format(%9.3f) border(rows) lines(oneline)
+        }
+        if `hasv' & `wantse' {
+            matlist `SL', title("Standard errors of the `sl'`ib'") format(%9.3f) border(rows) lines(oneline)
+            if !`onef' matlist `SP', title("Standard errors of the `psl'`ib'") format(%9.3f) border(rows) lines(oneline)
+        }
+        if `pred' {
+            if `K' == 1 local who "The block"
+            else        local who "Block b`k'"
+            if `onef' _dwlsmv_para text "`who' is predicted: its factor's disturbance variance is fixed at 1; its total variance is in e(Phi_b`k')."
+            else      _dwlsmv_para text "`who' is predicted: its disturbance variances are fixed at 1, and the correlations shown are those of the disturbances. The total variances and covariances of its factors are in e(Phi_b`k')."
+        }
     }
     if `hasv' & (`wantse' | `wantci') {
         * A3.1 and A3.6: one caveat for every rotated estimate (A7 wording, owner 2026-11-18, variant S)
@@ -833,61 +1155,115 @@ program _dwlsmv_efatable
         display as text "See {help dwlsmv##efase:help dwlsmv}, Remarks on rotated standard errors."
     }
     else if `hasv' {
-        display as text "The covariance of the rotated estimates is posted in e(V), so lincom and test can use it;"
-        display as text "options se and ci display standard errors and Wald intervals."
+        display as text "The covariance of the rotated estimates is posted in e(V), so lincom and test"
+        display as text "can use it; options se and ci display standard errors and Wald intervals."
         * the caveat also where e(V) is offered without se or ci (owner 2026-11-18)
         display as text "They are approximate, least accurate near zero; see {help dwlsmv##efase:help dwlsmv}."
     }
-    else {
-        display as text "No standard errors are reported for the rotated estimates (see above)."
-        if `wantse' | `wantci' {
-            display as text "Options se and ci need e(V), which is not posted for this fit."
-        }
+    else if `wantse' | `wantci' {
+        display as text "Options se and ci need e(V), which is not posted for this fit."
     }
     * release C, unit C6: the parameters that are neither a block loading (above), a block-block
     * covariance (above) nor a threshold; nothing for a pure block
     _dwlsmv_efaout, level(`level')
     if `showthr' _dwlsmv_efathr, level(`level')
-    * no threshold note on efa() output (owner veto, 2026-11-18): thresholds alone adds the table
-    if e(rot_minima) > 1 {
-        display as text "The rotation found " as result e(rot_minima) as text " distinct minima; " ///
-            as result e(rot_atbest) as text " of the converged starts reached the reported one" ///
-            " (criterion gap to the next " as result %9.2e e(rot_gap) as text ")."
-        if `hasv' {
-            * A3.3 (A7 wording, owner 2026-11-18)
-            display as text "Standard errors are conditional on the reported minimum and differ between"
-            display as text "minima."
-        }
-    }
-    * A3.7 revisited (owner 2026-11-18): name a tie on the column-ordering statistic and the key
-    * that decided it (spec Module 12). Computed from e(Lambda) and e(Phi). A7 wording (owner
-    * 2026-11-18); the pointer to the help once, after the last tying pair.
-    tempname tk
-    local nt = colsof(e(Lambda)) - 1
-    if `nt' > 0 {
-        mata: st_matrix("`tk'", dwlsmv_geomin_tiekeys(st_matrix("e(Lambda)"), st_matrix("e(Phi)")))
-    }
-    local fn : colnames e(Lambda)
+    * no threshold note on efa() output (owner veto, 2026-11-18): thresholds alone adds the table.
+    _dwlsmv_minnote `hasv'
+    * A3.7 revisited (owner 2026-11-18): name a tie on the column-ordering statistic and the key that
+    * decided it (spec Module 12), block by block. Computed from e(Lambda_b<k>) and e(Phi_b<k>), for a predicted
+    * block e(Psi_b<k>): its keys read the disturbance correlations (D13b, D13c). A7 wording
+    * (owner 2026-11-18); the pointer to the help once, after the last tying pair.
     local anytie 0
-    forvalues j = 1/`nt' {
-        local k = `tk'[1, `j']
-        if `k' != 1 {
-            local anytie 1
-            local a : word `j' of `fn'
-            local b : word `=`j'+1' of `fn'
-            display as text "Factors `a' and `b' tie on the statistic that orders the factors."
-            if `k' == 2 display as text "They are ordered by the sum of squared loadings, larger first."
-            else if `k' == 3 display as text "They are ordered by their loadings item by item, larger first."
-            else if `k' == 4 display as text "They are ordered by their factor correlations; their loadings are identical."
-            else display as text "Their loadings and correlations are identical, so the order changes no estimate."
+    tempname tk
+    forvalues k = 1/`K' {
+        local nt = colsof(e(Lambda_b`k')) - 1
+        if `nt' == 0 continue
+        local pred = ("`e(efa_role_b`k')'" == "predicted")
+        local pm = cond(`pred', "Psi", "Phi")
+        mata: st_matrix("`tk'", dwlsmv_geomin_tiekeys(st_matrix("e(Lambda_b`k')"), st_matrix("e(`pm'_b`k')")))
+        local fn : colnames e(Lambda_b`k')
+        local fac = cond(`K' > 1, "Block b`k': factors", "Factors")
+        forvalues j = 1/`nt' {
+            local key = `tk'[1, `j']
+            if `key' != 1 {
+                local anytie 1
+                local a : word `j' of `fn'
+                local b2 : word `=`j'+1' of `fn'
+                display as text "`fac' `a' and `b2' tie on the statistic that orders the factors."
+                if `key' == 2 display as text "They are ordered by the sum of squared loadings, larger first."
+                else if `key' == 3 display as text "They are ordered by their loadings item by item, larger first."
+                else if `key' == 4 display as text "They are ordered by their `=cond(`pred', "disturbance", "factor")' correlations; their loadings are identical."
+                else if `pred' display as text "Their loadings and disturbance correlations are identical."
+                else {
+                    * with paths or covariances to factors outside the block the order is not immaterial (owner, 2026-12-22)
+                    _dwlsmv_blkout bo `k'
+                    if `bo' {
+                        display as text "Their loadings and correlations are identical. The order decides which of the"
+                        display as text "two names carries which path or covariance with factors outside the block."
+                    }
+                    else display as text "Their loadings and correlations are identical, so the order changes no estimate."
+                }
+            }
         }
     }
     if `anytie' {
         display as text "See {help dwlsmv##efaorder:help dwlsmv}, Remarks on the order of the factors."
     }
+    if `K' > 1 {
+        * one bordered matrix for all blocks, so one number, said to be joint (owner, 2026-12-19, D12a)
+        _dwlsmv_rotget cnd 1 cond
+        if !missing(`cnd') {
+            display as text "Condition number of the bordered matrix, joint for all blocks: " as result strtrim("`: display %9.2e `cnd''") as text "."
+        }
+    }
     if e(df_T3) == 0 {
         display as text "With df = 0 the model fits exactly; T3 and the fit indices are not informative."
     }
+end
+
+* c_local `name' = 1 when a factor of exogenous block k has a path or covariance with a factor outside the block, else 0.
+* Read from e(b): a path is [to]from with a factor as its equation, a covariance /cov(a,b). One fixed at zero (blocks or
+* factors declared uncorrelated) has no entry in e(b), and it is the same whichever name carries it, so it does not count.
+program _dwlsmv_blkout
+    args name k
+    local fk "`e(efa_b`k')'"
+    local ind "`e(indicators)'"
+    tempname b
+    matrix `b' = e(b)
+    local eqs : coleq `b'
+    local nms : colnames `b'
+    local out 0
+    forvalues j = 1/`=colsof(`b')' {
+        local x : word `j' of `eqs'
+        local z : word `j' of `nms'
+        if "`x'" == "/" {
+            if !regexm("`z'", "^cov\(([^,]+),([^)]+)\)$") continue
+            local x = regexs(1)
+            local z = regexs(2)
+        }
+        else if substr("`x'", 1, 1) == "/" continue
+        else if `: list x in ind' continue
+        if `: list x in fk' + `: list z in fk' == 1 local out 1
+    }
+    c_local `name' `out'
+end
+
+* the heading of block k (several blocks only): its factors, "one factor, no rotation", and the flag of the
+* block's OWN code (2, 4, 6); a fit-level code (1, 3, 5) is in every row and flags no block
+program _dwlsmv_blkhead
+    args k
+    local fk "`e(efa_b`k')'"
+    local t
+    if "`e(efa_role_b`k')'" == "predicted" local t "predicted"
+    if `: word count `fk'' == 1 local t "`t'`=cond("`t'" != "", "; ", "")'one factor, no rotation"
+    _dwlsmv_noseword w `k'
+    local flag
+    if "`w'" == "inadmissible" local flag "a communality exceeds 1 (see the end)"
+    else if "`w'" == "critical" local flag "degenerate rotation (see the end)"
+    else if "`w'" == "chart" local flag "singular anchor items (see the end)"
+    if "`flag'" != "" & "`t'" != "" local t "`t'; "
+    local color = cond("`flag'" == "" | "`w'" == "chart", "text", "error")
+    _dwlsmv_para `color' "Block b`k' (`fk')`=cond("`t'`flag'" != "", ": ", "")'`t'`flag'"
 end
 
 * Display options (release A, owner 2026-11-17). se and ci belong to efa(): an ordinary fit's
@@ -955,11 +1331,11 @@ program _dwlsmv_efacns, rclass
     return scalar n = `n'
 end
 
-* Release C, unit C6: the parameters of an efa() fit that e(Lambda), e(Phi) and the threshold table do not show:
+* Release C, unit C6: the parameters of an efa() fit that e(Lambda_b<k>), e(Phi_b<k>) and the threshold table do not show:
 * every loading of an outside item or factor (a shared item's outside loading included), every path from or
-* between factors, the covariances of the block with outside factors, the outside variances and covariances,
+* between factors, the covariances of a block with outside factors or with another block, the outside variances and covariances,
 * the residual covariances. Chosen by name from e(b): a threshold (equation "/y:" ...), a loading of a block
-* factor on an item (the rows of e(Lambda)) and a covariance of two block factors (e(Phi)) are not shown here.
+* factor on an item (the rows of e(Lambda_b<k>)) and a covariance of two factors of ONE block (e(Phi_b<k>)) are not shown here.
 * A pure block has no other column, so nothing is printed. With e(V): a coefficient table through
 * ereturn display, a fixed parameter marked by its e(Cns) row; without: point estimates only. Display only.
 program _dwlsmv_efaout
@@ -969,7 +1345,11 @@ program _dwlsmv_efaout
     local eqs : coleq `b'
     local nms : colnames `b'
     local ind "`e(indicators)'"
-    local blk "`e(efa)'"
+    local K = e(n_efa)
+    local blk
+    forvalues i = 1/`K' {
+        local blk `blk' `e(efa_b`i')'
+    }
     local k = colsof(`b')
     local sel
     forvalues j = 1/`k' {
@@ -981,18 +1361,31 @@ program _dwlsmv_efaout
             if regexm("`nm'", "^cov\(([^,]+),([^)]+)\)$") {
                 local ca = regexs(1)
                 local cz = regexs(2)
-                if `: list ca in blk' & `: list cz in blk' continue
+                * two disturbances, cov(e.F3,e.F4) (a predicted block, or an endogenous outside factor)
+                if substr("`ca'", 1, 2) == "e." local ca = substr("`ca'", 3, .)
+                if substr("`cz'", 1, 2) == "e." local cz = substr("`cz'", 3, .)
+                * a covariance inside one block is in its e(Phi_b<k>) or e(Psi_b<k>); one between two blocks is shown here
+                local within 0
+                forvalues i = 1/`K' {
+                    local bi "`e(efa_b`i')'"
+                    if `: list ca in bi' & `: list cz in bi' local within 1
+                }
+                if `within' continue
             }
         }
         local sel `sel' `j'
     }
     local nsel : word count `sel'
     if `nsel' == 0 exit
+    local ttl "Parameters outside the block"
+    if `K' > 1 local ttl "Parameters outside the blocks"
+    local ttx "(paths, outside loadings, covariances, residual covariances)"
     local jl = subinstr(strtrim("`sel'"), " ", ",", .)
     mata: st_matrix("`ob'", st_matrix("`b'")[1, (`jl')])
     mata: st_matrixcolstripe("`ob'", st_matrixcolstripe("`b'")[(`jl'), .])
+    _dwlsmv_noseword nosew
     capture confirm matrix e(V)
-    local hasv = (_rc == 0 & "`e(rot_nose)'" == "" & e(converged) != 0)
+    local hasv = (_rc == 0 & "`nosew'" == "" & e(converged) != 0)
     if `hasv' {
         matrix `V' = e(V)
         mata: st_matrix("`oV'", st_matrix("`V'")[(`jl'), (`jl')])
@@ -1003,12 +1396,13 @@ program _dwlsmv_efaout
         _estimates hold `hold', copy restore
         if `nc' ereturn post `ob' `oV' `oC'
         else    ereturn post `ob' `oV'
-        display _n as text "Parameters outside the block (paths, outside loadings, covariances, residual covariances)"
+        display _n as text "`ttl'" _n "`ttx'"
         ereturn display, level(`level')
     }
     else {
         matrix `ob' = `ob''
-        matlist `ob', title("Parameters outside the block (no standard errors)") format(%9.3f) border(rows) lines(oneline)
+        matrix colnames `ob' = Estimate
+        matlist `ob', title("`ttl' (no standard errors)") format(%9.3f) border(rows) lines(oneline)
     }
 end
 
@@ -1018,8 +1412,9 @@ program _dwlsmv_efathr
     syntax [, Level(cilevel)]
     tempname b V tb tV hold
     matrix `b' = e(b)
+    _dwlsmv_noseword nosew
     capture confirm matrix e(V)
-    local hasv = (_rc == 0 & "`e(rot_nose)'" == "" & e(converged) != 0)
+    local hasv = (_rc == 0 & "`nosew'" == "" & e(converged) != 0)
     if `hasv' {
         matrix `V' = e(V)
         mata: st_local("nk", strofreal(dwlsmv_m11_dispsub("`b'", "`V'", "`tb'", "`tV'")))
@@ -1033,6 +1428,7 @@ program _dwlsmv_efathr
         mata: st_local("nk", strofreal(dwlsmv_m11_dispsub("`b'", "", "`tb'", "")))
         if `nk' == 0 exit
         matrix `tb' = `tb''
+        matrix colnames `tb' = Estimate
         matlist `tb', title("Thresholds (no standard errors)") format(%9.3f) border(rows) lines(oneline)
     }
 end
@@ -1043,7 +1439,7 @@ end
 * c(linesize); otherwise a long table grouped by factor. phi: the matrix is the factor correlations,
 * so only the strict lower triangle carries an interval (the diagonal is fixed at 1).
 program _dwlsmv_efaci
-    syntax namelist(max=1), SE(name) Level(cilevel) TItle(string) [PHI]
+    syntax namelist(max=1), SE(name) Level(cilevel) TItle(string) [PHI DISTurbance]
     tempname E S
     matrix `E' = `namelist'
     matrix `S' = `se'
@@ -1118,7 +1514,8 @@ program _dwlsmv_efaci
         }
     }
     if `clip' {
-        display as text "The Wald interval of a factor correlation is printed as computed; at least one crosses -1 or 1."
+        display as text "The Wald interval of a `=cond("`disturbance'" != "", "disturbance", "factor")' correlation is printed as computed;"
+        display as text "at least one crosses -1 or 1."
         display as text "A transformed interval is not offered in this version."
     }
 end
@@ -1232,6 +1629,12 @@ program _dwlsmv_header
         display as error "convergence not achieved: the optimizer stopped after " e(iterations) " iterations."
         display as error "The estimates below are the last iterate, not a solution."
         display as error "No standard errors, T3 or p-value are reported for them."
+        * every efa() fit (owner, 2026-12-25, D15c): some fits with too many factors stop here, before the
+        * rotation, whose own message has this advice. Two lines, since one would be 80 characters
+        if !missing(e(n_efa)) {
+            display as error "With efa(), this can mean more factors than the data support:"
+            display as error "try fewer factors."
+        }
         if "`e(metric)'" == "marker" {
             * recovery (D11) now runs for a conditional marker fit, so a fit still not converged here is
             * one whose recovery was ineligible or failed (a fit that converged after it is not in this block)
@@ -1262,12 +1665,21 @@ program _dwlsmv_header
         display as text "Invariance: `e(invariance)', " rowsof(`k') " groups;" ///
             " factor variances fixed at 1 in the first group (the reference group)"
     }
-    else if "`e(metric)'" == "marker" & "`e(efa)'" != "" {
+    else if "`e(metric)'" == "marker" & !missing(e(n_efa)) {
         * release C, unit C6: a block inside a larger model, outside factors by marker
-        display as text "Metric: block factors at unit variance; other factors: marker (first-listed indicator)"
+        local anyp 0
+        forvalues i = 1/`=e(n_efa)' {
+            if "`e(efa_role_b`i')'" == "predicted" local anyp 1
+        }
+        if `anyp' display as text "Metric: block factors at unit variance (predicted: residual); others: marker"
+        else      display as text "Metric: block factors at unit variance; others: marker (first-listed indicator)"
     }
     else if "`e(metric)'" == "marker" {
         display as text "Metric: marker (first-listed indicator)"
+    }
+    else if !missing(e(n_efa)) {
+        * the text below within 80 columns (owner, 2026-12-19); an ordinary fit's line is unchanged
+        display as text "Metric: factor variances fixed at 1 (a predicted factor: its residual variance)"
     }
     else {
         * H-1 (a), decided 2026-10-12 (user): plain terms; psi_ff is the
@@ -1301,44 +1713,86 @@ program _dwlsmv_header
     if "`e(covariates)'" != "" {
         display as text "Note: no CFI or TLI is defined for a model with a covariate, and RMSEA is not reported in this version."
     }
-    * release A, A3.2 and A3.4: said in error colour, with the reason (A7 wording, owner 2026-11-18;
-    * critical is status 2, which also covers a missing value; acov is status 3, dwlsmv_m11_efa_se)
-    * release C, unit C6, Gate C code 6 (chart): text, not an error. The anchor items are the first m items
-    * of e(efa_items_b1) (the echelon's anchors are the block's items in item-list order), so a replay says
-    * the same. The note does not say the model is unidentified or that the estimates are wrong.
-    if "`e(efa)'" != "" & "`e(rot_nose)'" == "chart" {
-        local nfac : word count `e(efa)'
-        local anch
-        forvalues i = 1/`nfac' {
-            local a : word `i' of `e(efa_items_b1)'
-            local anch `anch' `a'
+    * release A, A3.2 and A3.4: one line here, the reason last (_dwlsmv_nosereason, called by the caller after
+    * the tables and notes; owner, 2026-12-19)
+    if !missing(e(n_efa)) _dwlsmv_nosetop
+end
+
+* The one line under the header when e(V) is withheld: that there are no standard errors, the blocks that
+* caused it, and that the reason comes last (owner, 2026-12-19, display review 2 and 3). Not for a fit that
+* did not converge: the header has said it, in red. Colour (owner, 2026-12-19): red when the estimates
+* themselves are in question, text when only the standard errors are affected (every code chart or acov).
+program _dwlsmv_nosetop
+    local K = e(n_efa)
+    _dwlsmv_noseword nosew
+    if "`nosew'" == "" | e(converged) == 0 exit
+    local color text
+    local bl
+    local n 0
+    forvalues k = 1/`K' {
+        _dwlsmv_noseword w `k'
+        if !inlist("`w'", "", "chart", "acov") local color error
+        if inlist("`w'", "inadmissible", "critical", "chart") {
+            local ++n
+            local bl "`bl'`=cond(`n' > 1, ", ", "")'b`k'"
         }
-        display as text "No standard errors are reported for the rotated estimates; e(V) is not stored."
-        display as text "The fit was computed in coordinates anchored at the items `anch'. At the estimate the matrix of"
-        display as text "the unrotated loadings of those items on the block's factors is singular, so the covariance"
-        display as text "of the unrotated estimates, from which the rotated standard errors are transformed, does not"
-        display as text "exist there (the echelon chart is degenerate at the estimate). This concerns those"
-        display as text "coordinates. The estimates, T3 and the fit indices below are reported as usual."
     }
-    else if "`e(efa)'" != "" & "`e(rot_nose)'" != "" {
-        display as error "No standard errors are reported for the rotated estimates; e(V) is not stored."
-        if "`e(rot_nose)'" == "unconverged" {
-            display as error "Reason: the unrotated fit did not converge."
+    if `K' == 1 display as `color' "No standard errors are reported for the rotated estimates (reason at the end)."
+    else if `n' == 0 display as `color' "No standard errors for any block (reason at the end)."
+    else _dwlsmv_para `color' "No standard errors for any block, because of `=cond(`n' > 1, "blocks", "block")' `bl' (`=cond(`n' > 1, "reasons", "reason")' at the end)."
+end
+
+* Why e(V) is withheld, the last thing printed (owner, 2026-12-19, display review 2 and 3; the wording
+* replaces A7's of 2026-11-18). Fit-level codes (unconverged, rank, acov) are in every row and said once,
+* without a block; a block's own (inadmissible, critical, chart) in block order, naming it. Each says what it
+* means for the estimates. In error colour, except where only the standard errors are affected (owner,
+* 2026-12-19): acov, and the singular-anchor note (chart; Gate C), which does not say that the model is
+* unidentified or that the estimates are wrong. Its anchor items are the first m items of e(efa_items_b<k>) (the echelon's anchors are the block's items in item-list order), so a replay says the
+* same. critical is status 2, which also covers a missing value; acov is status 3 (dwlsmv_m11_efa_se_mb).
+program _dwlsmv_nosereason
+    local K = e(n_efa)
+    _dwlsmv_noseword nosew
+    if "`nosew'" == "" exit
+    display
+    if inlist("`nosew'", "unconverged", "rank", "acov") {
+        local all = cond(`K' > 1, " for all blocks", "")
+        if "`nosew'" == "unconverged" {
+            _dwlsmv_para error "Standard errors are withheld`all': the unrotated fit did not converge. The estimates are its last iterate after rotation, not a solution."
         }
-        else if "`e(rot_nose)'" == "inadmissible" {
-            display as error "Reason: the unrotated fit is inadmissible (a communality exceeds 1)."
-        }
-        else if "`e(rot_nose)'" == "rank" {
-            display as error "Reason: the weighted Jacobian of the rotated model is rank deficient"
-            display as error "(smallest to largest singular value below 1e-8)."
-        }
-        else if "`e(rot_nose)'" == "critical" {
-            display as error "Reason: the rotated covariance cannot be computed: the geomin criterion has a"
-            display as error "degenerate critical point there, or a needed matrix has a missing value."
+        else if "`nosew'" == "rank" {
+            _dwlsmv_para error "Standard errors are withheld`all': at these estimates the model does not determine every parameter (the weighted Jacobian of the unrotated model is rank deficient: smallest to largest singular value below 1e-8). The estimates are a converged solution, but other values may fit equally well."
         }
         else {
-            display as error "Reason: the covariance of the unrotated estimates is not available (it holds a"
-            display as error "missing value)."
+            _dwlsmv_para text "Standard errors are withheld`all': the covariance of the unrotated estimates is not available (it holds a missing value). The estimates do not depend on it and are reported as usual."
+        }
+        exit
+    }
+    forvalues k = 1/`K' {
+        _dwlsmv_noseword w `k'
+        if "`w'" == "" continue
+        local ld "Standard errors are withheld"
+        local of ""
+        if `K' > 1 {
+            local ld "Block b`k' (`e(efa_b`k')'): standard errors are withheld for all blocks"
+            local of " of this block"
+        }
+        if "`w'" == "inadmissible" {
+            _dwlsmv_para error "`ld' because the unrotated fit is inadmissible: the communality of an item`of' exceeds 1, so its residual variance is negative. The estimates, T3 and the fit indices are shown, but they belong to an inadmissible solution."
+        }
+        else if "`w'" == "critical" {
+            _dwlsmv_para error "`ld' because the geomin criterion is degenerate at the rotated solution, or a matrix they need has a missing value. If the criterion is degenerate, nearby rotations may be almost as good, so read the rotated loadings and `=cond("`e(efa_role_b`k')'" == "predicted", "disturbance", "factor")' correlations`of' with caution. T3 and the fit indices do not depend on the rotation."
+        }
+        else {
+            local nfac : word count `e(efa_b`k')'
+            local anch
+            forvalues i = 1/`nfac' {
+                local a : word `i' of `e(efa_items_b`k')'
+                local anch `anch' `a'
+            }
+            * one factor: the 1 x 1 matrix is singular only when that loading is 0
+            if `nfac' == 1 local wh "anchored at the item `anch', whose unrotated loading on the block's factor is zero at the estimate"
+            else local wh "anchored at the items `anch', and the matrix of the unrotated loadings of those items on the block's factors is singular at the estimate"
+            _dwlsmv_para text "`ld' because of the coordinates the fit was computed in. They are `wh' (the echelon chart is degenerate there). The covariance of the unrotated estimates, from which the standard errors are computed, does not exist in those coordinates. The estimates, T3 and the fit indices are reported as usual."
         }
     }
 end

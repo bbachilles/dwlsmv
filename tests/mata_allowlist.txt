@@ -226,6 +226,7 @@ sign                         | Not among the six post-16 Mata functions (checked
 any                          | Not among the six post-16 Mata functions (checked 2026-10-03). Whether a 2x2 table has an empty cell, for empty-cell 2x2 pairs in dwls_sample_stats() (derivation @sec-kindE).
 args                         | Not among the six post-16 Mata functions (checked 2026-10-03). Whether dwls_sample_stats() was given its optional keep_bound (spec 5.1).
 selectindex                  | Not among the six post-16 Mata functions (checked 2026-10-05). Locates a factor or indicator by name when dwlsmv_m11_std() rebuilds the parameter table from e(b)'s stripe (D7 step 3).
+runningsum                   | Not among the six post-16 Mata functions (checked 2026-12-23). Counts unusable observed cells per problem in dwlsmv_rf_usablev(), the stacked endpoint check (sums of 0 and 1, exact).
 _stata                       | Not among the six post-16 Mata functions (checked 2026-10-07). Runs D11's recovery fits as a nested mata call, so that an _error() inside returns an rc instead of ending the command (dwlsmv_m11_recover()).
 asarray                      | Not among the six post-16 Mata functions (checked 2026-10-07). Holds D11's recovery inputs and outputs across the nested call (dwlsmv_m11_recover(), dwlsmv_m11_recrun()).
 pinv                         | Not among the six post-16 Mata functions (checked 2026-10-08). Moore-Penrose inverse for DIFFTEST's h-hat = pinv(Delta1) Delta0 in dwlsmv_difftest(), as lavaan's MASS::ginv().
@@ -253,3 +254,8 @@ cvpermutesetup               | Not among the six post-16 Mata functions (checked
 cvpermute                    | Not among the six post-16 Mata functions (checked 2026-11-18). As cvpermutesetup.
 st_tempname                  | Not among the six post-16 Mata functions (checked 2026-11-22). dwlsmv_m11_resid() names the e(Resid), e(Nresid) matrices it hands to dwlsmv.ado.
 invchi2tail                  | Not among the six post-16 Mata functions (checked 2026-12-02). dwlsmv_m11_mitab() default display filter, minchi2().
+all                          | Not among the six post-16 Mata functions (checked 2026-12-19). Whether every block's chart status is 0, dwlsmv_m11_efa_se_core() (release D, D12a).
+symeigensystem               | Not among the six post-16 Mata functions (checked 2026-12-24). The leading eigenvectors of the reduced correlation matrix in dwlsmv_efa_pf() (start of an efa() block, D14e). Eigenvector signs may differ between machines; the sign rule in dwlsmv_efa_ech() removes that.
+invsym                       | Not among the six post-16 Mata functions (checked 2026-12-24). Squared multiple correlations, 1 - 1/diagonal(R^-1), in dwlsmv_efa_pf() (D14e).
+rowmax                       | Not among the six post-16 Mata functions (checked 2026-12-24). Largest absolute correlation per item, and the .01 floor, in dwlsmv_efa_pf() (D14e). Skips missing values, so they are looked for first.
+qrd                          | Not among the six post-16 Mata functions (checked 2026-12-24). The echelon rotation in dwlsmv_efa_ech() (D14e). Moved to LAPACK/MKL in Stata 17, so its last bits may differ on 16; column signs are fixed by the sign rule.

@@ -1,0 +1,10 @@
+{
+    "generated_utc": "2026-12-25 04:40:11 UTC",
+    "r_version": "R version 4.6.0 (2026-04-24 ucrt)",
+    "platform": "x86_64-w64-mingw32",
+    "seeds": "96201 to 96203 (st_draw; cases smc_*); floor_m3 and max_m2 use no random numbers",
+    "files": {
+      "fixtures/expected/efa_start_ref.csv": "6444e9776748bd6bda6680df43ccc5e9"
+    },
+    "packages": ["base R only (no lavaan)", "R version 4.6.0 (2026-04-24 ucrt)", "qmd md5 spec/derivations/dwlsmv-derivations.qmd 350dc318758baba5a45059d6c52b2e6f chunk st-core, definitions only", "values: Jacobi eigenvectors, determinant SMCs, Gram-Schmidt echelon; comparator: st-core; deciding 1e-12 absolute"]
+  }

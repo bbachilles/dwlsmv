@@ -1,3 +1,5 @@
+*! Extended 2026-12-20 (D15a, coverage of surviving mutants): check 3, level(90) in the correlation table; check 9,
+*! the sentence for each deciding key of the tie note, through a stub. Passes on StataMP 18.
 *! Executed under StataMP 18 on 2026-11-18; green, and the suite 102/0/0 at 6 and at 4 processors.
 *! REVISED 2026-11-18 (compact table; drafted by a read-only agent): check 7 now expects "(marker)", "Estimate" and "Std. err." instead of
 *! "(constrained)" and "Coefficient"; checks 1 and 2 add "P>|z|" absent. Run 2026-11-18 in this form.
@@ -31,7 +33,7 @@
 *!   1  default efa() output: matrices, one line on e(V), thresholds note; no threshold rows, no
 *!      coefficient table, no caveat
 *!   2  se: SE matrices (values), caveat, no coefficient table, no threshold rows
-*!   3  ci: bracketed intervals (strings built here from e(Lambda), e(V), invnormal), wide form at
+*!   3  ci: bracketed intervals (strings built here from e(Lambda_b1), e(V), invnormal), wide form at
 *!      linesize 120; long grouped form at linesize 60; Wald phi note when an interval crosses 1
 *!   4  thresholds / nothresholds on efa(); both together rc 198; se or ci without efa() rc 198
 *!   5  replay with each option; level(90); e(b), e(V) untouched by display
@@ -44,7 +46,7 @@
 *!      configural and under nothresholds
 *!
 *! Not covered (needs a fit this file cannot construct cheaply): an efa() fit without e(V)
-*! (e(rot_nose)): its "b eigen" properties and the "need e(V)" line; a covariate fit that did not
+*! (a nose code in e(rot)): its "b eigen" properties and the "need e(V)" line; a covariate fit that did not
 *! converge (the last-iterate table's hidden threshold rows).
 *!
 *! SPDX-License-Identifier: GPL-3.0-or-later
@@ -188,8 +190,8 @@ tdp_chk 0 "% Wald interval)"        "1: no interval table (the pointer line name
 tempname b0 V0 L0 P0
 matrix `b0' = e(b)
 matrix `V0' = e(V)
-matrix `L0' = e(Lambda)
-matrix `P0' = e(Phi)
+matrix `L0' = e(Lambda_b1)
+matrix `P0' = e(Phi_b1)
 
 * ---- 2  se ----
 tdp_run dwlsmv, se
@@ -221,7 +223,7 @@ tdp_ok "`worst' <= 1e-14" "2: SE matrices equal sqrt(diag e(V)) read by name"
 local sa : colfullnames `SL'
 local sb : colfullnames `L0'
 local same = ("`sa'" == "`sb'")
-tdp_ok "`same'" "2: SE loadings stripes are e(Lambda)'s"
+tdp_ok "`same'" "2: SE loadings stripes are e(Lambda_b1)'s"
 tdp_ok "missing(`SP'[1, 1]) & missing(`SP'[2, 2])" "2: the diagonal of the correlation SEs is missing (fixed at 1)"
 
 * ---- 3  ci ----
@@ -254,6 +256,11 @@ local est = `L0'[1, 1]
 local sev = `SL'[1, 1]
 local cell = strtrim(strofreal(`est', "%7.3f")) + " [" + strofreal(`est' - `z9' * `sev', "%7.3f") + ", " + strofreal(`est' + `z9' * `sev', "%7.3f") + "]"
 tdp_chk 1 "`cell'" "3: level(90) cell"
+* the correlation table takes the level too (D15a-M39)
+local est = `P0'[2, 1]
+local sev = `SP'[2, 1]
+local cell = strtrim(strofreal(`est', "%7.3f")) + " [" + strofreal(`est' - `z9' * `sev', "%7.3f") + ", " + strofreal(`est' + `z9' * `sev', "%7.3f") + "]"
+tdp_chk 1 "`cell'" "3: level(90) cell, factor correlation (2, 1)"
 
 * the long grouped form when the columns do not fit the line (m = 2 at linesize 60)
 set linesize 60
@@ -311,7 +318,7 @@ tdp_ok "_rc == 198" "4: se without efa() is rc 198"
 capture dwlsmv (F1 -> y1-y3) (F2 -> y4-y6), ci
 tdp_ok "_rc == 198" "4: ci without efa() is rc 198"
 * the refusals ran before any fit: the efa() result is still the one posted
-local same = ("`e(efa)'" == "F1 F2")
+local same = ("`e(efa_b1)'" == "F1 F2")
 tdp_ok "`same'" "4: nothing was fitted by a refused call (the efa() result is still posted)"
 
 * ---- 5  replay: every option, and e() untouched ----
@@ -443,6 +450,47 @@ import delimited using "fixtures/data/case_E.csv", clear varnames(1) delimiters(
 tdp_run dwlsmv (F1 F2 -> y1-y6), efa(F1 F2)
 tdp_chk 1 "Rotated loadings" "9: Case E printed"
 tdp_chk 0 "tie on the statistic" "9: no tie note without a tie (Case E)"
+* the sentence for each deciding key (D15a-M43): a stub of dwlsmv_geomin_tiekeys() gives the key on replay of the
+* Case E fit; test_geomin_order.do checks the keys themselves. The stub is dropped at the end.
+foreach key in 2 3 4 0 {
+    capture mata: mata drop dwlsmv_geomin_tiekeys()
+    mata: real rowvector dwlsmv_geomin_tiekeys(real matrix L, real matrix Phi) return(J(1, 1, `key'))
+    tdp_run dwlsmv
+    tdp_ok "r(rc) == 0" "9: key `key': replay rc"
+    tdp_chk 1 "Factors F1 and F2 tie on the statistic that orders the factors." "9: key `key': the tie note"
+    tdp_chk `=`key' == 2' "They are ordered by the sum of squared loadings, larger first." "9: key `key': key 2's sentence iff key 2"
+    tdp_chk `=`key' == 3' "They are ordered by their loadings item by item, larger first." "9: key `key': key 3's sentence iff key 3"
+    tdp_chk `=`key' == 4' "They are ordered by their factor correlations; their loadings are identical." "9: key `key': key 4's sentence iff key 4"
+    tdp_chk `=`key' == 0' "Their loadings and correlations are identical, so the order changes no estimate." "9: key `key': the identical-columns sentence iff key 0"
+}
+* 9b (owner, 2026-12-22): "the order changes no estimate" only where that is true. A block with a nonzero path or
+* covariance to a factor outside it says what the order decides instead. The stub is still key 0. new: 1 when the
+* new sentence is expected and the old one is not
+import delimited using "fixtures/data/esem_mb_mbp.csv", clear varnames(1) delimiters(",")
+local two "(F1 F2 -> y1-y6) (F3 F4 -> y7-y12)"
+local c1 `"`two', efa(F1 F2) efa(F3 F4)"'
+local c2 `"`two', efa(F1 F2) efa(F3 F4) cov(F1*F3@0 F1*F4@0 F2*F3@0 F2*F4@0)"'
+local c3 `"(F1 F2 -> y1-y6) (G -> y7-y9) (G <- F1 F2), efa(F1 F2)"'
+local c4 `"(F1 F2 -> y1-y6) (G -> y7-y9), efa(F1 F2)"'
+local c5 `"(F1 F2 -> y1-y6), efa(F1 F2) cov(e.y1*e.y4)"'
+local c6 `"`two' (F3 F4 <- F1 F2), efa(F1 F2) efa(F3 F4)"'
+local w1 "two blocks that covary"
+local w2 "two uncorrelated blocks"
+local w3 "a path to an outside factor"
+local w4 "a covariance with an outside factor"
+local w5 "a pure block with a residual covariance"
+local w6 "a block that predicts another"
+local new "1 0 1 1 0 1"
+forvalues i = 1/6 {
+    local s : word `i' of `new'
+    tdp_run dwlsmv `c`i''
+    tdp_ok "r(rc) == 0" "9b: `w`i'': rc"
+    tdp_chk 1 "F1 and F2 tie on the statistic that orders the factors." "9b: `w`i'': the tie note"
+    tdp_chk `s' "Their loadings and correlations are identical. The order decides which of the" "9b: `w`i'': the new sentence, line 1"
+    tdp_chk `s' "two names carries which path or covariance with factors outside the block." "9b: `w`i'': the new sentence, line 2"
+    tdp_chk `=1 - `s'' "so the order changes no estimate." "9b: `w`i'': the old sentence iff nothing leaves the block"
+}
+mata: mata drop dwlsmv_geomin_tiekeys()
 
 if $TDP_NF {
     display as error _n "test_efa_display: $TDP_NF failure(s)"

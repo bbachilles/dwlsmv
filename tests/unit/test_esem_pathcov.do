@@ -1,5 +1,5 @@
 *! Drafted by a read-only agent (release C, Gate C E3, 2026-12-11); executed under StataMP 18 by the main
-*! session 2026-12-11. The first run passed unchanged: 248 checks, largest e(Lambda) mreldif 1.9e-8 (ii, marker),
+*! session 2026-12-11. The first run passed unchanged: 248 checks, largest e(Lambda_b1) mreldif 1.9e-8 (ii, marker),
 *! scalars at most 4.3e-10, thresholds exactly equal, controls 4.9e-4 to 2.0e-2.
 *!
 *! Release C, Gate C E3 (E-122, E3 "Timing"): in 0.9.0 every ESEM block is
@@ -17,23 +17,23 @@
 *!   2  structure: the path fit posts the outside disturbance variances /var(e.G...) and no /var(G...);
 *!      the covariance fit posts /var(G...) and no /var(e.G...). Under marker the path fit fixes G's marker
 *!      loading and frees var(e.G); the covariance fit frees var(G): still the same model
-*!   3  e(Lambda), e(Phi): identical row and column names; no missing entry; mreldif < 1e-6
+*!   3  e(Lambda_b1), e(Phi_b1): identical row and column names; no missing entry; mreldif < 1e-6
 *!   4  e(T3) e(p_T3) e(df_T3) e(rmsea_s) e(cfi_s) e(tli_s) e(srmr) e(T3_b) e(df_T3_b) e(N): neither missing,
 *!      reldif < 1e-6 (src/ado/dwlsmv.ado, the ereturn scalar block after the efa() branch)
 *!   5  thresholds (the /y:cutj columns of e(b), matched by stripe name, never by position): the same set in
 *!      both fits, none missing, max absolute difference < 1e-6. Single group, no invariance: tau-hat = s_tau
 *!      in both fits, so exact equality is expected and reported, not required
 *!   6  NEGATIVE CONTROL (counted): the covariance declaration plus a residual covariance between two block
-*!      items, cov(e.y2*e.y5), on the same data. Its e(Lambda) must differ from the path fit's by MORE than
+*!      items, cov(e.y2*e.y5), on the same data. Its e(Lambda_b1) must differ from the path fit's by MORE than
 *!      1e-6 (mreldif), showing that check 3 can fail. Why not cov(F1*G@0 F2*G@0): a fixed covariance between a
 *!      block factor and an outside factor is refused with rc 198 (tests/unit/test_esem_canon.do 3b
 *!      cov(F2*G@0) and 3g cov(F1*G@.3)), as is a path from a subset of the block (3a). The residual
 *!      covariance is the admitted spelling of case rc (test_esem_post.do, tp_case rc) and keeps the same
-*!      indicators, so e(Lambda) has the same rows and columns.
-*!   Diagnostic, not counted: e(rot_Q) of the two fits and the differences behind every check are displayed.
+*!      indicators, so e(Lambda_b1) has the same rows and columns.
+*!   Diagnostic, not counted: e(rot)[b1,Q] of the two fits and the differences behind every check are displayed.
 *!
 *! Tolerances, chosen before measuring, main session 2026-12-11:
-*!   e(Lambda), e(Phi)                          mreldif 1e-6
+*!   e(Lambda_b1), e(Phi_b1)                          mreldif 1e-6
 *!   T3, df, p, fit indices, N                  reldif 1e-6
 *!   thresholds                                 1e-6 absolute
 *!   negative control                           mreldif > 1e-6
@@ -106,15 +106,15 @@ program pc_case
     pc_ck "`tag': the path declaration fits (rc `rc')" `=(`rc' == 0)'
     if `rc' exit
     pc_ck "`tag': the path fit converged" `=(e(converged) == 1)'
-    matrix `La' = e(Lambda)
-    matrix `Pa' = e(Phi)
+    matrix `La' = e(Lambda_b1)
+    matrix `Pa' = e(Phi_b1)
     matrix `ba' = e(b)
     matrix `sa' = J(1, `ns', .)
     forvalues k = 1/`ns' {
         local s : word `k' of `scl'
         matrix `sa'[1, `k'] = e(`s')
     }
-    scalar `qa' = e(rot_Q)
+    scalar `qa' = el(e(rot), 1, colnumb(e(rot), "Q"))
     local bna : colfullnames `ba'
     foreach v of local pvars {
         pc_ck "`tag': the path fit posts `v'" `=(`: list posof "`v'" in bna' > 0)'
@@ -129,15 +129,15 @@ program pc_case
     pc_ck "`tag': the covariance declaration fits (rc `rc')" `=(`rc' == 0)'
     if `rc' exit
     pc_ck "`tag': the covariance fit converged" `=(e(converged) == 1)'
-    matrix `Lb' = e(Lambda)
-    matrix `Pb' = e(Phi)
+    matrix `Lb' = e(Lambda_b1)
+    matrix `Pb' = e(Phi_b1)
     matrix `bb' = e(b)
     matrix `sb' = J(1, `ns', .)
     forvalues k = 1/`ns' {
         local s : word `k' of `scl'
         matrix `sb'[1, `k'] = e(`s')
     }
-    scalar `qb' = e(rot_Q)
+    scalar `qb' = el(e(rot), 1, colnumb(e(rot), "Q"))
     local bnb : colfullnames `bb'
     foreach v of local cvars {
         pc_ck "`tag': the covariance fit posts `v'" `=(`: list posof "`v'" in bnb' > 0)'
@@ -145,9 +145,9 @@ program pc_case
     foreach v of local pvars {
         pc_ck "`tag': the covariance fit does not post `v'" `=(`: list posof "`v'" in bnb' == 0)'
     }
-    display as text "  `tag' DIAGNOSTIC (not counted): e(rot_Q) path " %18.12g scalar(`qa') ", covariance " %18.12g scalar(`qb')
+    display as text "  `tag' DIAGNOSTIC (not counted): e(rot)[b1,Q] path " %18.12g scalar(`qa') ", covariance " %18.12g scalar(`qb')
 
-    * ---- e(Lambda), e(Phi): names exactly, values to 1e-6
+    * ---- e(Lambda_b1), e(Phi_b1): names exactly, values to 1e-6
     foreach m in Lambda Phi {
         if "`m'" == "Lambda" {
             local A `La'
@@ -219,12 +219,12 @@ program pc_case
     local rc = _rc
     pc_ck "`tag': CONTROL the covariance declaration with `ctl' fits (rc `rc')" `=(`rc' == 0)'
     if `rc' exit
-    matrix `Lc' = e(Lambda)
+    matrix `Lc' = e(Lambda_b1)
     local conf = (rowsof(`Lc') == rowsof(`La') & colsof(`Lc') == colsof(`La') & matmissing(`Lc') == 0 & matmissing(`La') == 0)
-    pc_ck "`tag': CONTROL e(Lambda) has the path fit's shape and no missing entry" `conf'
+    pc_ck "`tag': CONTROL e(Lambda_b1) has the path fit's shape and no missing entry" `conf'
     if !`conf' exit
     scalar `d' = mreldif(`Lc', `La')
-    pc_ck "`tag': CONTROL e(Lambda) differs from the path fit's, mreldif `=strofreal(scalar(`d'), "%9.2e")' > 1e-6" ///
+    pc_ck "`tag': CONTROL e(Lambda_b1) differs from the path fit's, mreldif `=strofreal(scalar(`d'), "%9.2e")' > 1e-6" ///
         `=(!missing(scalar(`d')) & scalar(`d') > 1e-6)'
 end
 
@@ -236,7 +236,7 @@ foreach mt in unitvariance marker {
     * iv: binary items
     pc_case iv "F1 F2" "(F1 F2 -> y1-y6) (G -> y7-y9) (G <- F1 F2)" "(F1 F2 -> y1-y6) (G -> y7-y9)" ///
         `mt' "/var(e.G)" "/var(G)" "cov(e.y2*e.y5)"
-    * sh: y4 is a shared item, a row of e(Lambda) and a loading on G
+    * sh: y4 is a shared item, a row of e(Lambda_b1) and a loading on G
     pc_case sh "F1 F2" "(F1 F2 -> y1-y6) (G -> y7 y8 y9 y4) (G <- F1 F2)" "(F1 F2 -> y1-y6) (G -> y7 y8 y9 y4)" ///
         `mt' "/var(e.G)" "/var(G)" "cov(e.y2*e.y5)"
     * ii: two outside factors. Path: a saturated recursive chain. Covariance: F1-F3, G1, G2 all exogenous;

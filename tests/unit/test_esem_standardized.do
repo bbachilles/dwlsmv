@@ -3,16 +3,16 @@
 *! passed on the first run, unchanged. That run showed F was too weak: F.1/F.3 passed while the efa() display
 *! printed the raw rotated tables. F.5/F.6 were added and production fixed (_dwlsmv_efastd); the second run then
 *! showed the block loadings under "Covariates", so F.5 asserts the sections and F.7 a pure block, and
-*! dwlsmv_m11_ctab takes e(efa)'s factors. Third run: all pass. After the read-only review (same day) G (marker
+*! dwlsmv_m11_ctab takes e(efa_b1)'s factors. Third run: all pass. After the read-only review (same day) G (marker
 *! metric on the outside factor, s_G != 1, against the unit-variance fit; points 1e-6, SEs 1e-5 relative, chosen
 *! before measuring as D's) and F.8 (the estimation path with thresholds and level(90)) were added; both pass.
 *! Before the PR (owner's items, same day): F.9 pins the SE/CI convention (standardized always shows SEs and
 *! intervals; se and ci change nothing) and F.10 the refusal without e(V) through estimation and replay on data that
-*! reach it naturally (kills C8-M13). Not covered: a converged fit with e(rot_nose) through the estimation path
+*! reach it naturally (kills C8-M13). Not covered: a converged fit with a nose code in e(rot) through the estimation path
 *! (no data known to reach it; the shared _dwlsmv_efastd branch is F.6's, on replay).
 *!
 *! Release C, unit C8: standardized with efa() (Gate H; derivation @sec-esem-std ESS1-ESS4). The production routine is
-*! dwlsmv_m11_std(), which reads e(b), e(V), e(indicators), e(efa) and posts the standardized values g(theta), the
+*! dwlsmv_m11_std(), which reads e(b), e(V), e(indicators), e(efa_b1) and posts the standardized values g(theta), the
 *! delta-method covariance J_g e(V) J_g' and one /var(e.y) Theta row per indicator. This test assumes the ado-level
 *! refusal of standardized with efa() has been removed: dwlsmv ..., efa(...) standardized and the replay
 *! dwlsmv, standardized run (check F). The covariate and non-converged refusals are other tests' (not tested here).
@@ -1126,15 +1126,19 @@ else {
         local ++nfail
     }
     else display as text "  F.5 the replay shows the standardized table, not the rotated matrices: ok"
-    * F.6: without e(V) (e(rot_nose) set by hand on the posted fit) standardized is refused, rc 198
+    * F.6: without e(V) (a nose code set by hand on the posted fit) standardized is refused, rc 198.
+    * 0.10.0 (D11b): the code is e(rot)[b1,nose] (6 = chart); release A's e(rot_nose) is retired
     capture program drop es_setnose
     program es_setnose, eclass
-        ereturn local rot_nose "chart"
+        tempname R
+        matrix `R' = e(rot)
+        matrix `R'[1, colnumb(`R', "nose")] = 6
+        ereturn matrix rot = `R'
     end
     es_setnose
     capture noisily dwlsmv, standardized
     local rc6 = _rc
-    display as text "  F.6 standardized with e(rot_nose) set: rc `rc6' (want 198)"
+    display as text "  F.6 standardized with e(rot)[b1,nose] = 6 set: rc `rc6' (want 198)"
     if `rc6' != 198 {
         display as error "  F.6 the refusal without standard errors: FAILED"
         local ++nfail
@@ -1206,26 +1210,33 @@ if `rc9a' != 0 | `rc9b' != 0 | `f9same' != 1 | `f9se' < 1 | `f9ci' < 1 {
 }
 else display as text "  F.9 standardized shows SEs and intervals, and se ci change nothing: ok"
 * F.10 (owner's pre-PR item 2): the refusal without e(V) through the ESTIMATION path, and its replay, on data that
-* reach release A's no-e(V) posting path naturally (test_rotse_post.do 6, pinned there: case_G with y1 == 0 & y2 == 1
-* dropped gives e(rot_nose) = unconverged). The fit must stay posted (rc 198 comes after posting; C8-M13). F.6 covers
-* the replay of a converged fit with e(rot_nose) set by hand.
-import delimited using "fixtures/data/case_G.csv", clear varnames(1) delimiters(",")
-drop if y1 == 0 & y2 == 1
+* reach release A's no-e(V) posting path naturally (test_rotse_post.do 6, pinned there: Case F with four factors gives
+* e(rot)[b1,nose] = 1, unconverged; CHOSEN AFTER MEASURING, 2026-12-24, D14e. Until 0.10.0: Case G without a cell). The fit must stay posted (rc 198 comes after posting; C8-M13). F.6 covers
+* the replay of a converged fit with e(rot)[b1,nose] set by hand.
+import delimited using "fixtures/data/case_F.csv", clear varnames(1) delimiters(",")
+* the premise first: this fit does not converge
+capture quietly dwlsmv (F1 F2 F3 F4 -> y1-y9), efa(F1 F2 F3 F4)
+if _rc | e(converged) != 0 {
+    display as error "  F.10 premise, Case F m = 4 is a posted, not converged fit: FAILED (rc " _rc ")"
+    local ++nfail
+}
+ereturn clear
 tempfile flog10
 quietly log using `"`flog10'"', text replace name(esf10)
-capture noisily dwlsmv (F1 F2 -> y1-y6), efa(F1 F2) standardized
+capture noisily dwlsmv (F1 F2 F3 F4 -> y1-y9), efa(F1 F2 F3 F4) standardized
 local rc10 = _rc
 quietly log close esf10
 local cmd10 "`e(cmd)'"
-local nose10 "`e(rot_nose)'"
+local nose10 = .
+capture local nose10 = el(e(rot), 1, colnumb(e(rot), "nose"))
 capture confirm matrix e(V)
 local v10 = _rc
 mata: es_10 = cat(st_local("flog10"))
 mata: st_local("f10a", strofreal(sum(strpos(es_10, "standardized is not available") :> 0)))
 capture noisily dwlsmv, standardized
 local rc10r = _rc
-display as text "  F.10 estimation rc `rc10' (want 198), e(cmd) '`cmd10'', e(rot_nose) '`nose10'', e(V) confirm rc `v10', refusal text lines `f10a'; replay rc `rc10r' (want 198)"
-if `rc10' != 198 | "`cmd10'" != "dwlsmv" | "`nose10'" != "unconverged" | `v10' == 0 | `f10a' < 1 | `rc10r' != 198 {
+display as text "  F.10 estimation rc `rc10' (want 198), e(cmd) '`cmd10'', e(rot)[b1,nose] `nose10', e(V) confirm rc `v10', refusal text lines `f10a'; replay rc `rc10r' (want 198)"
+if `rc10' != 198 | "`cmd10'" != "dwlsmv" | `nose10' != 1 | `v10' == 0 | `f10a' < 1 | `rc10r' != 198 {
     display as error "  F.10 the refusal without e(V), estimation and replay, fit kept: FAILED"
     local ++nfail
 }

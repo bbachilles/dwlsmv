@@ -87,6 +87,17 @@ Models nested only through a reparameterization (a different marker, for
 example) are refused.
 
 {p 4 4 2}
+Models with different factors are refused, even when one can be written as a
+special case of the other: one factor against two, or a model with and without
+a random intercept or other added factor. The smaller model then sets a factor
+variance or all of a factor's loadings to 0, or a factor correlation to 1, and
+the usual chi-squared reference for the difference does not hold there.
+Declaring the added factor in both models and fixing its variance at 0 in one
+is refused for the same reason. Compare the fit indices of such models
+descriptively. To compare models with {cmd:difftest}, declare the same factors
+in both, and free or fix paths, covariances or loadings.
+
+{p 4 4 2}
 For multiple-group models, the comparison is available for levels of
 {cmd:invariance()} fitted from the same configural specification. It is not
 available for a model with a structural path, for other models with equality

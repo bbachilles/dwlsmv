@@ -3,11 +3,11 @@
 *! A descriptive measurement for E-117 (owner gate,
 *! 2026-11-21), not a test: it prints, it asserts only its own preconditions. Written by the main
 *! session 2026-11-21 to replace the agent draft, which recoded the items itself (garbled), assumed
-*! e(Lambda)'s row order, and was never run.
+*! e(Lambda_b1)'s row order, and was never run.
 *!
 *! Definitions measured (package section 2, decision 1; derivation section to come):
 *!   residual   e_ij = r_ij - rho_ij(theta-hat), i > j, r from Stage 1's s, rho the off-diagonal of
-*!              Lambda Phi Lambda' (rotation-invariant, so e(Lambda) and e(Phi) of the rotated fit)
+*!              Lambda Phi Lambda' (rotation-invariant, so e(Lambda_b1) and e(Phi_b1) of the rotated fit)
 *!   SRMR       sqrt( sum e_ij^2 / (P + p) ), P = p(p-1)/2   (lavaan's categorical srmr)
 *!   CRMR       sqrt( sum e_ij^2 / P )                        (lavaan's crmr_nomean)
 *!   normalized z_ij = e_ij / sqrt(Gamma_kk / N), Gamma = N x the ACOV of s (types: Gamma field)
@@ -47,23 +47,23 @@ void msr_row(string scalar items, string scalar touse, real scalar m)
 
     it = tokens(items)
     p  = cols(it)
-    L  = st_matrix("e(Lambda)")
-    rn = st_matrixrowstripe("e(Lambda)")
+    L  = st_matrix("e(Lambda_b1)")
+    rn = st_matrixrowstripe("e(Lambda_b1)")
     if (rows(L) != p | cols(L) != m) {
-        _error("e(Lambda) is not p x m")
+        _error("e(Lambda_b1) is not p x m")
     }
-    // precondition: e(Lambda) rows are the items in the order given
+    // precondition: e(Lambda_b1) rows are the items in the order given
     for (k = 1; k <= p; k++) {
         if (rn[k, 2] != it[k]) {
-            errprintf("e(Lambda) row %f is %s, item %f is %s\n", k, rn[k, 2], k, it[k])
-            _error("e(Lambda) row order differs from the item order")
+            errprintf("e(Lambda_b1) row %f is %s, item %f is %s\n", k, rn[k, 2], k, it[k])
+            _error("e(Lambda_b1) row order differs from the item order")
         }
     }
     if (m == 1) {
         Ph = I(1)
     }
     else {
-        Ph = st_matrix("e(Phi)")
+        Ph = st_matrix("e(Phi_b1)")
     }
     S = L * Ph * L'
 

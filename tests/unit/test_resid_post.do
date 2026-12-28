@@ -250,7 +250,7 @@ if "`ord'" != "y3 y1 y4 y2" | "`msg'" != "" | `pos' != 1 {
 * committed data, 2026-11-22; efatie_T p = 8, m = 3 is the other such fit)
 import delimited using "fixtures/data/mg_P.csv", clear varnames(1) delimiters(",")
 quietly dwlsmv (F1 F2 -> y1-y5), efa(F1 F2)
-local pre = (e(converged) == 1 & "`e(rot_nose)'" == "inadmissible")
+local pre = (e(converged) == 1 & el(e(rot), 1, colnumb(e(rot), "nose")) == 2)
 mata: st_local("msg", trp_mats(0))
 display as text " 9. inadmissible: premise `pre', e(srmr) [`e(srmr)'] `msg'"
 if !`pre' | "`e(srmr)'" == "" | "`msg'" != "" {

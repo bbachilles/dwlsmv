@@ -94,6 +94,7 @@ program tup_out
     tup_chk 0 "Std. err."     "`tag': no standard-error column"
     tup_chk 0 "Prob > chi2"   "`tag': no p-value"
     tup_chk 0 "RMSEA (scaled)" "`tag': no fit index"
+    tup_chk 0 "fewer factors"  "`tag': the efa() advice is not given without efa()"
 end
 
 import delimited using "fixtures/data/marker_trap.csv", ///
@@ -208,6 +209,25 @@ tup_chk 1 "not reported (not a solution)" "8 efa(): the T3 line"
 tup_chk 0 "Prob > chi2" "8 efa(): no p-value"
 tup_chk 1 "Rotated loadings" "8 efa(): the matrices"
 tup_chk 0 "is posted in e(V)" "8 efa(): the display does not offer e(V) for a fit that did not converge"
+* the efa() advice (owner, 2026-12-25, D15c), then the line each fit had before
+local adv "reported for them. With efa(), this can mean more factors than the data support: try fewer factors."
+tup_chk 1 "`adv' dwlsmv has no option for other starting values." "8 efa(): fewer factors, one block"
+import delimited using "fixtures/data/esem_i.csv", clear varnames(1) delimiters(",")
+foreach m in marker unitvariance {
+    quietly dwlsmv (F1 F2 -> y1-y6) (G -> y7-y9) (G <- F1 F2), efa(F1 F2) metric(`m')
+    tup_ok "e(converged) == 1" "8 efa(), G outside, `m': CONTROL converges"
+    tup_run dwlsmv
+    tup_chk 0 "fewer factors" "8 efa(), G outside, `m': CONTROL, a converged fit has no advice"
+    local same = ("`e(metric)'" == "`m'")
+    tup_ok "`same'" "8 efa(), G outside: e(metric) is `m'"
+    tup_unconv
+    tup_run dwlsmv
+    tup_chk 1 "`adv' `=cond("`m'" == "marker", "Refit with metric(unitvariance).", "dwlsmv has no option for other starting values.")'" "8 efa(), G outside, `m': fewer factors, then the metric's line"
+}
+quietly dwlsmv (F1 -> y1-y3) (F2 -> y4-y6), efa(F1) efa(F2)
+tup_unconv
+tup_run dwlsmv
+tup_chk 1 "`adv' dwlsmv has no option for other starting values." "8 efa(): fewer factors, two blocks"
 
 if $TUP_NF {
     display as error _n "test_unconv_post: $TUP_NF failure(s)"

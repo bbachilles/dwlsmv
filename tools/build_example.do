@@ -1,6 +1,7 @@
 *! dwlsmv -- build the help file's example datasets, build/dwlsmv_example.dta and
 *! build/dwlsmv_example_mg.dta (the invariance example, 2026-10-12) and
-*! build/dwlsmv_example_so.dta (the second-order example, 0.6.0)
+*! build/dwlsmv_example_so.dta (the second-order example, 0.6.0) and
+*! build/dwlsmv_example_mb.dta (the several-blocks example, 0.10.0)
 *!
 *! Decided 2026-10-05 (the user's): the help file's examples use a
 *! distributed dataset, dwlsmv_example.dta, not a test fixture. It is the
@@ -81,3 +82,24 @@ compress
 quietly save "build/dwlsmv_example_so.dta", replace
 restore
 display "build_example: build/dwlsmv_example_so.dta"
+
+* the several-blocks example (release D, 0.10.0, session D14): the data of the
+* fixture esem_mb_mbp.csv (fixtures/generate/gen_esem_mb_data.R, case mbp, tier 1),
+* unchanged, with labels. fixtures/ is only read. The help sets the example's results
+* beside the Mplus 8.10 reference for the same data (fixtures/expected/mplus_esem_mb.csv).
+preserve
+import delimited using "fixtures/data/esem_mb_mbp.csv", ///
+    clear varnames(1) delimiters(",") stringcols(_all)
+quietly destring y*, replace
+confirm numeric variable y1 y2 y3 y4 y5 y6 y7 y8 y9 y10 y11 y12
+assert _N == 5000
+forvalues j = 1/12 {
+    assert inlist(y`j', 0, 1, 2, 3)
+    label variable y`j' "Item `j' (0-3)"
+}
+label data "dwlsmv several-blocks example: 12 ordinal items, 2 efa blocks (simulated)"
+notes _dta: Simulated: y1-y6 measure F1 and F2, y7-y12 measure F3 and F4, which F1 and F2 predict; 4 categories; N = 5,000. The data of the dwlsmv test fixture esem_mb_mbp.csv.
+compress
+quietly save "build/dwlsmv_example_mb.dta", replace
+restore
+display "build_example: build/dwlsmv_example_mb.dta"

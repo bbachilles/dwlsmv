@@ -5,19 +5,19 @@
 *!
 *! Release C, unit C6: the ADO wiring of the ESEM rotation. dwlsmv itself fits each C4 case (fixtures/data/esem_*.csv)
 *! with efa() and the e() names of Gate C (spec section 5 Module 12, Release C Gate C conventions): e(rot), e(n_efa),
-*! the per-block locals and matrices, release A's names as aliases of block 1, the joint e(V), e(Cns) for the fixed
+*! the per-block locals and matrices (0.10.0 names, D11b: e(crit), release A's aliases retired), the joint e(V), e(Cns) for the fixed
 *! outside parameters, the Wald test through Stata's own `test`, the code-6 (chart) path, and the display of the
 *! outside parameters. The Mata routines (dwlsmv_m11_efa_rotate, dwlsmv_m11_efa_se) are tested by test_esem_rotate.do
 *! and part A's test; this file tests what dwlsmv.ado does with them.
 *!
 *! Checks:
 *!   0  skip (exit 8) when the rotation routine is absent, or the ado still carries the interim refusal
-*!   1  the status paths of dwlsmv_m11_efa_se(), through a STUB of that function defined in this session (codes
+*!   1  the status paths of dwlsmv_m11_efa_se_mb(), through a STUB of that function defined in this session (codes
 *!      1 2 3 6 -> nose 3 4 5 6; no e(V), no e(Cns); T3 and fit indices posted; the code-6 note names the anchor items,
 *!      says nothing of "unidentified", "not identified" or "wrong"; every other code keeps release A's reasons).
 *!      The stub is dropped before check 2. Code 6 is not constructed from data: a recorded coverage gap of the
 *!      fit-time path through the real routine (the brief for part A owns its constructed points).
-*!   2  the six C4 cases, metric(unitvariance): e() names and content; aliases equal block 1 exactly; e(rot) layout;
+*!   2  the six C4 cases, metric(unitvariance): e() names and content; release A's aliases absent; e(rot), e(crit) layout;
 *!      nose 0 and e(V) posted, symmetric, with e(b)'s stripe; e(b) equal to the Mata route's rotated e(b) (test_esem_rotate
 *!      style, mreldif 1e-8, the precedent of that file's check 2; exact equality is reported); no block variance in
 *!      e(b); e(Cns) rows exactly the fixed outside variances (value 1, zero V rows and columns); `test` on the paths (or
@@ -26,15 +26,19 @@
 *!      diagnostic (not a pass criterion, not counted)
 *!   3  metric(marker), the default: the outside factor's marker is a fixed row (e(Cns), zero V row), the block stays at
 *!      unit variance, e(metric) marker, the header says so
-*!   4  release A: a pure block posts every release A name, no e(Cns), e(metric) unitvariance whatever metric() says,
-*!      e(rot_nose) absent, e(n_efa) 1
+*!   4  release A: a pure block posts the 0.10.0 names (release A's retired), no e(Cns), e(metric) unitvariance whatever metric() says,
+*!      e(rot_nose) absent, e(n_efa) 1 (0.10.0, D11b: every 0.10.0 name present, every retired one absent)
+*!   4b (D15a F2) every factor in the block and a residual covariance: e(metric) unitvariance for either metric(), and
+*!      no "others" in the header; with an outside factor still marker
 *!   5  display: the outside parameters are printed for a block inside a larger model and not for a pure block
+*!   6  (D11b) a saved pre-0.10.0 efa() fit, e(efa) set by hand: replay and replay standardized exit 198 with the
+*!      refit message naming e(version); a new efa() fit and a CFA fit still replay
 *!
 *! Tolerances, fixed before any run (2026-12-07, the agent's proposal, open to the main session's veto):
 *!   Wald chi2 against the quadratic form of e(b), e(V)   1e-10 relative (one linear-algebra path, two implementations)
 *!   e(b) against the Mata route                         mreldif 1e-8 (test_esem_rotate.do check 2's precedent)
 *!   e(V) symmetry                                       mreldif 1e-12
-*!   aliases, locals, names, e(rot) entries               exact
+*!   locals, names, e(rot), e(crit) entries            exact
 *!   diagnostic against lavaan and Mplus                  1e-3 relative on chi2, REPORTED ONLY (nothing in the spec fixes
 *!                                                        a Wald tolerance; the SE row of 7.2 is 1e-5 on SEs; chosen
 *!                                                        before measuring, not decided, and never counted as a failure)
@@ -305,17 +309,18 @@ if _rc == 198 {
     exit 8
 }
 
-* ---- 1. the status paths, through a stub of dwlsmv_m11_efa_se() --------------------------------------------
+* ---- 1. the status paths, through a stub of dwlsmv_m11_efa_se_mb() -----------------------------------------
+* (D12b: the ado calls the several-blocks routine for every K; it sets rot_se_status, one status per block)
 * The stub masks the library function for this section only (a function in memory is found before the library).
 * It returns TP_STUBRC and leaves rot_cond missing; code 6 also sets rot_anchors (unused by the ado, which derives the
 * anchors from e(efa_items_b1)). If the definition itself fails, that is a failure of this section, reported.
-display as text "1. status paths of dwlsmv_m11_efa_se() through a stub: nose 3 4 5 6, no e(V), no e(Cns)"
+display as text "1. status paths of dwlsmv_m11_efa_se_mb() through a stub: nose 3 4 5 6, no e(V), no e(Cns)"
 mata: TP_STUBRC = 0
 tempname fh
 tempfile stubf
 file open `fh' using "`stubf'", write text replace
 file write `fh' `"mata:"' _n
-file write `fh' `"real scalar dwlsmv_m11_efa_se(string scalar bn, string scalar vn, string scalar canon, string scalar rbn, string scalar lamn, string scalar phin, string scalar vrn, string scalar efalist)"' _n
+file write `fh' `"real scalar dwlsmv_m11_efa_se_mb(string scalar bn, string scalar vn, string scalar canon, string scalar rbn, string scalar lamstem, string scalar phistem, string scalar vrn, string scalar blocks, string scalar infon)"' _n
 file write `fh' `"{"' _n
 file write `fh' `"    external real scalar TP_STUBRC"' _n
 file write `fh' `"    if (TP_STUBRC == 1 | TP_STUBRC == 2) {"' _n
@@ -327,11 +332,12 @@ file write `fh' `"    }"' _n
 file write `fh' `"    if (TP_STUBRC == 6) {"' _n
 file write `fh' `"        st_local("rot_anchors", "y1 y2")"' _n
 file write `fh' `"    }"' _n
-file write `fh' `"    return(TP_STUBRC)"' _n
+file write `fh' `"    st_local("rot_se_status", strofreal(TP_STUBRC))"' _n
+file write `fh' `"    return(TP_STUBRC != 0)"' _n
 file write `fh' `"}"' _n
 file write `fh' `"end"' _n
 file close `fh'
-capture mata: mata drop dwlsmv_m11_efa_se()
+capture mata: mata drop dwlsmv_m11_efa_se_mb()
 capture noisily do "`stubf'"
 local stubok = (_rc == 0)
 
@@ -352,15 +358,17 @@ foreach pair in "1 3 rank" "2 4 critical" "3 5 acov" "6 6 chart" {
     if `rc' continue
     tempname R
     matrix `R' = e(rot)
-    tp_ck "1.`k' e(rot)[1,nose] == `nc'" `=(`R'[1, 10] == `nc')'
-    tp_ck "1.`k' e(rot_nose) == `word'" `=("`e(rot_nose)'" == "`word'")'
+    tp_ck "1.`k' e(rot)[1,nose] == `nc'" `=(`R'[1, colnumb(`R', "nose")] == `nc')'
+    * 0.10.0 (D11b): release A's word e(rot_nose) (`word') is retired; the code above is the result
+    local em : e(macros)
+    tp_ck "1.`k' no e(rot_nose) (retired; the code is `word')" `=(`: list posof "rot_nose" in em' == 0)'
     capture confirm matrix e(V)
     tp_ck "1.`k' no e(V) (rc 111)" `=(_rc == 111)'
     local emats : e(matrices)
     tp_ck "1.`k' no e(Cns)" `=(`: list posof "Cns" in emats' == 0)'
     tp_ck "1.`k' e(b) posted, properties b eigen" `=("`e(properties)'" == "b eigen")'
     tp_ck "1.`k' T3 and the fit indices posted" `=(e(T3) < . & e(rmsea_s) < . & e(cfi_s) < . & e(tli_s) < .)'
-    tp_ck "1.`k' e(rot)[1,cond] missing (stub left it missing)" `=missing(`R'[1, 9])'
+    tp_ck "1.`k' e(rot)[1,cond] missing (stub left it missing)" `=missing(`R'[1, colnumb(`R', "cond")]) & colnumb(`R', "cond") < .'
     local es : e(scalars)
     tp_ck "1.`k' e(rot_cond) not posted" `=(`: list posof "rot_cond" in es' == 0)'
     tp_has "`lg`k''" "No standard errors are reported for the rotated estimates"
@@ -376,8 +384,12 @@ foreach pair in "1 3 rank" "2 4 critical" "3 5 acov" "6 6 chart" {
         }
     }
     else {
-        tp_has "`lg`k''" "Reason:"
-        tp_ck "1.`k' release A's reason line is kept" `=(`tp_found' == 1)'
+        * the reason, last, in plain words (owner, 2026-12-19, display review); each code its own words
+        local want : word `sc' of "does not determine" "criterion is degenerate" "holds a missing value"
+        tp_has "`lg`k''" "Standard errors are withheld"
+        tp_ck "1.`k' the reason is given" `=(`tp_found' == 1)'
+        tp_has "`lg`k''" "`want'"
+        tp_ck "1.`k' the reason is this code's ('`want'')" `=(`tp_found' == 1)'
     }
 }
 * session 15 (C6 review, gap 6; mutant C6-M47): a status the routine does not define (4, 5, 7) is an internal
@@ -389,7 +401,7 @@ foreach sc in 4 5 7 {
     tp_ck "1.u stub status `sc' (undefined): internal error rc 3498 (rc `rc')" `=(`rc' == 3498)'
 }
 tp_ck "1.0 the stub could be defined over the library function" `stubok'
-capture noisily mata: mata drop dwlsmv_m11_efa_se()
+capture noisily mata: mata drop dwlsmv_m11_efa_se_mb()
 mata: mata mlib index
 
 * ---- one C4 case through dwlsmv ----------------------------------------------------------------------------
@@ -419,40 +431,52 @@ program tp_case
     tp_ck "`c': e(efa_b1) == `blk'" `=("`e(efa_b1)'" == "`blk'")'
     tp_ck "`c': e(efa_items_b1) == `items'" `=("`e(efa_items_b1)'" == "`items'")'
     tp_ck "`c': e(efa_role_b1) exogenous" `=("`e(efa_role_b1)'" == "exogenous")'
-    tp_ck "`c': e(rotation_b1) geomin oblique" `=("`e(rotation_b1)'" == "geomin oblique")'
-    tp_ck "`c': e(rot_input_b1) raw" `=("`e(rot_input_b1)'" == "raw")'
+    * 0.10.0 (D11b; spec Module 12, Names (G-api, P-a)): e(rotation_b1) is the family only, the criterion
+    * is e(criterion_b1), and e(crit_input_b1) replaces e(rot_input_b1)
+    tp_ck "`c': e(criterion_b1) geomin" `=("`e(criterion_b1)'" == "geomin")'
+    tp_ck "`c': e(rotation_b1) oblique" `=("`e(rotation_b1)'" == "oblique")'
+    tp_ck "`c': e(crit_input_b1) raw" `=("`e(crit_input_b1)'" == "raw")'
     tp_ck "`c': e(rot_common_b1) common" `=("`e(rot_common_b1)'" == "common")'
-    tempname L1 L2 P1 P2 R
-    matrix `L1' = e(Lambda)
+    tempname L2 P2 R C
     matrix `L2' = e(Lambda_b1)
-    matrix `P1' = e(Phi)
     matrix `P2' = e(Phi_b1)
     local rn1 : rownames `L2'
     local cn1 : colnames `L2'
-    local rn0 : rownames `L1'
-    local cn0 : colnames `L1'
     tp_ck "`c': e(Lambda_b1) rows are the block's items, columns the factors" `=("`rn1'" == "`items'" & "`cn1'" == "`blk'")'
-    tp_ck "`c': e(Lambda) is e(Lambda_b1), values and stripes, exactly" `=(mreldif(`L1', `L2') == 0 & "`rn0'" == "`rn1'" & "`cn0'" == "`cn1'")'
-    tp_ck "`c': e(Phi) is e(Phi_b1), exactly" `=(mreldif(`P1', `P2') == 0)'
-    tp_ck "`c': e(efa) is e(efa_b1); e(rotation) is e(rotation_b1)" `=("`e(efa)'" == "`e(efa_b1)'" & "`e(rotation)'" == "`e(rotation_b1)'")'
+    * release A's aliases of block 1 are retired (they were checked equal to block 1 here through 0.9.x)
+    local em : e(macros)
+    local es : e(scalars)
+    local ex : e(matrices)
+    foreach s in Lambda Phi {
+        tp_ck "`c': no e(`s') (retired)" `=(`: list posof "`s'" in ex' == 0)'
+    }
+    foreach s in efa rotation rot_nose rot_input_b1 {
+        tp_ck "`c': no e(`s') (retired)" `=(`: list posof "`s'" in em' == 0)'
+    }
+    foreach s in starts converged minima atbest Q gpnorm eps gap cond {
+        tp_ck "`c': no e(rot_`s') (retired)" `=(`: list posof "rot_`s'" in es' == 0)'
+    }
     local nbk : word count `blk'
     tp_ck "`c': e(Phi_b1) is square, one row per block factor" `=(rowsof(`P2') == `nbk' & colsof(`P2') == `nbk')'
 
-    * ---- e(rot)
+    * ---- e(rot), e(crit): the full column lists, in order; entries read by name
     matrix `R' = e(rot)
     local rcn : colnames `R'
     local rrn : rownames `R'
     local rre : roweq `R'
-    tp_ck "`c': e(rot) is 1 x 10" `=(rowsof(`R') == 1 & colsof(`R') == 10)'
-    tp_ck "`c': e(rot) columns" `=("`rcn'" == "starts converged minima atbest Q gpnorm eps gap cond nose")'
+    tp_ck "`c': e(rot) is 1 x 9" `=(rowsof(`R') == 1 & colsof(`R') == 9)'
+    tp_ck "`c': e(rot) columns, in order, no eps" `=("`rcn'" == "starts converged minima atbest Q gpnorm gap cond nose")'
     tp_ck "`c': e(rot) row name b1" `=("`rrn'" == "b1")'
     tp_ck "`c': e(rot) row equation blank (`rre')" `=(inlist("`rre'", "_", ""))'
-    foreach s in starts converged minima atbest Q gpnorm eps gap {
-        tp_ck "`c': e(rot_`s') == e(rot)[1,`s'], exactly" `=(e(rot_`s') == `R'[1, colnumb(`R', "`s'")])'
-    }
-    tp_ck "`c': e(rot)[1,starts] == 30" `=(`R'[1, 1] == 30)'
-    tp_ck "`c': e(rot)[1,nose] == 0 and no e(rot_nose)" `=(`R'[1, 10] == 0 & "`e(rot_nose)'" == "")'
-    tp_ck "`c': e(rot)[1,cond] is e(rot_cond)" `=(`R'[1, 9] == e(rot_cond) & e(rot_cond) < .)'
+    matrix `C' = e(crit)
+    local ccn : colnames `C'
+    local crn : rownames `C'
+    local cre : roweq `C'
+    tp_ck "`c': e(crit) is 1 x 1, column epsilon, row b1, blank equation" `=(rowsof(`C') == 1 & colsof(`C') == 1 & "`ccn'" == "epsilon" & "`crn'" == "b1" & inlist("`cre'", "_", ""))'
+    tp_ck "`c': e(crit)[1,epsilon] positive and finite" `=(`C'[1, colnumb(`C', "epsilon")] > 0 & `C'[1, colnumb(`C', "epsilon")] < .)'
+    tp_ck "`c': e(rot)[1,starts] == 30" `=(`R'[1, colnumb(`R', "starts")] == 30)'
+    tp_ck "`c': e(rot)[1,nose] == 0" `=(`R'[1, colnumb(`R', "nose")] == 0)'
+    tp_ck "`c': e(rot)[1,cond] finite" `=(`R'[1, colnumb(`R', "cond")] < .)'
 
     * ---- e(V), e(b)
     capture confirm matrix e(V)
@@ -534,7 +558,7 @@ tp_case ii 4 "F1 F2 F3" "(F1 F2 F3 -> y1-y9) (G1 -> y10-y12) (G2 -> y13-y15) (G1
     "y1 y2 y3 y4 y5 y6 y7 y8 y9" "var(e.G1) var(e.G2)" "1 1" "G1:F1 G1:F2 G1:F3" "G1~F1 G1~F2 G1~F3"
 tp_case iii 4 "F1 F2" "(F1 F2 -> y1-y6) (G -> y7-y9)" "" unitvariance "y1 y2 y3 y4 y5 y6" "var(G)" "1" "/:cov(F1,G) /:cov(F2,G)" "G~~F1 G~~F2"
 tp_case iv 2 "F1 F2" "(F1 F2 -> y1-y6) (G -> y7-y9) (G <- F1 F2)" "" unitvariance "y1 y2 y3 y4 y5 y6" "var(e.G)" "1" "G:F1 G:F2" "G~F1 G~F2"
-* sh: y4 is a shared item; its block loading is a row of e(Lambda), its outside loading y4:G a free row of e(b)
+* sh: y4 is a shared item; its block loading is a row of e(Lambda_b1), its outside loading y4:G a free row of e(b)
 tp_case sh 4 "F1 F2" "(F1 F2 -> y1-y6) (G -> y7 y8 y9 y4) (G <- F1 F2)" "" unitvariance "y1 y2 y3 y4 y5 y6" "var(e.G)" "1" "G:F1 G:F2" "G~F1 G~F2"
 tp_case rc 4 "F1 F2" "(F1 F2 -> y1-y6) (G -> y7-y9)" "cov(e.y2*e.y5 e.y3*e.y8)" unitvariance "y1 y2 y3 y4 y5 y6" "var(G)" "1" "/:cov(F1,G) /:cov(F2,G)" "G~~F1 G~~F2"
 
@@ -620,14 +644,22 @@ if !`rc' {
     local es : e(scalars)
     local em : e(macros)
     local ex : e(matrices)
-    foreach s in rot_starts rot_converged rot_minima rot_atbest rot_Q rot_gpnorm rot_eps rot_gap rot_cond n_efa {
-        tp_ck "4.2 e(`s') exists" `=(`: list posof "`s'" in es' > 0)'
+    * 0.10.0 (D11b): release A's names are retired; the 0.10.0 names exist
+    tp_ck "4.2 e(n_efa) exists" `=(`: list posof "n_efa" in es' > 0)'
+    foreach s in rot_starts rot_converged rot_minima rot_atbest rot_Q rot_gpnorm rot_eps rot_gap rot_cond {
+        tp_ck "4.2 e(`s') does not exist (retired)" `=(`: list posof "`s'" in es' == 0)'
     }
-    foreach s in efa rotation efa_b1 efa_items_b1 efa_role_b1 rotation_b1 rot_input_b1 rot_common_b1 metric {
+    foreach s in efa_b1 efa_items_b1 efa_role_b1 criterion_b1 rotation_b1 crit_input_b1 rot_common_b1 metric {
         tp_ck "4.3 e(`s') exists" `=(`: list posof "`s'" in em' > 0)'
     }
-    foreach s in Lambda Phi Ev Lambda_b1 Phi_b1 rot {
+    foreach s in efa rotation rot_input_b1 {
+        tp_ck "4.3 e(`s') does not exist (retired)" `=(`: list posof "`s'" in em' == 0)'
+    }
+    foreach s in Ev Lambda_b1 Phi_b1 rot crit {
         tp_ck "4.4 e(`s') exists" `=(`: list posof "`s'" in ex' > 0)'
+    }
+    foreach s in Lambda Phi {
+        tp_ck "4.4 e(`s') does not exist (retired)" `=(`: list posof "`s'" in ex' == 0)'
     }
     capture confirm matrix e(V)
     tp_ck "4.4b e(V) exists" `=(_rc == 0)'
@@ -645,6 +677,69 @@ if !`rc' {
     tp_has "`lgp'" "block factors at unit variance"
     tp_ck "4.10 the header's metric line is release A's" `=(`tp_found' == 0)'
 }
+
+* ---- 4b. e(metric) follows the factors, not the residual covariance (D15a F2; owner, 2026-12-20) ---------------
+* With every factor in the block metric() has nothing to scale, so e(metric) is unitvariance for either metric() and
+* the header names no other factors. The negative control has a factor outside the block and the same covariance.
+display as text "4b. every factor in the block and a residual covariance: e(metric) unitvariance"
+import delimited using "fixtures/data/esem_i.csv", clear varnames(1) delimiters(",")
+local spa (F1 F2 -> y1-y6), efa(F1 F2) cov(e.y1*e.y2)
+local spb (F1 F2 -> y1-y6), efa(F1 F2) cov(e.y1*e.y2) metric(marker)
+local spc (F1 F2 -> y1-y6) (G -> y7-y9) (G <- F1 F2), efa(F1 F2) cov(e.y1*e.y2)
+foreach c in a b c {
+    local wm = cond("`c'" == "c", "marker", "unitvariance")
+    local out = ("`c'" == "c")
+    tempfile lgm`c'
+    quietly log using "`lgm`c''", text replace name(tplog)
+    capture noisily dwlsmv `sp`c''
+    local rc = _rc
+    quietly log close tplog
+    tp_ck "4b.1`c' the fit runs (rc `rc')" `=(`rc' == 0)'
+    if !`rc' {
+        local bcn : colfullnames e(b)
+        tp_ck "4b.2`c' the residual covariance is a parameter of e(b)" `=(strpos("`bcn'", "/cov(e.y1,e.y2)") > 0)'
+        tp_ck "4b.3`c' e(metric) is `wm' (got `e(metric)')" `=("`e(metric)'" == "`wm'")'
+        tp_has "`lgm`c''" "Metric: "
+        tp_ck "4b.4`c' the header has its Metric: line" `=(`tp_found' == 1)'
+        tp_has "`lgm`c''" "others: marker"
+        tp_ck "4b.5`c' the header names other factors: `out'" `=(`tp_found' == `out')'
+        tp_has "`lgm`c''" "factor variances fixed at 1"
+        tp_ck "4b.6`c' the header says every factor variance is fixed at 1: `=1-`out''" `=(`tp_found' == 1 - `out')'
+    }
+}
+
+* ---- 6. a saved efa() fit from before 0.10.0 is refused on replay (owner, 2026-12-18, D11b) --------------------
+* Releases 0.3.0 to 0.9.0 post e(efa); 0.10.0 never does. A fit given e(efa) by hand stands in for a saved one
+* (real .ster files from 0.9.0 and 0.8.0 were replayed once, decisions 2026-12-18 D11b). Plain and standardized
+* replays exit 198 with the message; a CFA fit and a new efa() fit still replay.
+display as text "6. a saved pre-0.10.0 efa() fit is refused on replay"
+capture program drop tp_setefa
+program tp_setefa, eclass
+    ereturn local efa "F1 F2"
+end
+import delimited using "fixtures/data/esem_i.csv", clear varnames(1) delimiters(",")
+capture noisily quietly dwlsmv (F1 F2 -> y1-y6), efa(F1 F2)
+tp_ck "6.1 a new efa() fit runs (rc `=_rc')" `=(_rc == 0)'
+capture noisily dwlsmv
+tp_ck "6.2 the new efa() fit replays (rc `=_rc')" `=(_rc == 0)'
+local ver "`e(version)'"
+tp_setefa
+foreach o in "" "standardized" {
+    tempfile lg6
+    quietly log using "`lg6'", text replace name(tplog)
+    capture noisily dwlsmv, `o'
+    local rc = _rc
+    quietly log close tplog
+    tp_ck "6.3 replay `o' of a fit with e(efa): rc 198 (rc `rc')" `=(`rc' == 198)'
+    tp_has "`lg6'" "were made by dwlsmv `ver'."
+    tp_ck "6.4 replay `o': the message names the version" `=(`tp_found' == 1)'
+    tp_has "`lg6'" "refit the model with the installed dwlsmv."
+    tp_ck "6.5 replay `o': the message says to refit" `=(`tp_found' == 1)'
+}
+capture noisily quietly dwlsmv (F1 -> y1-y3) (F2 -> y4-y6)
+tp_ck "6.6 a CFA fit runs (rc `=_rc')" `=(_rc == 0)'
+capture noisily dwlsmv
+tp_ck "6.7 the CFA fit replays (rc `=_rc')" `=(_rc == 0)'
 
 * ---- end -------------------------------------------------------------------------------------------------------
 adopath - "`here'/src/ado"

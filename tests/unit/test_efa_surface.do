@@ -13,20 +13,20 @@
 *! fit indices on Cases E (m = 2), F (m = 3), G (m = 2, binary).
 *!
 *! Tolerances, fixed before the first run (2026-10-29):
-*!   e(Lambda), e(Phi)          theta-hat tier, 1e-5 abs + 1e-4 rel (as test_geomin.do)
+*!   e(Lambda_b1), e(Phi_b1)          theta-hat tier, 1e-5 abs + 1e-4 rel (as test_geomin.do)
 *!   e(T3), e(rmsea_s), e(cfi_s), e(tli_s)   1e-6 abs + 1e-5 rel (spec 7.2's
 *!     T3 row; the indices are functions of T3, df and the c1 baseline)
-*!   e(df_T3), counts, e(rot_eps)  exact
+*!   e(df_T3), counts, e(crit), e(rot) exact
 *! Limitation, recorded with the fixture: every case fits well (T3 < df), so
 *! RMSEA and CFI sit at their clamps (0, 1); TLI is the unclamped check.
 *!
 *! Checks:
-*!   1  per case: rc 0; e(Lambda), e(Phi) vs lavaan; T3, df, fit indices vs
-*!      lavaan; e(rot_eps) the Mplus rule; e(rot_starts) 30
+*!   1  per case: rc 0; e(Lambda_b1), e(Phi_b1) vs lavaan; T3, df, fit indices vs
+*!      lavaan; e(crit)[b1,epsilon] the Mplus rule; e(rot)[b1,starts] 30
 *!   2  Case E: e(b) holds the rotated loadings, the correlation and the
-*!      thresholds, matching e(Lambda) and e(Phi); e(V) posted from release A (25 x 25, same
-*!      stripe as e(b), e(rank) 23, no e(rot_nose)); values: test_rotse_post.do; e(efa)
-*!   3  epsilon(.001) and rstarts(40) reach e(rot_eps) and e(rot_starts)
+*!      thresholds, matching e(Lambda_b1) and e(Phi_b1); e(V) posted from release A (25 x 25, same
+*!      stripe as e(b), e(rank) 23, e(rot)[b1,nose] 0); values: test_rotse_post.do; e(efa_b1)
+*!   3  epsilon(.001) and rstarts(40) reach e(crit)[b1,epsilon] and e(rot)[b1,starts]
 *!   4  df = 0 (Case E, one factor on y1-y3) is fitted and the note is printed
 *!   5  replay prints the rotated table; replay with standardized is rc 0
 *!      since release C, Gate H (2026-12-10; values: test_esem_standardized.do)
@@ -36,10 +36,10 @@
 *!      epsilon(-1), rstarts(2.5). Since 2026-12-07 (release C, Gate C B3)
 *!      metric() is not refused and a latent outside efa() is an outside
 *!      factor; both are tested in test_esem_canon.do
-*!   7  difftest refuses an EFA fit, rc 3498
-*!   8  over-extraction (3 factors on Case E): rc 3498, guidance printed,
+*!   7  difftest refuses an EFA fit, rc 3498, named first; 7b named second after a CFA fit (D11b)
+*!   8  over-extraction (3 factors on Case G's first 500 rows; Case E until 0.10.0): rc 3498, guidance printed,
 *!      nothing posted
-*!   9  efa(F2 F1): rotated column 1 is named F2 in e(Lambda) and e(b), as
+*!   9  efa(F2 F1): rotated column 1 is named F2 in e(Lambda_b1) and e(b), as
 *!      the help says (review finding, 2026-10-29)
 *!
 *! SPDX-License-Identifier: GPL-3.0-or-later
@@ -89,14 +89,14 @@ real scalar tes_get(string scalar c, string scalar q, string scalar l)
     return(rows(k) == 1 ? XV[k] : .)
 }
 
-// worst ratio of e(Lambda), e(Phi) to the theta-hat tier against case c
+// worst ratio of e(Lambda_b1), e(Phi_b1) to the theta-hat tier against case c
 real scalar tes_rot(string scalar c)
 {
     real matrix L, P
     real scalar j, k, r, x
 
-    L = st_matrix("e(Lambda)")
-    P = st_matrix("e(Phi)")
+    L = st_matrix("e(Lambda_b1)")
+    P = st_matrix("e(Phi_b1)")
     r = 0
     for (k = 1; k <= cols(L); k++) {
         for (j = 1; j <= rows(L); j++) {
@@ -151,8 +151,8 @@ forvalues i = 1/3 {
         if !(`r' <= 1) local ++nfail
     }
     mata: st_local("df", strofreal(tes_get("`c'", "test", "df")))
-    if e(df_T3) != `df' | e(rot_eps) != `ep' | e(rot_starts) != 30 {
-        display as error "test_efa_surface 1 (case `c'): df " e(df_T3) " vs `df', eps " e(rot_eps) ", starts " e(rot_starts)
+    if e(df_T3) != `df' | el(e(crit), 1, colnumb(e(crit), "epsilon")) != `ep' | el(e(rot), 1, colnumb(e(rot), "starts")) != 30 {
+        display as error "test_efa_surface 1 (case `c'): df " e(df_T3) " vs `df', eps " el(e(crit), 1, colnumb(e(crit), "epsilon")) ", starts " el(e(rot), 1, colnumb(e(rot), "starts"))
         local ++nfail
     }
 
@@ -160,15 +160,15 @@ forvalues i = 1/3 {
     if "`c'" == "E" {
         tempname b L P
         matrix `b' = e(b)
-        matrix `L' = e(Lambda)
-        matrix `P' = e(Phi)
+        matrix `L' = e(Lambda_b1)
+        matrix `P' = e(Phi_b1)
         local nb = colsof(`b')
         local ok = (`nb' == 12 + 1 + 12)
         local ok = `ok' & reldif(`b'[1, colnumb(`b', "y3:F2")], `L'[3, 2]) == 0
         local ok = `ok' & reldif(`b'[1, colnumb(`b', "/:cov(F1,F2)")], `P'[2, 1]) == 0
-        local ok = `ok' & "`e(efa)'" == "F1 F2"
+        local ok = `ok' & "`e(efa_b1)'" == "F1 F2"
         * release A (unit A5): e(V) is posted over every rotated e(b) column, with e(b)'s stripe,
-        * symmetric, e(rank) = n_u = 12 + 11 = 23 (A3.14), nothing withheld (e(rot_nose) empty).
+        * symmetric, e(rank) = n_u = 12 + 11 = 23 (A3.14), nothing withheld (e(rot)[b1,nose] 0).
         * Values against lavaan: test_rotse_post.do.
         capture confirm matrix e(V)
         local vrc = _rc
@@ -182,10 +182,10 @@ forvalues i = 1/3 {
         local ok = `ok' & (`vrc' == 0) & rowsof(`V') == `nb' & colsof(`V') == `nb'
         local ok = `ok' & "`: colfullnames `V''" == "`: colfullnames `b''"
         local ok = `ok' & "`: rowfullnames `V''" == "`: colfullnames `b''"
-        local ok = `ok' & e(rank) == 23 & "`e(rot_nose)'" == ""
+        local ok = `ok' & e(rank) == 23 & el(e(rot), 1, colnumb(e(rot), "nose")) == 0
         display as text "  case E: e(b) has `nb' columns; e(V) confirm rc `vrc'; e(rank) " e(rank)
         if !`ok' {
-            display as error "test_efa_surface 2: e(b)/e(V)/e(rank)/e(efa) not as specified"
+            display as error "test_efa_surface 2: e(b)/e(V)/e(rank)/e(efa_b1) not as specified"
             local ++nfail
         }
         estimates store efaE
@@ -204,8 +204,8 @@ forvalues i = 1/3 {
 
         * 3  overrides
         capture noisily dwlsmv (F1 F2 -> y1-y6), efa(F1 F2) epsilon(.001) rstarts(40)
-        if _rc | e(rot_eps) != .001 | e(rot_starts) != 40 {
-            display as error "test_efa_surface 3: rc " _rc ", eps " e(rot_eps) ", starts " e(rot_starts)
+        if _rc | el(e(crit), 1, colnumb(e(crit), "epsilon")) != .001 | el(e(rot), 1, colnumb(e(rot), "starts")) != 40 {
+            display as error "test_efa_surface 3: rc " _rc ", eps " el(e(crit), 1, colnumb(e(crit), "epsilon")) ", starts " el(e(rot), 1, colnumb(e(rot), "starts"))
             local ++nfail
         }
         estimates store efaE2
@@ -227,14 +227,14 @@ forvalues i = 1/3 {
         * 2026-10-29): efa(F2 F1) names rotated column 1 F2
         estimates restore efaE
         tempname L1
-        matrix `L1' = e(Lambda)
+        matrix `L1' = e(Lambda_b1)
         capture noisily dwlsmv (F1 F2 -> y1-y6), efa(F2 F1)
         local r9 = _rc
         tempname L2 b2
-        matrix `L2' = e(Lambda)
+        matrix `L2' = e(Lambda_b1)
         matrix `b2' = e(b)
         local cn : colnames `L2'
-        local ok9 = (`r9' == 0) & ("`cn'" == "F2 F1") & ("`e(efa)'" == "F2 F1")
+        local ok9 = (`r9' == 0) & ("`cn'" == "F2 F1") & ("`e(efa_b1)'" == "F2 F1")
         local ok9 = `ok9' & reldif(`L2'[1, 1], `L1'[1, 1]) == 0
         local ok9 = `ok9' & reldif(`b2'[1, colnumb(`b2', "y1:F2")], `L1'[1, 1]) == 0
         display as text "  efa(F2 F1): rc `r9', Lambda columns `cn'"
@@ -244,9 +244,22 @@ forvalues i = 1/3 {
         }
         estimates restore efaE
 
-        * 8  over-extraction: three factors on Case E's six items, whose
-        * unrotated fit is degenerate; no start converges, rc 3498 with the
-        * guidance (the user's choice, 2026-10-29), and nothing is posted
+        * 8  over-extraction: three factors on six items, an unrotated fit that is
+        * degenerate; no rotation start converges, rc 3498 with the
+        * guidance (the user's choice, 2026-10-29), and nothing is posted.
+        * 0.10.0 (D14e): with the new start Case E no longer gets there: its unrotated fit is reported as
+        * not converged (8b). Case G's first 500 rows do, at 6 and 4 processors: CHOSEN AFTER MEASURING
+        * (2026-12-24). The premise, a rotation failure, is asserted first, by its mark
+        preserve
+        quietly import delimited using "fixtures/data/case_G.csv", clear varnames(1) delimiters(",")
+        quietly keep in 1/500
+        capture quietly dwlsmv (F1 F2 F3 -> y1-y6), efa(F1 F2 F3)
+        local p8 = _rc
+        mata: st_local("m8", strofreal(findexternal("dwlsmv_rotfail") != NULL))
+        if `p8' != 3498 | `m8' != 1 {
+            display as error "test_efa_surface 8: premise, the rotation does not fail (rc `p8', mark `m8')"
+            local ++nfail
+        }
         ereturn clear
         tes_run "more factors than the data support" dwlsmv (F1 F2 F3 -> y1-y6), efa(F1 F2 F3)
         local r8 = r(rc)
@@ -254,6 +267,17 @@ forvalues i = 1/3 {
         display as text "  over-extraction: rc `r8', guidance found `f8', e(cmd) '`e(cmd)''"
         if `r8' != 3498 | `f8' != 1 | "`e(cmd)'" != "" {
             display as error "test_efa_surface 8: over-extraction not as specified"
+            local ++nfail
+        }
+        restore
+        * 8b  Case E at three factors: reported as not converged, no standard errors (owner, 2026-12-24)
+        capture quietly dwlsmv (F1 F2 F3 -> y1-y6), efa(F1 F2 F3)
+        local r8 = _rc
+        capture confirm matrix e(V)
+        local v8 = _rc
+        display as text "  Case E, three factors: rc `r8', converged " e(converged) ", e(V) confirm rc `v8'"
+        if `r8' != 0 | e(converged) != 0 | e(df_T3) != 0 | `v8' != 111 {
+            display as error "test_efa_surface 8b: Case E at m = 3 is not reported as not converged"
             local ++nfail
         }
         estimates restore efaE
@@ -267,6 +291,18 @@ forvalues i = 1/3 {
             display as error "test_efa_surface 7: difftest rc " r(rc) ", not 3498 with the EFA refusal"
             local ++nfail
         }
+        * 7b (D11b): the efa() fit named second, after a CFA fit; the refusal is keyed on e(n_efa) since
+        * 0.10.0 retired e(efa), so a missed key would let the CFA pass and the pair reach the nesting checks
+        quietly dwlsmv (F1 -> y1-y3) (F2 -> y4-y6)
+        estimates store cfaE
+        tes_run "is an EFA fit" difftest cfaE efaE
+        display as text "  difftest CFA then EFA: rc " r(rc) ", EFA refusal found " r(found)
+        if r(rc) != 3498 | r(found) != 1 {
+            display as error "test_efa_surface 7b: difftest rc " r(rc) ", not 3498 with the EFA refusal"
+            local ++nfail
+        }
+        estimates drop cfaE
+        estimates restore efaE
 
         * 6  refusals
         generate g = mod(_n, 2)

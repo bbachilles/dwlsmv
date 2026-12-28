@@ -5,6 +5,34 @@
 *! found select() returning 0 x 0 for the outside factors of a pure m = 1 block (rc 3202); fixed. The release A
 *! form (this file's previous text) was executed 2026-11-17 (test_rotse_post.do, test_efa_surface.do).
 *!
+*! RELEASE D, SESSION D12a (2026-12-19): several exogenous efa() blocks (derivation ES-MB3; spec Module 12,
+*! Release D, Inference). The work is done by dwlsmv_m11_efa_se_core() for K >= 1 blocks; the single-block
+*! entry point below (K = 1, its interface and results unchanged, bit for bit: the K = 1 gate) and
+*! dwlsmv_m11_efa_se_mb() (several blocks; dwlsmv.ado calls it for every K >= 1 since D12b) are wrappers of it:
+*!
+*!     real scalar dwlsmv_m11_efa_se_mb(string scalar bn, string scalar vn, string scalar canon,
+*!                                      string scalar rbn, string scalar lamstem, string scalar phistem,
+*!                                      string scalar vrn, string scalar blocks, string scalar infon)
+*!
+*! with blocks, lamstem, phistem and infon as dwlsmv_m11_efa_rotate_mb() takes and fills them (each block's
+*! eps is infon's column 7, the value its rotation used). One whole J over the whole echelon e(V), never
+*! per-block covariances stitched with zero cross blocks (ES-MB3(d)): every block's rows below with its own
+*! T_k, H_k and eps_k, and the Psi_kl rows (a covariance of factors of two blocks, kind 11), which read
+*! both blocks' a. R is blockdiag(R_1, ..., R_K) on the block columns of Delta*; the chart's (i) and the
+*! A3.2 cut are joint, the chart's (ii) is each block's own anchor submatrix A_1^(k). Status per block
+*! (dwlsmv_m11_efa_se_core()'s comment): fit-level codes are repeated in every block, block-level codes
+*! (2 for a block's own singular border or chain, 6) are set in that block only; any nonzero code
+*! withholds the whole e(V).
+*!
+*! RELEASE D, SESSION D13b (2026-12-21): predicted blocks (derivation ES-MB6; called by
+*! dwlsmv.ado for them since D13c). Psi_kk, block k's DISTURBANCE covariance, takes the place of
+*! Phi_kk everywhere below (phistem<k> holds it); the derived total-factor matrix enters nowhere. Three
+*! additions: a path into a block from a factor in no block (kind 12, B_e_k,o), a path from block l into
+*! block k (kind 13, B_e_k,e_l, which reads both blocks' a), and covariances of two disturbances under
+*! kinds 8 and 11. A path within a block, or a covariance of an exogenous factor with an error term,
+*! aborts with rc 3498. Everything said below of "the block" holds for each block k, with every other
+*! block's factors read as outside factors EXCEPT that a covariance between two blocks is kind 11.
+*!
 *!     real scalar dwlsmv_m11_efa_se(string scalar bn, string scalar vn, string scalar canon,
 *!                                   string scalar rbn, string scalar lamn, string scalar phin,
 *!                                   string scalar vrn, string scalar efalist)
@@ -26,9 +54,9 @@
 *!
 *! Returns a status:
 *!     0  vrn filled (A3.5, A3.13, ES5(d): J ACOV_u J' at the stall point)
-*!     1  the section 4.8 rank cut fails, on the echelon chart (the chart re-check below, (i) alone) or
-*!        on W^1/2 Delta* Z of the rotated table (A3.2), or R lacks full row rank
-*!     2  A3.4: R G_T is singular (degenerate critical point), or Delta*, R, W hold a missing value
+*!     1  the section 4.8 rank cut fails on the echelon chart (the chart re-check below, (i) alone)
+*!     2  A3.4: R G_T is singular (degenerate critical point), found by the same cut on W^1/2 Delta* Z of the
+*!        rotated table (A3.2), or Delta*, R, W hold a missing value. Until D15b (F1) that cut gave 1
 *!     3  A3.4: the unrotated e(V) holds a missing value (any element, whole echelon e(V))
 *!     6  chart (spec Module 12, Gate C, "Re-check at theta-hat"): W^1/2 Delta_E(theta-hat) of the
 *!        echelon parameterization AND the block's m x m anchor submatrix A_1 are both rank deficient
@@ -47,6 +75,10 @@
 *!                  the same row's B^E columns, and -(B* Y_t' Phi^-1) on the a column t
 *!   kind 8         Psi_eo*, stored as Psi_oe* = Psi_oe^E T: dPsi* = dPsi^E T + Psi* Phi^-1 Y: the
 *!                  entries of T' on the same row's Psi^E columns, Psi_oe* Phi^-1 Y_t on column t
+*!   kind 12        B_eo* = T' B_eo^E: dB* = T' dB^E + Y' Psi_kk^-1 B*: kind 8's rows with B_eo for Psi_eo
+*!                  (ES-MB6(b) 4)
+*!   kind 13        B_kl* = T_k' B_kl^E (T_l')^-1: dB* = T_k' dB^E (T_l')^-1 + Y_k' Psi_kk^-1 B* - B* Y_l' Psi_ll^-1
+*!                  (ES-MB6(b) 6)
 *!   kinds 2, 4, 9, 10   the unit row of the column itself (outside loadings, a shared item's
 *!                  included; paths among outside factors; outside variances and covariances;
 *!                  every residual covariance)
@@ -61,7 +93,7 @@
 *! free row in table order: n* = n_u + m(m-1)) with R = [0, R_blk, 0]. ES5(e)(i): the bordered system is
 *! nonsingular iff Delta_u has full column rank and R G_T is nonsingular, both tested separately (the
 *! chart re-check (i), and the luinv of R G_T), so this cut adds no new criterion; it is kept because
-*! e(rot_cond) is the condition number of the same bordered matrix and the cut is release A's check on
+*! e(rot)'s cond column is the condition number of the same bordered matrix and the cut is release A's check on
 *! the same object.
 *!
 *! TEST HOOKS: PRIVATE TEST INSTRUMENTATION, not part of the API, not in the help, names reserved. If the
@@ -154,23 +186,35 @@ real matrix dwlsmv_m11_efa_se_H(real matrix A, real matrix L, real matrix Phi, r
     return(luinv(R * GT) * (R * Gu))
 }
 
-// The class of every column of an echelon e(b) stripe, as dwlsmv_m11_efa_rotate() reads it:
+
+// The class of every column of an echelon e(b) stripe, for K efa() blocks (release D, D12a, D13b;
+// at K = 1 the classes of dwlsmv_m11_efa_rot1(), which classifies for one block at a time). blkof: the
+// block of each factor of fac, 0 for a factor in no block; outf: the factors in no block, in the
+// factor line's order.
 //   1 block loading   2 outside loading   3 path block -> outside factor   4 other path
-//   5 threshold   6 block variance   7 covariance of two block factors
-//   8 covariance of a block factor with an exogenous outside factor
+//   5 threshold   6 block variance   7 covariance of two factors of one block
+//   8 covariance of a block factor with an outside factor (both exogenous, or both error terms)
 //   9 other variance or covariance   10 residual covariance
-// s1, s2: the block factor name(s) of kinds 1, 3, 7, 8 (s2 of kind 7); ri: the outside factor's
-// position in outf for kinds 3 and 8. A copy of the rotate routine's classification: keep the two in step.
+//   11 covariance of factors (or of disturbances) of two different blocks (Psi_kl, derivation ES-MB3(b) 5)
+//   12 path outside factor -> block (B_e_k,o)   13 path block l -> block k (B_e_k,e_l, derivation ES-MB6(b) 6)
+// bk: the block of kinds 1, 3, 6, 7, 8, 12, kind 11's EARLIER block k and kind 13's PREDICTED block k; bl: kind
+// 11's later block l > k and kind 13's PREDICTOR block l (either order); s1, s2: the block factor name(s) of
+// kinds 1, 3, 7 (s2 of 7), 8, 12, and the ends of kinds 11 and 13 (s1 in block bk, s2 in block bl); ri: kind 3,
+// 8 and 12's outside factor's position in outf. A path within a block, or a covariance of an exogenous
+// factor with an error term, aborts with rc 3498: never guessed.
 real colvector dwlsmv_m11_efa_se_kind(string matrix stp, string rowvector ind, string rowvector fac,
-                                      string rowvector blk, string rowvector outf,
+                                      real rowvector blkof, string rowvector outf,
+                                      real colvector bk, real colvector bl,
                                       string colvector s1, string colvector s2, real colvector ri)
 {
     real colvector kind
     string matrix pe
     string scalar e1, e2
-    real scalar i, ablk, zblk
+    real scalar i, a, z, ab, zb
 
     kind = J(rows(stp), 1, 0)
+    bk   = J(rows(stp), 1, 0)
+    bl   = J(rows(stp), 1, 0)
     s1   = J(rows(stp), 1, "")
     s2   = J(rows(stp), 1, "")
     ri   = J(rows(stp), 1, 0)
@@ -183,24 +227,66 @@ real colvector dwlsmv_m11_efa_se_kind(string matrix stp, string rowvector ind, s
                 kind[i] = 10
             }
             else {
-                ablk = anyof(blk, pe[1, 1])
-                zblk = anyof(blk, pe[1, 2])
-                if (substr(e2, 1, 4) == "var(") {
-                    kind[i] = (ablk ? 6 : 9)
+                a  = dwlsmv_m11_efa_pos(fac, pe[1, 1])
+                z  = dwlsmv_m11_efa_pos(fac, pe[1, 2])
+                ab = 0
+                zb = 0
+                if (a > 0) {
+                    ab = blkof[a]
                 }
-                else if (ablk & zblk) {
+                if (z > 0) {
+                    zb = blkof[z]
+                }
+                if (substr(e2, 1, 4) == "var(") {
+                    if (ab > 0) {
+                        kind[i] = 6
+                        bk[i]   = ab
+                    }
+                    else {
+                        kind[i] = 9
+                    }
+                }
+                else if (ab > 0 & zb > 0 & ab == zb) {
                     kind[i] = 7
+                    bk[i]   = ab
                     s1[i]   = pe[1, 1]
                     s2[i]   = pe[1, 2]
                 }
-                else if (ablk | zblk) {
-                    if (pe[2, 1] == "1" | pe[2, 2] == "1") {
-                        errprintf("dwlsmv: %s is a covariance of the block with an error term\n", e2)
-                        _error(3498, "dwlsmv: internal error, the block covaries with an error term")
+                else if (ab > 0 & zb > 0) {
+                    if (pe[2, 1] != pe[2, 2]) {
+                        errprintf("dwlsmv: %s is a covariance of an exogenous factor with an error term\n", e2)
+                        _error(3498, "dwlsmv: internal error, an exogenous factor covaries with an error term")
+                    }
+                    kind[i] = 11
+                    if (ab < zb) {
+                        bk[i] = ab
+                        bl[i] = zb
+                        s1[i] = pe[1, 1]
+                        s2[i] = pe[1, 2]
+                    }
+                    else {
+                        bk[i] = zb
+                        bl[i] = ab
+                        s1[i] = pe[1, 2]
+                        s2[i] = pe[1, 1]
+                    }
+                }
+                else if (ab > 0 | zb > 0) {
+                    if (pe[2, 1] != pe[2, 2]) {
+                        errprintf("dwlsmv: %s is a covariance of an exogenous factor with an error term\n", e2)
+                        _error(3498, "dwlsmv: internal error, an exogenous factor covaries with an error term")
                     }
                     kind[i] = 8
-                    s1[i]   = (ablk ? pe[1, 1] : pe[1, 2])
-                    ri[i]   = dwlsmv_m11_efa_pos(outf, (ablk ? pe[1, 2] : pe[1, 1]))
+                    if (ab > 0) {
+                        bk[i] = ab
+                        s1[i] = pe[1, 1]
+                        ri[i] = dwlsmv_m11_efa_pos(outf, pe[1, 2])
+                    }
+                    else {
+                        bk[i] = zb
+                        s1[i] = pe[1, 2]
+                        ri[i] = dwlsmv_m11_efa_pos(outf, pe[1, 1])
+                    }
                 }
                 else {
                     kind[i] = 9
@@ -215,8 +301,14 @@ real colvector dwlsmv_m11_efa_se_kind(string matrix stp, string rowvector ind, s
             kind[i] = 5
         }
         else if (anyof(ind, e1)) {
-            if (anyof(blk, e2)) {
+            z = dwlsmv_m11_efa_pos(fac, e2)
+            zb = 0
+            if (z > 0) {
+                zb = blkof[z]
+            }
+            if (zb > 0) {
                 kind[i] = 1
+                bk[i]   = zb
                 s1[i]   = e2
             }
             else if (anyof(outf, e2)) {
@@ -228,12 +320,36 @@ real colvector dwlsmv_m11_efa_se_kind(string matrix stp, string rowvector ind, s
             }
         }
         else if (anyof(fac, e1)) {
-            if (anyof(blk, e1)) {
-                errprintf("dwlsmv: e(b) column %s:%s is a path into the block\n", e1, e2)
-                _error(3498, "dwlsmv: internal error, a path into the block")
+            ab = blkof[dwlsmv_m11_efa_pos(fac, e1)]
+            z  = dwlsmv_m11_efa_pos(fac, e2)
+            zb = 0
+            if (z > 0) {
+                zb = blkof[z]
             }
-            if (anyof(blk, e2)) {
+            if (ab > 0) {
+                if (z == 0) {
+                    errprintf("dwlsmv: e(b) column %s:%s is not classified\n", e1, e2)
+                    _error(3498, "dwlsmv: internal error, an e(b) column is not classified")
+                }
+                if (ab == zb) {
+                    errprintf("dwlsmv: e(b) column %s:%s is a path within block %g\n", e1, e2, ab)
+                    _error(3498, "dwlsmv: internal error, a path within a block")
+                }
+                bk[i] = ab
+                s1[i] = e1
+                if (zb > 0) {
+                    kind[i] = 13
+                    bl[i]   = zb
+                    s2[i]   = e2
+                }
+                else {
+                    kind[i] = 12
+                    ri[i]   = dwlsmv_m11_efa_pos(outf, e2)
+                }
+            }
+            else if (zb > 0) {
                 kind[i] = 3
+                bk[i]   = zb
                 s1[i]   = e2
                 ri[i]   = dwlsmv_m11_efa_pos(outf, e1)
             }
@@ -249,93 +365,209 @@ real colvector dwlsmv_m11_efa_se_kind(string matrix stp, string rowvector ind, s
     return(kind)
 }
 
-real scalar dwlsmv_m11_efa_se(string scalar bn, string scalar vn, string scalar canon,
-                              string scalar rbn, string scalar lamn, string scalar phin,
-                              string scalar vrn, string scalar efalist)
+// a pointer to a COPY of x: the routine below keeps per-block matrices in pointer vectors, and the
+// address of a loop variable would make every block's pointer the same matrix
+pointer() scalar dwlsmv_m11_efa_se_cp(transmorphic matrix x)
+{
+    transmorphic matrix y
+
+    y = x
+    return(&y)
+}
+
+// Y of one a column t: dY = -H da (ES5(b)), in dwlsmv_rotse_off() order; m = 1 gives 0
+real matrix dwlsmv_m11_efa_se_Y(real matrix H, real scalar t, real scalar m)
+{
+    real matrix Yt, o
+    real scalar q
+
+    Yt = J(m, m, 0)
+    o  = dwlsmv_rotse_off(m)
+    for (q = 1; q <= rows(o); q++) {
+        Yt[o[q, 1], o[q, 2]] = -H[q, t]
+    }
+    return(Yt)
+}
+
+// Which blocks' rotations are degenerate, called only when the joint A3.2 cut has failed: 1 x K, 2 in each
+// block whose R_k G_T,k fails the section 4.8 criterion (dwlsmv_numrank()), 0 elsewhere. The joint cut and
+// this one scale their matrices differently, so close to 1e-8 the joint cut can fail with no block below it
+// (measured, D15b: 2.8e-8 at a joint failure); then the block with the smallest ratio. With no block of two
+// or more factors there is no rotation, and the failure is the model's: 1 in every block.
+real rowvector dwlsmv_m11_efa_se_degen(pointer(real matrix) rowvector pL,
+                                       pointer(real matrix) rowvector pP, real rowvector epsv)
+{
+    real matrix GT, R, V
+    real colvector sv
+    real rowvector s, ratio
+    real scalar k, K, r, best
+
+    K     = length(pL)
+    s     = J(1, K, 0)
+    ratio = J(1, K, .)
+    best  = 0
+    for (k = 1; k <= K; k++) {
+        if (cols(*pL[k]) > 1) {
+            GT = dwlsmv_rotse_GT(*pL[k], *pP[k])
+            R  = dwlsmv_rotse_R(*pL[k], *pP[k], epsv[k])
+            r  = dwlsmv_numrank(R * GT, sv, V)
+            ratio[k] = (sv[1] > 0 ? sv[length(sv)] / sv[1] : 0)
+            if (r < cols(GT)) {
+                s[k] = 2
+            }
+            if (best == 0) {
+                best = k
+            }
+            else if (ratio[k] < ratio[best]) {
+                best = k
+            }
+        }
+    }
+    if (best == 0) {
+        return(J(1, K, 1))
+    }
+    s[best] = 2
+    return(s)
+}
+
+// THE ROUTINE (release D, D12a): every block at once; dwlsmv_m11_efa_se() (K = 1) and
+// dwlsmv_m11_efa_se_mb() (K >= 1) are wrappers of it, so there is one code path.
+//   blocks  K strings, block k's efa() names in its efa() order (its rotated columns' names)
+//   lamns, phins  K Stata names: block k's rotated Lambda (rows its items) and Phi
+//   epsv    K values: the eps each block's rotation USED (dwlsmv_geomin()'s info, column 7)
+//   anchors filled: K strings, block k's anchor items where its status is 6, else ""
+//   cnd     filled: the condition number of the joint bordered matrix, .a if not reached
+// Returns s, 1 x K, block k's status in dwlsmv_m11_efa_se()'s codes. Fit-level codes are repeated in
+// every block: 1 (rank: the chart's (i) with no block's (ii)), 3 (a missing
+// value in the unrotated e(V)), and 2 when Delta*, Delta_E or W hold a missing value. Block-level codes
+// are set in the blocks they concern only, every other block 0: 6 (the chart's (i) and block k's own
+// anchor submatrix A_1^(k)), 2 (block k's R_k G_T,k singular, which the joint A3.2 cut finds and
+// dwlsmv_m11_efa_se_degen() places, or a missing value in its own R_k or chain).
+// vrn is filled only when every block is 0 (G-degen: any failure withholds the whole e(V)).
+real rowvector dwlsmv_m11_efa_se_core(string scalar bn, string scalar vn, string scalar canon,
+                                      string scalar rbn, string rowvector lamns,
+                                      string rowvector phins, string scalar vrn,
+                                      string rowvector blocks, real rowvector epsv,
+                                      string rowvector anchors, real scalar cnd)
 {
     struct dwlsmv_stage1 scalar st
     struct dwlsmv_parmap scalar par
     struct dwlsmv_statmap vector maps
-    string rowvector lines, fac, ind, lab, blk, outf, bi
+    string rowvector lines, fac, ind, outf, lab, blk, bi, lab2, blk2
     string colvector s1, s2
     string matrix stp, rst
-    real rowvector b, rb, isb
-    real matrix A, A1, L, Phi, Vu, ACOVu, Vs, Vg, Ds, R, J0, Jm, Jf, Minv, Mm, Pi, DE, H, Yt, DB, DP
-    real matrix Brot, Prot, o
-    real colvector kind, ri, rmap, rkind, tcol, acol, uc, pidx, cidx, sel, oth, vals, w, ix, theta, c38
-    real scalar i, j, k, l, g, c, q, t, m, no, p, nth, na, nr, nb, nstar, eps, ok, ratio, cnd, chart
-    real scalar mc
-    pointer() scalar pJ, pH
+    real rowvector b, rb, blkof, mv, pv, s, chart, nyv
+    real matrix A, L, Phi, Vu, Vs, Vg, Ds, R, Rk, J0, Jm, Jf, DE, Yt, DB, DP, DC, DX, pidx, Pkl, Brot, Prot, Crot
+    real matrix Minv, Mm, Pi, H, Hall, A1
+    real colvector kind, bk, bl, ri, rmap, rkind, tcol, acol, uc, cidx, sel, oth, vals, w, ix, theta
+    real colvector c38, ckl, cv
+    real scalar K, k, l, i, j, c, q, t, g, nth, nb, nr, no, ok, ratio, mc, ny, r0, c0, rr, ss, f, na
+    pointer() rowvector pA, pL, pP, pVs, pJ0, pJf, pMinv, pMm, pPi, pH
+    pointer() rowvector pLab, pBlk, pBi
+    pointer() rowvector pAcol, pUc
+    pointer() scalar pxJ, pxH
 
-    st_local("rot_anchors", "")
+    K = cols(blocks)
+    if (K < 1 | cols(lamns) != K | cols(phins) != K | cols(epsv) != K) {
+        _error(3498, "dwlsmv: internal error, the block arguments do not conform (efa_se)")
+    }
+    anchors = J(1, K, "")
+    cnd     = .a
     st    = *findexternal("dwlsmv_m11_st")
     lines = select(tokens(canon, ";"), tokens(canon, ";") :!= ";")
     fac   = tokens(substr(lines[1], 8, .))
     ind   = tokens(substr(lines[2], 5, .))
-    lab   = tokens(efalist)
     b     = st_matrix(bn)
     stp   = st_matrixcolstripe(bn)
     rb    = st_matrix(rbn)
     rst   = st_matrixcolstripe(rbn)
-    eps   = strtoreal(st_local("rot_eps"))
-    L     = st_matrix(lamn)
-    Phi   = st_matrix(phin)
     nb    = cols(b)
     nr    = cols(rb)
-
-    // the block (the factors of efa(), in the factor line's order) and the outside factors
-    isb = J(1, cols(fac), 0)
-    for (k = 1; k <= cols(fac); k++) {
-        isb[k] = anyof(lab, fac[k])
-    }
-    // select() returns 0 x 0 when nothing is selected (seen 2026-12-07 at m = 1, a pure block):
-    // keep both as row vectors
-    blk  = J(1, 0, "")
-    outf = J(1, 0, "")
-    for (k = 1; k <= cols(fac); k++) {
-        if (isb[k]) {
-            blk = blk, fac[k]
-        }
-        else {
-            outf = outf, fac[k]
-        }
-    }
-    m    = cols(blk)
-    no   = cols(outf)
-    if (m < 1) {
-        _error(3498, "dwlsmv: internal error, the EFA block has no factor (efa_se)")
-    }
-    if (cols(L) != m | rows(Phi) != m | cols(Phi) != m | missing(eps) | rows(stp) != nb | rows(rst) != nr) {
+    if (rows(stp) != nb | rows(rst) != nr) {
         _error("dwlsmv: internal error, the rotated solution does not conform (efa_se)")
     }
 
-    // every column of bn by class; the block items (a loading row on the first block factor), in the
-    // indicator line's order
-    kind = dwlsmv_m11_efa_se_kind(stp, ind, fac, blk, outf, s1, s2, ri)
-    bi   = J(1, 0, "")
-    for (j = 1; j <= cols(ind); j++) {
-        if (any((kind :== 1) :& (stp[., 1] :== ind[j]) :& (s1 :== blk[1]))) {
-            bi = bi, ind[j]
+    // the blocks: block k's factors in the factor line's order (blk, the echelon anchors' order) and
+    // in its efa() order (lab, its rotated columns' names); a factor is in at most one block
+    blkof = J(1, cols(fac), 0)
+    pLab  = J(1, K, NULL)
+    pBlk  = J(1, K, NULL)
+    mv    = J(1, K, 0)
+    for (k = 1; k <= K; k++) {
+        lab = tokens(blocks[k])
+        for (j = 1; j <= cols(lab); j++) {
+            f = dwlsmv_m11_efa_pos(fac, lab[j])
+            if (f == 0) {
+                _error(3498, "dwlsmv: internal error, an efa() factor is not in the factor line (efa_se)")
+            }
+            if (blkof[f] != 0) {
+                _error(3498, "dwlsmv: internal error, a factor is in two efa() blocks (efa_se)")
+            }
+            blkof[f] = k
         }
-    }
-    p = cols(bi)
-    if (rows(L) != p | p < m) {
-        _error("dwlsmv: internal error, the rotated solution does not conform (efa_se)")
-    }
-
-    // the unrotated A (Phi = I) from bn's block loadings, as dwlsmv_m11_efa_rotate() reads it
-    A = J(p, m, .)
-    for (i = 1; i <= nb; i++) {
-        if (kind[i] == 1) {
-            j = dwlsmv_m11_efa_pos(bi, stp[i, 1])
-            k = dwlsmv_m11_efa_pos(blk, s1[i])
-            if (j > 0 & k > 0) {
-                A[j, k] = b[i]
+        // select() returns 0 x 0 when nothing is selected (seen 2026-12-07 at m = 1, a pure block):
+        // keep every list a row vector
+        blk = J(1, 0, "")
+        for (f = 1; f <= cols(fac); f++) {
+            if (blkof[f] == k) {
+                blk = blk, fac[f]
             }
         }
+        pLab[k] = dwlsmv_m11_efa_se_cp(lab)
+        pBlk[k] = dwlsmv_m11_efa_se_cp(blk)
+        mv[k]   = cols(blk)
+        if (mv[k] < 1) {
+            _error(3498, "dwlsmv: internal error, the EFA block has no factor (efa_se)")
+        }
     }
-    if (missing(A)) {
-        _error("dwlsmv: internal error, a loading of the EFA block is not in e(b) (efa_se)")
+    outf = J(1, 0, "")
+    for (f = 1; f <= cols(fac); f++) {
+        if (blkof[f] == 0) {
+            outf = outf, fac[f]
+        }
+    }
+    no = cols(outf)
+
+    // every column of bn by class; per block its items (a loading row on its first factor, in the
+    // indicator line's order), its rotated Lambda and Phi, and the unrotated A (Phi = I)
+    kind = dwlsmv_m11_efa_se_kind(stp, ind, fac, blkof, outf, bk, bl, s1, s2, ri)
+    pA   = J(1, K, NULL)
+    pL   = J(1, K, NULL)
+    pP   = J(1, K, NULL)
+    pBi  = J(1, K, NULL)
+    pv   = J(1, K, 0)
+    for (k = 1; k <= K; k++) {
+        blk = *pBlk[k]
+        bi  = J(1, 0, "")
+        for (j = 1; j <= cols(ind); j++) {
+            if (any((kind :== 1) :& (stp[., 1] :== ind[j]) :& (s1 :== blk[1]))) {
+                bi = bi, ind[j]
+            }
+        }
+        L   = st_matrix(lamns[k])
+        Phi = st_matrix(phins[k])
+        if (cols(L) != mv[k] | rows(Phi) != mv[k] | cols(Phi) != mv[k] | missing(epsv[k]) |
+            rows(L) != cols(bi) | cols(bi) < mv[k]) {
+            _error("dwlsmv: internal error, the rotated solution does not conform (efa_se)")
+        }
+        A = J(cols(bi), mv[k], .)
+        for (i = 1; i <= nb; i++) {
+            if (kind[i] == 1 & bk[i] == k) {
+                j = dwlsmv_m11_efa_pos(bi, stp[i, 1])
+                f = dwlsmv_m11_efa_pos(blk, s1[i])
+                if (j > 0 & f > 0) {
+                    A[j, f] = b[i]
+                }
+            }
+        }
+        if (missing(A)) {
+            _error("dwlsmv: internal error, a loading of the EFA block is not in e(b) (efa_se)")
+        }
+        pBi[k] = dwlsmv_m11_efa_se_cp(bi)
+        pv[k]  = cols(bi)
+        pA[k]  = dwlsmv_m11_efa_se_cp(A)
+        pL[k]  = dwlsmv_m11_efa_se_cp(L)
+        pP[k]  = dwlsmv_m11_efa_se_cp(Phi)
     }
 
     // each rbn column is a bn column of the same name (the rotated e(b) renames nothing)
@@ -353,53 +585,66 @@ real scalar dwlsmv_m11_efa_se(string scalar bn, string scalar vn, string scalar 
         }
     }
 
-    // ---- theta_u = (tau, a) by name --------------------------------------------------
-    tcol = selectindex(kind :== 5)
-    nth  = rows(tcol)
-    acol = J(0, 1, .)
-    for (j = 1; j <= m; j++) {
-        for (i = j; i <= p; i++) {
-            ix = selectindex((kind :== 1) :& (stp[., 1] :== bi[i]) :& (stp[., 2] :== blk[j]))
-            if (length(ix) != 1) {
-                _error("dwlsmv: internal error, a free loading is not unique in e(b) (efa_se)")
+    // ---- theta_u per block = (tau, a_k) by name ------------------------------------------
+    tcol  = selectindex(kind :== 5)
+    nth   = rows(tcol)
+    pAcol = J(1, K, NULL)
+    pUc   = J(1, K, NULL)
+    for (k = 1; k <= K; k++) {
+        blk  = *pBlk[k]
+        bi   = *pBi[k]
+        acol = J(0, 1, .)
+        for (j = 1; j <= mv[k]; j++) {
+            for (i = j; i <= pv[k]; i++) {
+                ix = selectindex((kind :== 1) :& (stp[., 1] :== bi[i]) :& (stp[., 2] :== blk[j]))
+                if (length(ix) != 1) {
+                    _error("dwlsmv: internal error, a free loading is not unique in e(b) (efa_se)")
+                }
+                acol = acol \ ix
             }
-            acol = acol \ ix
         }
+        uc       = tcol \ acol
+        pAcol[k] = dwlsmv_m11_efa_se_cp(acol)
+        pUc[k]   = dwlsmv_m11_efa_se_cp(uc)
     }
-    na    = rows(acol)
-    uc    = tcol \ acol
-    nstar = nth + p * m + m * (m - 1) / 2
 
-    // ---- the permutation from theta* to the posted rotated e(b), for the core columns -------
-    pidx = J(nr, 1, 0)
+    // ---- per block, the permutation from theta*_k to the posted rotated e(b) -------------
+    // pidx[c, k]: rbn column c's position in block k's theta* = (tau, vec Lambda_k, phi_k), 0 if none
+    pidx = J(nr, K, 0)
     for (c = 1; c <= nr; c++) {
         mc = rmap[c]
         if (kind[mc] == 5) {
-            pidx[c] = selectindex(tcol :== mc)
+            for (k = 1; k <= K; k++) {
+                pidx[c, k] = selectindex(tcol :== mc)
+            }
         }
         else if (kind[mc] == 1) {
-            j = dwlsmv_m11_efa_pos(bi, rst[c, 1])
-            k = dwlsmv_m11_efa_pos(lab, rst[c, 2])
-            if (j == 0 | k == 0) {
+            k = bk[mc]
+            j = dwlsmv_m11_efa_pos(*pBi[k], rst[c, 1])
+            f = dwlsmv_m11_efa_pos(*pLab[k], rst[c, 2])
+            if (j == 0 | f == 0) {
                 _error("dwlsmv: internal error, a rotated loading is not in the block (efa_se)")
             }
-            pidx[c] = nth + (k - 1) * p + j
+            pidx[c, k] = nth + (f - 1) * pv[k] + j
         }
         else if (kind[mc] == 7) {
-            j = dwlsmv_m11_efa_pos(lab, s1[mc])
-            k = dwlsmv_m11_efa_pos(lab, s2[mc])
-            if (j == 0 | k == 0) {
+            k = bk[mc]
+            j = dwlsmv_m11_efa_pos(*pLab[k], s1[mc])
+            f = dwlsmv_m11_efa_pos(*pLab[k], s2[mc])
+            if (j == 0 | f == 0) {
                 _error("dwlsmv: internal error, a factor correlation is not in efa() (efa_se)")
             }
-            pidx[c] = nth + p * m + dwlsmv_rotse_phidx(j, k, m)
+            pidx[c, k] = nth + pv[k] * mv[k] + dwlsmv_rotse_phidx(j, f, mv[k])
         }
     }
-    cidx = selectindex(pidx :> 0)
-    if (rows(cidx) != nstar) {
-        _error("dwlsmv: internal error, the rotated e(b) has the wrong size (efa_se)")
-    }
-    if (any(sort(pidx[cidx], 1) :!= (1::nstar))) {
-        _error("dwlsmv: internal error, the rotated e(b) is not a permutation of theta* (efa_se)")
+    for (k = 1; k <= K; k++) {
+        cidx = selectindex(pidx[., k] :> 0)
+        if (rows(cidx) != nth + pv[k] * mv[k] + mv[k] * (mv[k] - 1) / 2) {
+            _error("dwlsmv: internal error, the rotated e(b) has the wrong size (efa_se)")
+        }
+        if (any(sort(pidx[cidx, k], 1) :!= (1::rows(cidx)))) {
+            _error("dwlsmv: internal error, the rotated e(b) is not a permutation of theta* (efa_se)")
+        }
     }
 
     // ---- the echelon table: bn's column i is table row i -----------------------------------
@@ -416,6 +661,24 @@ real scalar dwlsmv_m11_efa_se(string scalar bn, string scalar vn, string scalar 
     if (rows(select(par.fidx, par.free :== 1)) != par.npar) {
         _error("dwlsmv: internal error, the free rows of the table (efa_se)")
     }
+    // block k's anchors are its first m_k items: the loading of anchor i on its j-th factor (j > i, the
+    // factor line's order) is fixed (the echelon's zero), so A_1^(k) is block k's own anchor submatrix
+    // (spec Module 12, Inference: code 6's (ii) reads each block's own A_1^(k); noted 2026-12-17)
+    for (k = 1; k <= K; k++) {
+        blk = *pBlk[k]
+        bi  = *pBi[k]
+        for (i = 1; i <= mv[k]; i++) {
+            for (j = i + 1; j <= mv[k]; j++) {
+                ix = selectindex((kind :== 1) :& (stp[., 1] :== bi[i]) :& (stp[., 2] :== blk[j]))
+                if (length(ix) != 1) {
+                    _error("dwlsmv: internal error, an anchor loading is not unique in e(b) (efa_se)")
+                }
+                if (par.free[ix]) {
+                    _error("dwlsmv: internal error, an echelon anchor loading is free (efa_se)")
+                }
+            }
+        }
+    }
     Vu = st_matrix(vn)
     if (rows(Vu) != nb | cols(Vu) != nb) {
         _error("dwlsmv: internal error, the unrotated e(V) does not match e(b) (efa_se)")
@@ -431,103 +694,183 @@ real scalar dwlsmv_m11_efa_se(string scalar bn, string scalar vn, string scalar 
     DE = dwls_delta(theta, par, maps)
     w  = 1 :/ diagonal(st.Gamma)
     if (missing(DE) | missing(w) | missing(theta)) {
-        return(2)
+        return(J(1, K, 2))
     }
     if (any(w :<= 0)) {
-        return(2)
+        return(J(1, K, 2))
     }
-    A1    = A[|1, 1 \ m, m|]
-    chart = dwlsmv_m11_efa_chart(DE, w, A1)
-    if (chart == 6) {
-        st_local("rot_anchors", invtokens(bi[1..m]))
-        return(6)
+    // (i) is joint (Delta_E of the whole table), (ii) is block k's own: chart[k] is 0 everywhere, or
+    // 1 or 6 everywhere (6 where block k's A_1^(k) is deficient)
+    chart = J(1, K, 0)
+    for (k = 1; k <= K; k++) {
+        A1       = (*pA[k])[|1, 1 \ mv[k], mv[k]|]
+        chart[k] = dwlsmv_m11_efa_chart(DE, w, A1)
     }
-    if (chart == 1) {
-        return(1)
+    if (any(chart :!= 0)) {
+        s = J(1, K, 0)
+        for (k = 1; k <= K; k++) {
+            if (chart[k] == 6) {
+                s[k]       = 6
+                bi         = *pBi[k]
+                anchors[k] = invtokens(bi[1..mv[k]])
+            }
+        }
+        if (all(s :== 0)) {
+            s = J(1, K, 1)
+        }
+        return(s)
     }
 
     // A3.4: a missing value in the unrotated covariance (a singular bread) means no SEs
     if (missing(Vu)) {
-        return(3)
+        return(J(1, K, 3))
     }
-    ACOVu = Vu[uc, uc]
 
     // ---- Delta* at the rotated point, RS7 route 1, over every free rotated column ---------
-    // the rotated value of every row of the table: rbn's by name, the block's variances (fixed) bn's
+    // the rotated value of every row of the table: rbn's by name, the blocks' variances (fixed) bn's.
+    // Columns: thresholds, then block by block its p_k m_k loadings (factor-major, its efa() order) and
+    // its m_k(m_k-1)/2 correlations, then every other free row in table order (Psi_kl included)
     vals = b'
     for (c = 1; c <= nr; c++) {
         vals[rmap[c]] = rb[c]
     }
     sel = selectindex(par.ptype :== 4)
-    for (k = 1; k <= m; k++) {
-        for (j = 1; j <= p; j++) {
-            ix = selectindex((kind :== 1) :& (stp[., 1] :== bi[j]) :& (stp[., 2] :== lab[k]))
-            if (length(ix) != 1) {
-                _error("dwlsmv: internal error, a loading row is not unique in the table (efa_se)")
+    for (k = 1; k <= K; k++) {
+        lab = *pLab[k]
+        bi  = *pBi[k]
+        for (f = 1; f <= mv[k]; f++) {
+            for (j = 1; j <= pv[k]; j++) {
+                ix = selectindex((kind :== 1) :& (stp[., 1] :== bi[j]) :& (stp[., 2] :== lab[f]))
+                if (length(ix) != 1) {
+                    _error("dwlsmv: internal error, a loading row is not unique in the table (efa_se)")
+                }
+                sel = sel \ ix
             }
-            sel = sel \ ix
         }
-    }
-    for (l = 1; l <= m - 1; l++) {
-        for (k = l + 1; k <= m; k++) {
-            ix = selectindex((kind :== 7) :& (((s1 :== lab[l]) :& (s2 :== lab[k])) :|
-                                              ((s1 :== lab[k]) :& (s2 :== lab[l]))))
-            if (length(ix) != 1) {
-                _error("dwlsmv: internal error, a factor covariance row is not unique in the table (efa_se)")
+        for (l = 1; l <= mv[k] - 1; l++) {
+            for (f = l + 1; f <= mv[k]; f++) {
+                ix = selectindex((kind :== 7) :& (((s1 :== lab[l]) :& (s2 :== lab[f])) :|
+                                                  ((s1 :== lab[f]) :& (s2 :== lab[l]))))
+                if (length(ix) != 1) {
+                    _error("dwlsmv: internal error, a factor covariance row is not unique in the table (efa_se)")
+                }
+                sel = sel \ ix
             }
-            sel = sel \ ix
         }
     }
     oth = selectindex((par.free :== 1) :& ((kind :== 2) :| (kind :== 3) :| (kind :== 4) :|
-                                           (kind :== 8) :| (kind :== 9) :| (kind :== 10)))
+                                           (kind :== 8) :| (kind :== 9) :| (kind :== 10) :|
+                                           (kind :== 11) :| (kind :== 12) :| (kind :== 13)))
     sel = sel \ oth
-    if (rows(sel) != par.npar + m * (m - 1)) {
-        _error("dwlsmv: internal error, Delta* does not have n_u + m(m-1) columns (efa_se)")
+    nyv = mv :* (mv :- 1)
+    ny  = sum(nyv)
+    if (rows(sel) != par.npar + ny) {
+        _error("dwlsmv: internal error, Delta* does not have n_u + sum m_k(m_k-1) columns (efa_se)")
     }
     Ds = dwlsmv_delta_cols(vals, par, st.map, sel)
-    R  = (J(m * (m - 1), nth, 0), dwlsmv_rotse_R(L, Phi, eps), J(m * (m - 1), rows(oth), 0))
-    if (missing(Ds) | missing(R)) {
-        return(2)
+    // R = blockdiag(R_1, ..., R_K) on the block columns, zero on tau and the other rows (ES-MB3(a))
+    s  = J(1, K, 0)
+    R  = J(ny, rows(sel), 0)
+    r0 = 0
+    c0 = nth
+    for (k = 1; k <= K; k++) {
+        Rk = dwlsmv_rotse_R(*pL[k], *pP[k], epsv[k])
+        if (missing(Rk)) {
+            s[k] = 2
+        }
+        if (rows(Rk) > 0) {
+            R[|r0 + 1, c0 + 1 \ r0 + rows(Rk), c0 + cols(Rk)|] = Rk
+        }
+        r0 = r0 + nyv[k]
+        c0 = c0 + pv[k] * mv[k] + mv[k] * (mv[k] - 1) / 2
+    }
+    if (missing(Ds)) {
+        return(J(1, K, 2))
+    }
+    if (any(s :!= 0)) {
+        return(s)
     }
 
-    // ---- A3.2: the rank cut on W^1/2 Delta* Z, and the condition number ------------------
+    // ---- A3.2: the rank cut on W^1/2 Delta* Z, and the condition number (joint) ----------
+    // The chart re-check has found Delta_u of full column rank, so a failure here is a singular R_k G_T,k,
+    // a degenerate rotation of block k (RS6(i), ES5(e)(i); ES-MB3(a): R G_T is block diagonal): that block's
+    // code 2, not the model's 1 (G-degen; D15a F1, settled in D15b)
     ok = dwlsmv_rotse_rank(Ds, w, R, ratio, cnd)
-    st_local("rot_cond", strofreal(cnd, "%21.0g"))
     if (!ok) {
-        return(1)
+        return(dwlsmv_m11_efa_se_degen(pL, pP, epsv))
     }
 
-    // ---- the core block: release A's chain on (tau, a) -------------------------------------
-    Vs = dwlsmv_rotse(A, L, Phi, eps, nth, ACOVu, J0)
-    if (missing(Vs)) {
-        return(2)
+    // ---- per block: the core block, release A's chain on (tau, a_k), and its J pieces ------
+    pVs   = J(1, K, NULL)
+    pJ0   = J(1, K, NULL)
+    pJf   = J(1, K, NULL)
+    pMinv = J(1, K, NULL)
+    pMm   = J(1, K, NULL)
+    pPi   = J(1, K, NULL)
+    pH    = J(1, K, NULL)
+    for (k = 1; k <= K; k++) {
+        uc = *pUc[k]
+        J0 = J(0, 0, .)
+        Vs = dwlsmv_rotse(*pA[k], *pL[k], *pP[k], epsv[k], nth, Vu[uc, uc], J0)
+        if (missing(Vs)) {
+            s[k] = 2
+            continue
+        }
+        Minv = dwlsmv_rotse_minv(*pA[k], *pL[k])
+        Mm   = luinv(Minv)
+        Pi   = luinv(*pP[k])
+        H    = dwlsmv_m11_efa_se_H(*pA[k], *pL[k], *pP[k], epsv[k])
+        if (missing(Minv) | missing(Mm) | missing(Pi) | missing(H)) {
+            s[k] = 2
+            continue
+        }
+        pVs[k]   = dwlsmv_m11_efa_se_cp(Vs)
+        pJ0[k]   = dwlsmv_m11_efa_se_cp(J0)
+        pJf[k]   = dwlsmv_m11_efa_se_cp(dwlsmv_rotse_jfull(J0, nth))
+        pMinv[k] = dwlsmv_m11_efa_se_cp(Minv)
+        pMm[k]   = dwlsmv_m11_efa_se_cp(Mm)
+        pPi[k]   = dwlsmv_m11_efa_se_cp(Pi)
+        pH[k]    = dwlsmv_m11_efa_se_cp(H)
+    }
+    if (any(s :!= 0)) {
+        return(s)
     }
 
-    // ---- the rows of J for the whole rotated e(b) -----------------------------------------
-    Minv = dwlsmv_rotse_minv(A, L)
-    Mm   = luinv(Minv)
-    Pi   = luinv(Phi)
-    H    = dwlsmv_m11_efa_se_H(A, L, Phi, eps)
-    if (missing(Minv) | missing(Mm) | missing(Pi) | missing(H)) {
-        return(2)
-    }
-    Jf = dwlsmv_rotse_jfull(J0, nth)
+    // ---- the rows of J for the whole rotated e(b) (ES-MB3(b)) ------------------------------
+    // identity rows; blk_k rows (thresholds through block 1's: every block's are [I, 0]); then per
+    // block its B_oe_k, Psi_e_k_o and B_e_k,o rows; then the Psi_kl and the B_e_k,e_l rows, the only rows
+    // reading two blocks
     Jm = J(nr, nb, 0)
     for (c = 1; c <= nr; c++) {
         mc = rmap[c]
-        if (pidx[c] > 0) {
-            Jm[c, uc'] = Jf[pidx[c], .]
+        if (kind[mc] == 5 | kind[mc] == 1 | kind[mc] == 7) {
+            k  = (kind[mc] == 5 ? 1 : bk[mc])
+            uc = *pUc[k]
+            Jf = *pJf[k]
+            Jm[c, uc'] = Jf[pidx[c, k], .]
         }
         else if (kind[mc] == 2 | kind[mc] == 4 | kind[mc] == 9 | kind[mc] == 10) {
             Jm[c, mc] = 1
         }
     }
 
-    // B_oe* and Psi_oe*: the rotated paths and covariances as the posted values (B*, Psi*)
-    c38 = selectindex((rkind :== 3) :| (rkind :== 8))
-    if (rows(c38) > 0) {
-        Brot = J(no, m, 0)
-        Prot = J(m, no, 0)
+    // B_oe_k*, Psi_oe_k* and B_e_k,o*, block by block with block k's T_k, H_k (ES5(b), ES-MB3(b) 3, 4;
+    // ES-MB6(b) 3 to 5: B_eo* = T_k' B_eo^E moves as Psi_eo* does)
+    for (k = 1; k <= K; k++) {
+        c38 = selectindex(((rkind :== 3) :| (rkind :== 8) :| (rkind :== 12)) :& (bk[rmap] :== k))
+        if (rows(c38) == 0) {
+            continue
+        }
+        lab  = *pLab[k]
+        blk  = *pBlk[k]
+        acol = *pAcol[k]
+        Minv = *pMinv[k]
+        Mm   = *pMm[k]
+        Pi   = *pPi[k]
+        H    = *pH[k]
+        Brot = J(no, mv[k], 0)
+        Prot = J(mv[k], no, 0)
+        Crot = J(mv[k], no, 0)
         for (q = 1; q <= rows(c38); q++) {
             c  = c38[q]
             mc = rmap[c]
@@ -539,40 +882,41 @@ real scalar dwlsmv_m11_efa_se(string scalar bn, string scalar vn, string scalar 
             if (kind[mc] == 3) {
                 Brot[g, l] = rb[c]
             }
+            else if (kind[mc] == 12) {
+                Crot[l, g] = rb[c]
+            }
             else {
                 Prot[l, g] = rb[c]
             }
         }
-        // the direct terms: d B*[g,l] / d B^E[g,k] = (T')^-1 [k,l], d Psi*[l,g] / d Psi^E[g,k] = T'[l,k]
+        // the direct terms: d B*[g,l] / d B^E[g,f] = (T')^-1 [f,l], d Psi*[l,g] / d Psi^E[g,f] = T'[l,f],
+        // d B_eo*[l,g] / d B_eo^E[f,g] = T'[l,f]
         for (q = 1; q <= rows(c38); q++) {
             c  = c38[q]
             mc = rmap[c]
             l  = dwlsmv_m11_efa_pos(lab, s1[mc])
             g  = ri[mc]
-            for (k = 1; k <= m; k++) {
+            for (f = 1; f <= mv[k]; f++) {
                 if (kind[mc] == 3) {
-                    ix = selectindex((kind :== 3) :& (ri :== g) :& (s1 :== blk[k]))
+                    ix = selectindex((kind :== 3) :& (ri :== g) :& (s1 :== blk[f]))
                     if (length(ix) == 1) {
-                        Jm[c, ix] = Minv[k, l]
+                        Jm[c, ix] = Minv[f, l]
                     }
                 }
                 else {
-                    ix = selectindex((kind :== 8) :& (ri :== g) :& (s1 :== blk[k]))
+                    ix = selectindex((kind :== kind[mc]) :& (ri :== g) :& (s1 :== blk[f]))
                     if (length(ix) == 1) {
-                        Jm[c, ix] = Mm[l, k]
+                        Jm[c, ix] = Mm[l, f]
                     }
                 }
             }
         }
-        // the a columns, through Y: dY = -H da, one column t at a time
-        o = dwlsmv_rotse_off(m)
-        for (t = 1; t <= na; t++) {
-            Yt = J(m, m, 0)
-            for (q = 1; q <= rows(o); q++) {
-                Yt[o[q, 1], o[q, 2]] = -H[q, t]
-            }
+        // the a_k columns, through Y_k: dY_k = -H_k da_k, one column t at a time
+        for (t = 1; t <= rows(acol); t++) {
+            Yt = dwlsmv_m11_efa_se_Y(H, t, mv[k])
             DB = -(Brot * Yt') * Pi
             DP = (Prot' * Pi) * Yt
+            DC = (Crot' * Pi) * Yt
             for (q = 1; q <= rows(c38); q++) {
                 c  = c38[q]
                 mc = rmap[c]
@@ -581,6 +925,9 @@ real scalar dwlsmv_m11_efa_se(string scalar bn, string scalar vn, string scalar 
                 if (kind[mc] == 3) {
                     Jm[c, acol[t]] = DB[g, l]
                 }
+                else if (kind[mc] == 12) {
+                    Jm[c, acol[t]] = DC[g, l]
+                }
                 else {
                     Jm[c, acol[t]] = DP[g, l]
                 }
@@ -588,23 +935,224 @@ real scalar dwlsmv_m11_efa_se(string scalar bn, string scalar vn, string scalar 
         }
     }
 
-    // ---- J Vu J', symmetrized; the core block is release A's, bit for bit ------------------
+    // Psi_kl* = T_k' Psi_kl^E T_l (ES-MB3(b) 5): dPsi_kl* = T_k' dPsi_kl^E T_l + Y_k' Phi_kk^-1 Psi_kl*
+    // + Psi_kl* Phi_ll^-1 Y_l, with T' = Mm (rows: efa() order, columns: factor line order)
+    for (k = 1; k <= K - 1; k++) {
+        for (l = k + 1; l <= K; l++) {
+            ckl = selectindex((rkind :== 11) :& (bk[rmap] :== k) :& (bl[rmap] :== l))
+            if (rows(ckl) == 0) {
+                continue
+            }
+            lab  = *pLab[k]
+            blk  = *pBlk[k]
+            lab2 = *pLab[l]
+            blk2 = *pBlk[l]
+            Pkl  = J(mv[k], mv[l], 0)
+            for (q = 1; q <= rows(ckl); q++) {
+                c  = ckl[q]
+                mc = rmap[c]
+                rr = dwlsmv_m11_efa_pos(lab, s1[mc])
+                ss = dwlsmv_m11_efa_pos(lab2, s2[mc])
+                if (rr == 0 | ss == 0) {
+                    _error("dwlsmv: internal error, a cross-block covariance is not placed (efa_se)")
+                }
+                Pkl[rr, ss] = rb[c]
+            }
+            for (q = 1; q <= rows(ckl); q++) {
+                c  = ckl[q]
+                mc = rmap[c]
+                rr = dwlsmv_m11_efa_pos(lab, s1[mc])
+                ss = dwlsmv_m11_efa_pos(lab2, s2[mc])
+                // the direct term, over every Psi_kl^E coordinate: T_k[i,rr] T_l[j,ss]
+                for (i = 1; i <= mv[k]; i++) {
+                    for (j = 1; j <= mv[l]; j++) {
+                        ix = selectindex((kind :== 11) :& (s1 :== blk[i]) :& (s2 :== blk2[j]))
+                        if (length(ix) == 1) {
+                            Jm[c, ix] = (*pMm[k])[rr, i] * (*pMm[l])[ss, j]
+                        }
+                    }
+                }
+                // block k's a columns through Y_k, block l's through Y_l
+                acol = *pAcol[k]
+                for (t = 1; t <= rows(acol); t++) {
+                    Yt = dwlsmv_m11_efa_se_Y(*pH[k], t, mv[k])
+                    DX = (Yt' * (*pPi[k])) * Pkl
+                    Jm[c, acol[t]] = DX[rr, ss]
+                }
+                acol = *pAcol[l]
+                for (t = 1; t <= rows(acol); t++) {
+                    Yt = dwlsmv_m11_efa_se_Y(*pH[l], t, mv[l])
+                    DX = (Pkl * (*pPi[l])) * Yt
+                    Jm[c, acol[t]] = DX[rr, ss]
+                }
+            }
+        }
+    }
+
+    // B_kl* = T_k' B_kl^E (T_l')^-1 (ES-MB6(b) 6), block k predicted by block l, either one the earlier:
+    // dB_kl* = T_k' dB_kl^E (T_l')^-1 + Y_k' Psi_kk^-1 B_kl* - B_kl* Y_l' Psi_ll^-1, (T_l')^-1 = Minv_l (rows: factor line
+    // order, columns: efa() order)
+    for (k = 1; k <= K; k++) {
+        for (l = 1; l <= K; l++) {
+            cv = selectindex((rkind :== 13) :& (bk[rmap] :== k) :& (bl[rmap] :== l))
+            if (rows(cv) == 0) {
+                continue
+            }
+            lab  = *pLab[k]
+            blk  = *pBlk[k]
+            lab2 = *pLab[l]
+            blk2 = *pBlk[l]
+            Pkl  = J(mv[k], mv[l], 0)
+            for (q = 1; q <= rows(cv); q++) {
+                c  = cv[q]
+                mc = rmap[c]
+                rr = dwlsmv_m11_efa_pos(lab, s1[mc])
+                ss = dwlsmv_m11_efa_pos(lab2, s2[mc])
+                if (rr == 0 | ss == 0) {
+                    _error("dwlsmv: internal error, a path between two blocks is not placed (efa_se)")
+                }
+                Pkl[rr, ss] = rb[c]
+            }
+            for (q = 1; q <= rows(cv); q++) {
+                c  = cv[q]
+                mc = rmap[c]
+                rr = dwlsmv_m11_efa_pos(lab, s1[mc])
+                ss = dwlsmv_m11_efa_pos(lab2, s2[mc])
+                for (i = 1; i <= mv[k]; i++) {
+                    for (j = 1; j <= mv[l]; j++) {
+                        ix = selectindex((kind :== 13) :& (s1 :== blk[i]) :& (s2 :== blk2[j]))
+                        if (length(ix) == 1) {
+                            Jm[c, ix] = (*pMm[k])[rr, i] * (*pMinv[l])[j, ss]
+                        }
+                    }
+                }
+                acol = *pAcol[k]
+                for (t = 1; t <= rows(acol); t++) {
+                    Yt = dwlsmv_m11_efa_se_Y(*pH[k], t, mv[k])
+                    DX = (Yt' * (*pPi[k])) * Pkl
+                    Jm[c, acol[t]] = DX[rr, ss]
+                }
+                acol = *pAcol[l]
+                for (t = 1; t <= rows(acol); t++) {
+                    Yt = dwlsmv_m11_efa_se_Y(*pH[l], t, mv[l])
+                    DX = -(Pkl * Yt') * (*pPi[l])
+                    Jm[c, acol[t]] = DX[rr, ss]
+                }
+            }
+        }
+    }
+
+    // ---- J Vu J', symmetrized; each block's core is release A's, bit for bit --------------
     Vg = Jm * Vu * Jm'
     Vg = (Vg + Vg') / 2
-    Vg[cidx, cidx] = Vs[pidx[cidx], pidx[cidx]]
-
-    pJ = findexternal("dwlsmv_m11_efa_J")
-    if (pJ != NULL) {
-        *pJ = Jm
+    for (k = 1; k <= K; k++) {
+        cidx = selectindex(pidx[., k] :> 0)
+        Vs   = *pVs[k]
+        Vg[cidx, cidx] = Vs[pidx[cidx, k], pidx[cidx, k]]
     }
-    pH = findexternal("dwlsmv_m11_efa_H")
-    if (pH != NULL) {
-        *pH = H
+
+    pxJ = findexternal("dwlsmv_m11_efa_J")
+    if (pxJ != NULL) {
+        *pxJ = Jm
+    }
+    pxH = findexternal("dwlsmv_m11_efa_H")
+    if (pxH != NULL) {
+        // K = 1: H itself; K > 1: blockdiag(H_1, ..., H_K), rows y_1..y_K, columns a_1..a_K
+        if (K == 1) {
+            *pxH = *pH[1]
+        }
+        else {
+            na = 0
+            for (k = 1; k <= K; k++) {
+                na = na + rows(*pAcol[k])
+            }
+            Hall = J(ny, na, 0)
+            r0   = 0
+            c0   = 0
+            for (k = 1; k <= K; k++) {
+                H = *pH[k]
+                if (rows(H) > 0) {
+                    Hall[|r0 + 1, c0 + 1 \ r0 + rows(H), c0 + cols(H)|] = H
+                }
+                r0 = r0 + nyv[k]
+                c0 = c0 + rows(*pAcol[k])
+            }
+            *pxH = Hall
+        }
     }
     st_matrix(vrn, Vg)
     st_matrixcolstripe(vrn, rst)
     st_matrixrowstripe(vrn, rst)
-    return(0)
+    return(s)
+}
+
+// One block: release C's interface (dwlsmv.ado; every single-block test), through the routine above.
+// Reads the local rot_eps (the eps the rotation used); sets rot_anchors and, when the bordered system
+// was reached, rot_cond. Returns the block's status.
+real scalar dwlsmv_m11_efa_se(string scalar bn, string scalar vn, string scalar canon,
+                              string scalar rbn, string scalar lamn, string scalar phin,
+                              string scalar vrn, string scalar efalist)
+{
+    string rowvector anc
+    real rowvector s
+    real scalar cnd
+
+    st_local("rot_anchors", "")
+    anc = J(1, 1, "")
+    cnd = .a
+    s   = dwlsmv_m11_efa_se_core(bn, vn, canon, rbn, (lamn), (phin), vrn,
+                                 (invtokens(tokens(efalist))), (strtoreal(st_local("rot_eps"))), anc, cnd)
+    if (cnd != .a) {
+        st_local("rot_cond", strofreal(cnd, "%21.0g"))
+    }
+    st_local("rot_anchors", anc[1])
+    return(s[1])
+}
+
+// Several blocks (release D, D12a; called by dwlsmv.ado for every K >= 1 since D12b; predicted blocks D13b).
+//   blocks   the block list "F1 F2 | F3 F4" (dwlsmv_m11_efa_rotate_mb()'s)
+//   lamstem, phistem   block k's Lambda and Phi are the Stata matrices lamstem<k>, phistem<k>
+//   infon    dwlsmv_m11_efa_rotate_mb()'s info (K x 8): column 7 is the eps each block's rotation used
+// Sets the locals rot_se_status (K codes in block order, dwlsmv_m11_efa_se()'s), rot_anchors_b<k> (block
+// k's anchor items under code 6, else empty) and rot_cond (the joint bordered matrix's condition number,
+// "." if not reached: one value, the same for every block). Fills vrn only when every block's status is
+// 0. Returns 0 if vrn is filled, 1 if the whole e(V) is withheld.
+real scalar dwlsmv_m11_efa_se_mb(string scalar bn, string scalar vn, string scalar canon,
+                                 string scalar rbn, string scalar lamstem, string scalar phistem,
+                                 string scalar vrn, string scalar blocks, string scalar infon)
+{
+    string rowvector blk, lamns, phins, anc
+    real rowvector s, epsv
+    real matrix info
+    real scalar k, K, cnd
+
+    blk  = dwlsmv_m11_efa_blocklist(blocks)
+    K    = cols(blk)
+    info = st_matrix(infon)
+    if (rows(info) != K | cols(info) < 7) {
+        _error(3498, "dwlsmv: internal error, the rotation info does not match the blocks (efa_se)")
+    }
+    epsv  = info[., 7]'
+    lamns = J(1, K, "")
+    phins = J(1, K, "")
+    for (k = 1; k <= K; k++) {
+        lamns[k] = lamstem + strofreal(k)
+        phins[k] = phistem + strofreal(k)
+        st_local("rot_anchors_b" + strofreal(k), "")
+    }
+    st_local("rot_se_status", "")
+    st_local("rot_cond", ".")
+    anc = J(1, K, "")
+    cnd = .a
+    s   = dwlsmv_m11_efa_se_core(bn, vn, canon, rbn, lamns, phins, vrn, blk, epsv, anc, cnd)
+    st_local("rot_se_status", invtokens(strofreal(s)))
+    for (k = 1; k <= K; k++) {
+        st_local("rot_anchors_b" + strofreal(k), anc[k])
+    }
+    if (cnd != .a) {
+        st_local("rot_cond", strofreal(cnd, "%21.0g"))
+    }
+    return(any(s :!= 0))
 }
 
 end

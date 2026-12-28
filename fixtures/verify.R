@@ -69,6 +69,8 @@
 #                                  99s_lavaan_second_order.R       (optional)
 #   fixtures/MANIFEST_lavaan_srmr.json  lavaan SRMR and normalized residuals,
 #                                  99t_lavaan_srmr.R               (optional)
+#   fixtures/MANIFEST_efa_start_ref.json  tier 1, the start of an efa() block,
+#                                  gen_efa_start_ref.R             (optional)
 #   fixtures/MANIFEST_rescov.json  residual covariances: data, lavaan, tier-1 sigma/Delta,
 #                                  gen_rescov.R                    (optional)
 #   fixtures/MANIFEST_rescov_std.json  lavaan standardized solution, rescov P4/P5,
@@ -83,6 +85,12 @@
 #                                  gen_esem_mplus.R                         (optional)
 #   fixtures/MANIFEST_lavaan_esem_std.json  lavaan 0.7-3 standardized single-block ESEM
 #                                  references, gen_esem_std_lavaan.R        (optional)
+#   fixtures/MANIFEST_esem_mb_data.json  tier 1, multi-block ESEM data, cases mbf, mbz,
+#                                  mbi, mbr, mbp, mbc, mbo, mbg, gen_esem_mb_data.R (optional)
+#   fixtures/MANIFEST_lavaan_esem_mb.json  lavaan 0.7-3 multi-block ESEM references, the same
+#                                  eight cases, gen_esem_mb_lavaan.R           (optional)
+#   fixtures/MANIFEST_mplus_esem_mb.json  Mplus 8.10 multi-block ESEM references (tier 3),
+#                                  the same eight cases, gen_esem_mb_mplus.R   (optional)
 #
 # Tiers 2 and 3 are optional because they need lavaan and Mplus respectively,
 # and the whole point of the tier split is that tier 1 regenerates on any
@@ -260,6 +268,8 @@ optional <- list(
        gen = "gen_rescov_fitidx.R"),
   list(file = "MANIFEST_mi.json", label = "modification indices: tier-1 base-R and lavaan values (Module 12)",
        gen = "gen_mi.R"),
+  list(file = "MANIFEST_efa_start_ref.json", label = "tier 1: start loadings of an efa() block (D14e)",
+       gen = "gen_efa_start_ref.R"),
   # Release C (C4, 2026-12-04): single-block ordinal ESEM, tier 1 data then lavaan 0.7-3. Own manifests.
   list(file = "MANIFEST_esem_data.json", label = "tier 1: single-block ESEM data (cases i, ii, iii, iv, sh, rc)",
        gen = "gen_esem_data.R"),
@@ -269,7 +279,18 @@ optional <- list(
        gen = "gen_esem_mplus.R"),
   # Release C (C8, session 20, 2026-12-10): lavaan 0.7-3 std.all solution and its covariance, same six cases.
   list(file = "MANIFEST_lavaan_esem_std.json", label = "lavaan single-block ESEM standardized references (release C, C8)",
-       gen = "gen_esem_std_lavaan.R")
+       gen = "gen_esem_std_lavaan.R"),
+  # Release D (D8, 2026-12-17): multi-block ordinal ESEM, tier-1 data and population values.
+  list(file = "MANIFEST_esem_mb_data.json",
+       label = "tier 1: multi-block ESEM data (cases mbf, mbz, mbi, mbr, mbp, mbc, mbo, mbg)",
+       gen = "gen_esem_mb_data.R"),
+  # Release D (D9, 2026-12-17): lavaan 0.7-3 and Mplus 8.10 references for the eight multi-block cases.
+  list(file = "MANIFEST_lavaan_esem_mb.json",
+       label = "lavaan multi-block ESEM references (release D, D9)",
+       gen = "gen_esem_mb_lavaan.R"),
+  list(file = "MANIFEST_mplus_esem_mb.json",
+       label = "tier 3: Mplus 8.10 multi-block ESEM references (release D, D9)",
+       gen = "gen_esem_mb_mplus.R")
 )
 
 for (t in optional) {

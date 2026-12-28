@@ -195,23 +195,31 @@ void dwlsmv_fit_stack(struct dwlsmv_stage1 vector sts,
 // Relative = check 6's unit, max_j |d_j| / (1 + |theta_j|). It stops after a
 // step <= 1e-11, or after 20 steps (constants chosen after measuring: polish
 // P0). The adopted rule also stops once a step <= tau_f fails to halve; with
-// tau_f = tau_p = 1e-11 that test can never fire first, so it is not coded. It is
-// ABANDONED, theta left exactly as passed, when a step cannot be computed
-// (missing), the first step exceeds 1e-6, or a step grows while above 1e-11.
-// theta is filled by reference. Returns (status, steps, last relative step):
-// status 0 stopped by the threshold, 2 at the cap (theta kept; 1 unused),
-// -1/-2/-3 abandoned as above. An evaluator that aborts still aborts.
+// tau_f = tau_p = 1e-11 that test can never fire first, so it is not coded.
+// When it cannot finish it KEEPS ITS PROGRESS (owner, 2026-12-21;
+// E-014). A step's size belongs to the iterate it is
+// computed at, so the best iterate is the one with the smallest step still to take:
+//   -3  a step grows while above 1e-11: theta is the iterate before the last, whose
+//       step was the smallest. Growth at the second step leaves theta as passed.
+//   -2  the first step exceeds 1e-5 (chosen after measuring: keep/count.md), or it
+//       exceeds 1e-6 and the second step is not smaller: theta exactly as passed.
+//   -1  a step cannot be computed (missing): theta exactly as passed.
+// theta is filled by reference. Returns (status, steps, last relative step): status
+// 0 stopped by the threshold, 2 at the cap (theta kept; 1 unused), else as above.
+// For -3, steps counts the steps in the theta returned and the last entry is the
+// step still to take there. An evaluator that aborts still aborts.
 real rowvector dwlsmv_polish(real colvector s, real colvector w,
                              struct dwlsmv_parmap  scalar par,
                              struct dwlsmv_statmap vector maps,
                              real colvector theta)
 {
-    real colvector th, d
+    real colvector th, back, d
     real rowvector g
     real matrix H
     real scalar v, k, rel, prev
 
     th   = theta
+    back = theta
     prev = .
     rel  = .
     for (k = 1; k <= 20; k++) {
@@ -221,13 +229,18 @@ real rowvector dwlsmv_polish(real colvector s, real colvector w,
             return((-1, k - 1, prev))
         }
         rel = max(abs(d) :/ (1 :+ abs(th)))
-        if (k == 1 & rel > 1e-6) {
+        if (k == 1 & rel > 1e-5) {
             return((-2, 0, rel))
         }
-        if (k >= 2 & rel > prev & rel > 1e-11) {
-            return((-3, k - 1, rel))
+        if (k == 2 & prev > 1e-6 & rel >= prev) {
+            return((-2, 0, prev))
         }
-        th = th + d
+        if (k >= 2 & rel > prev & rel > 1e-11) {
+            theta = back
+            return((-3, k - 2, prev))
+        }
+        back = th
+        th   = th + d
         if (rel <= 1e-11) {
             theta = th
             return((0, k, rel))
@@ -267,8 +280,8 @@ struct dwlsmv_fit scalar dwlsmv_fit_from(struct dwlsmv_stage1 vector sts,
                            "d2", "nr", 300, th, fm, it)
 
     // The post-convergence polish, only after a converged run (spec Module 7).
-    // converged and iterations stay optimize()'s; an abandoned polish leaves
-    // th exactly as optimize() returned it.
+    // converged and iterations stay optimize()'s. A polish that cannot finish
+    // leaves th at its best iterate, or exactly as optimize() returned it.
     if (conv) {
         (void) dwlsmv_polish(s, w, par, maps, th)
     }
@@ -320,23 +333,14 @@ struct dwlsmv_fit scalar dwlsmv_fit_retry(struct dwlsmv_stage1 vector sts,
     return(f)
 }
 
-// The checks, the table's starts and the ULS point (spec Section 5, Module 7).
-void dwlsmv_fit_uls(struct dwlsmv_stage1 vector sts,
-                    struct dwlsmv_parmap  scalar par,
-                    real colvector start, real colvector thu)
+// The vector the optimizer starts from: par.value over the free rows, and the
+// start of an item-anchored higher-order factor's paths. The one place it is
+// built, for ULS here and for the rank check of an efa() block's start
+// (dwlsmv_efa_start()), so the two cannot differ (D14e, owner 2026-12-24).
+real colvector dwlsmv_fit_start(struct dwlsmv_parmap scalar par)
 {
-    struct dwlsmv_statmap vector maps
-    real colvector s, w
-    real scalar i, fu, iu, N
-
-    if (length(sts) < 1) {
-        _error("dwls_fit: no Stage 1 result was passed")
-    }
-    if (length(sts) > 1) {
-        dwlsmv_mg_check(par, length(sts), "dwls_fit")
-    }
-    dwlsmv_fit_stack(sts, s, w, N, maps, 1)
-    (void) dwlsmv_cx1_check(par, maps, "dwls_fit")
+    real colvector start
+    real scalar i
 
     start = J(par.npar, 1, .)
     for (i = 1; i <= par.nall; i++) {
@@ -349,9 +353,32 @@ void dwlsmv_fit_uls(struct dwlsmv_stage1 vector sts,
     }
 
     // An item-anchored higher-order factor's paths start at 0.7, not at Module
-    // 3's 0 (spec Module 7; owner 2026-11-20, A-R; @sec-so-hof). After the rank
-    // check, so par.value is untouched; the retry's second start inherits it.
+    // 3's 0 (spec Module 7; owner 2026-11-20, A-R; @sec-so-hof). par.value is
+    // untouched and Module 3's rank check has already run; the retry's second start
+    // inherits it, and the rank check of an efa() block's start is made after it.
     (void) dwlsmv_hof_start(par, start)
+    return(start)
+}
+
+// The checks, the table's starts and the ULS point (spec Section 5, Module 7).
+void dwlsmv_fit_uls(struct dwlsmv_stage1 vector sts,
+                    struct dwlsmv_parmap  scalar par,
+                    real colvector start, real colvector thu)
+{
+    struct dwlsmv_statmap vector maps
+    real colvector s, w
+    real scalar fu, iu, N
+
+    if (length(sts) < 1) {
+        _error("dwls_fit: no Stage 1 result was passed")
+    }
+    if (length(sts) > 1) {
+        dwlsmv_mg_check(par, length(sts), "dwls_fit")
+    }
+    dwlsmv_fit_stack(sts, s, w, N, maps, 1)
+    (void) dwlsmv_cx1_check(par, maps, "dwls_fit")
+
+    start = dwlsmv_fit_start(par)
 
     // ULS, W = I: starting values only (spec Section 5, Module 7)
     (void) dwlsmv_minimize(s, J(rows(s), 1, 1), par, maps, start,
@@ -359,7 +386,8 @@ void dwlsmv_fit_uls(struct dwlsmv_stage1 vector sts,
 }
 
 // ULS, then DWLS, with no retry: the marker metric's first fit and D11's own
-// unit-variance fit, so that D11 reads and runs as specified (user, 2026-11-01).
+// unit-variance fit, so that D11 reads and runs as specified (user, 2026-11-01);
+// and every fit with an efa() block (0.10.0; owner, 2026-12-24, spec Module 7).
 struct dwlsmv_fit scalar dwlsmv_fit_noretry(struct dwlsmv_stage1 vector sts,
                                             struct dwlsmv_parmap  scalar par)
 {

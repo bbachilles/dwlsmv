@@ -29,7 +29,7 @@
 *!   - e(rank) = n_u (23, 51, 17), columns n* (25, 57, 19)              [counted: A3.14, A3.5]
 *!   - e(V) symmetric, with e(b)'s stripe on both axes                   [counted]
 *!   - the numerical rank of e(V) by the project's one 1e-8 cut = n_u    [counted: A3.5]
-*!   - e(rot_nose) empty, e(rot_cond) finite and positive                [counted: A3.2]
+*!   - e(rot)[b1,nose] 0, e(rot)[b1,cond] finite and positive            [counted: A3.2]
 *!   - lincom, test (single, joint) on ordinary combinations of rotated loadings, against
 *!     answers computed from e(V) in Stata matrices                      [counted: A3.5]
 *!   - replay, estimates store / restore keep e(V)                       [counted]
@@ -51,7 +51,7 @@
 *! harmless to every tolerance here, but a difference above 1e-12 would be a finding.
 *!
 *! Checks:
-*!   1  per case E, F, G: fit, shapes, e(rank), e(rot_nose), e(rot_cond), symmetry, stripes,
+*!   1  per case E, F, G: fit, shapes, e(rank), e(rot)[b1,nose], e(rot)[b1,cond], symmetry, stripes,
 *!      numerical rank
 *!   2  per case: precondition (estimates) and the deciding criterion (SEs, covariances)
 *!   3  per case: lincom and test against answers from e(V); _se[] equals sqrt of the diagonal
@@ -276,7 +276,7 @@ forvalues i = 1/3 {
     tempname b V Vt
     capture confirm matrix e(V)
     if _rc {
-        display as error "test_rotse_post 1 (case `c'): no e(V) posted (e(rot_nose) = '`e(rot_nose)'')"
+        display as error "test_rotse_post 1 (case `c'): no e(V) posted (e(rot)[b1,nose] = " el(e(rot), 1, colnumb(e(rot), "nose")) ")"
         local ++nfail
         continue
     }
@@ -284,8 +284,8 @@ forvalues i = 1/3 {
     matrix `V' = e(V)
     matrix `Vt' = `V''
     local ok = (colsof(`b') == `ns') & (rowsof(`V') == `ns') & (colsof(`V') == `ns')
-    local ok = `ok' & (e(rank) == `nu') & ("`e(rot_nose)'" == "")
-    local ok = `ok' & (e(rot_cond) < .) & (e(rot_cond) > 0)
+    local ok = `ok' & (e(rank) == `nu') & (el(e(rot), 1, colnumb(e(rot), "nose")) == 0)
+    local ok = `ok' & (el(e(rot), 1, colnumb(e(rot), "cond")) < .) & (el(e(rot), 1, colnumb(e(rot), "cond")) > 0)
     local ok = `ok' & ("`: colfullnames `V''" == "`: colfullnames `b''")
     local ok = `ok' & ("`: rowfullnames `V''" == "`: colfullnames `b''")
     local ok = `ok' & (mreldif(`V', `Vt') == 0)
@@ -293,9 +293,9 @@ forvalues i = 1/3 {
     local vrank : word 1 of `shape'
     local vmin  : word 2 of `shape'
     local ok = `ok' & (`vrank' == `nu') & (`vmin' > 0)
-    display as text "  case `c': n* `ns', e(rank) " e(rank) ", numerical rank of e(V) `vrank', cond " %9.3e e(rot_cond) ", min diag `vmin'"
+    display as text "  case `c': n* `ns', e(rank) " e(rank) ", numerical rank of e(V) `vrank', cond " %9.3e el(e(rot), 1, colnumb(e(rot), "cond")) ", min diag `vmin'"
     if !`ok' {
-        display as error "test_rotse_post 1 (case `c'): shape, rank, symmetry, stripes or e(rot_cond) not as specified"
+        display as error "test_rotse_post 1 (case `c'): shape, rank, symmetry, stripes or e(rot)[b1,cond] not as specified"
         local ++nfail
     }
 
@@ -427,22 +427,30 @@ else {
     mata: st_local("sh5", invtokens(strofreal(tpp_vshape(), "%21.0g")))
     local rk5 : word 1 of `sh5'
     display as text "  m = 1: e(V) " rowsof(`V5') " x " colsof(`V5') ", e(rank) " e(rank) ", numerical rank `rk5'"
-    if rowsof(`V5') != 9 | e(rank) != 9 | `rk5' != 9 | mreldif(`V5', `V5t') != 0 | "`e(rot_nose)'" != "" {
+    if rowsof(`V5') != 9 | e(rank) != 9 | `rk5' != 9 | mreldif(`V5', `V5t') != 0 | el(e(rot), 1, colnumb(e(rot), "nose")) != 0 {
         display as error "test_rotse_post 5: m = 1 e(V) not as specified"
         local ++nfail
     }
 }
 
 * ---- 6  the A3.4 path ---------------------------------------------------------------------
-* Case G with its (y1 = 0, y2 = 1) cell deleted (E-109, A4 finding, section 3):
-* lavaan's unrotated fit has a Heywood loading (1.007) there. Which branch dwlsmv reaches is not
-* known to the drafter; each is PRINTED, and the measured one is pinned below:
+* Case F, four factors: the unrotated fit does not converge. Until 0.10.0 this was Case G with its
+* (y1 = 0, y2 = 1) cell deleted; with the new start (D14e) that fit converges, to a Heywood solution
+* (nose 2). Case F at m = 4 is not converged at 6 and 4 processors: CHOSEN AFTER MEASURING
+* (2026-12-24). Each branch is PRINTED, and the measured one is pinned below:
 *   rc 3498           no converged start (A3.4 "unchanged"): nothing posted
-*   rc 0, nose set    A3.4: rotated e(b), no e(V), e(rot_nose) names the reason, header says so
+*   rc 0, nose set    A3.4: rotated e(b), no e(V), e(rot)[b1,nose] names the reason, header says so
 *   rc 0, nose empty  e(V) posted: the A3.4 path was NOT exercised by this data (coverage gap)
-import delimited using "fixtures/data/case_G.csv", clear varnames(1) delimiters(",")
-drop if y1 == 0 & y2 == 1
-capture noisily dwlsmv (F1 F2 -> y1-y6), efa(F1 F2)
+import delimited using "fixtures/data/case_F.csv", clear varnames(1) delimiters(",")
+* the premise first
+capture quietly dwlsmv (F1 F2 F3 F4 -> y1-y9), efa(F1 F2 F3 F4)
+if _rc | e(converged) != 0 {
+    display as error "test_rotse_post 6: premise, Case F m = 4 is not a posted, not converged fit (rc " _rc ")"
+    local ++nfail
+}
+ereturn clear
+* 9 items, 4 categories: 27 thresholds, 36 loadings, 6 correlations = 69 columns; rank 27 + 36 - 6 = 57
+capture noisily dwlsmv (F1 F2 F3 F4 -> y1-y9), efa(F1 F2 F3 F4)
 local rc6 = _rc
 if `rc6' == 3498 {
     display as text "  6: BRANCH rc 3498 (no converged start); the A3.4 posting path is not exercised here"
@@ -454,10 +462,10 @@ if `rc6' == 3498 {
 else if `rc6' == 0 {
     capture confirm matrix e(V)
     local vrc6 = _rc
-    if "`e(rot_nose)'" != "" {
-        display as text "  6: BRANCH rotated e(b) without e(V), e(rot_nose) = `e(rot_nose)'"
+    if el(e(rot), 1, colnumb(e(rot), "nose")) != 0 {
+        display as text "  6: BRANCH rotated e(b) without e(V), e(rot)[b1,nose] = " el(e(rot), 1, colnumb(e(rot), "nose"))
         tpp_run "No standard errors" dwlsmv
-        if `vrc6' != 111 | colsof(e(b)) != 19 | e(rank) != 17 | r(found) != 1 {
+        if `vrc6' != 111 | colsof(e(b)) != 69 | e(rank) != 57 | r(found) != 1 {
             display as error "test_rotse_post 6: A3.4 posting not as specified (e(V) rc `vrc6', e(b) " colsof(e(b)) " columns, e(rank) " e(rank) ", header found " r(found) ")"
             local ++nfail
         }
@@ -465,7 +473,7 @@ else if `rc6' == 0 {
     else {
         display as text "  6: BRANCH e(V) posted; the A3.4 path was NOT exercised by this data"
         if `vrc6' != 0 {
-            display as error "test_rotse_post 6: e(rot_nose) empty but no e(V)"
+            display as error "test_rotse_post 6: e(rot)[b1,nose] 0 but no e(V)"
             local ++nfail
         }
     }
@@ -475,14 +483,19 @@ else {
     local ++nfail
 }
 
-* Pinned, CHOSEN AFTER MEASURING (main session, 2026-11-17, StataMP 18 at 6 and 4 processors):
+* Pinned, CHOSEN AFTER MEASURING (main session, 2026-11-17 on Case G, 2026-12-24 on Case F, StataMP 18 at 6 and 4 processors):
 * this data reaches the A3.4 posting path with e(rot_nose) = unconverged (the unrotated fit does not
 * converge). Any other branch now fails, so the no-e(V) path cannot go unexercised silently.
-if !(`rc6' == 0 & "`e(rot_nose)'" == "unconverged") {
-    display as error "test_rotse_post 6: expected the A3.4 path with e(rot_nose) = unconverged (measured 2026-11-17); got rc `rc6', e(rot_nose) '`e(rot_nose)''"
+* 0.10.0 (D11b): release A's word e(rot_nose) is retired; the pin reads e(rot)'s nose code by name
+* (1 = unconverged), missing when nothing was posted
+local nosec6 = .
+capture local nosec6 = el(e(rot), 1, colnumb(e(rot), "nose"))
+local es6 : e(macros)
+if !(`rc6' == 0 & `nosec6' == 1 & `: list posof "rot_nose" in es6' == 0) {
+    display as error "test_rotse_post 6: expected the A3.4 path with e(rot)[b1,nose] = 1, unconverged, and no e(rot_nose) (measured 2026-12-24); got rc `rc6', nose `nosec6'"
     local ++nfail
 }
-* session 15 (C6 review, gap 1; mutant C6-M43): release C's numeric nose code, e(rot)[1,10] == 1 for unconverged
+* session 15 (C6 review, gap 1; mutant C6-M43): release C's numeric nose code, e(rot)[b1,nose] == 1 for unconverged
 if `rc6' == 0 {
     tempname R6
     capture matrix `R6' = e(rot)
@@ -490,17 +503,26 @@ if `rc6' == 0 {
         display as error "test_rotse_post 6: e(rot) not posted"
         local ++nfail
     }
-    else if `R6'[1, 10] != 1 {
-        display as error "test_rotse_post 6: e(rot)[1,10] is " `R6'[1, 10] ", expected 1 (unconverged)"
+    else if `R6'[1, colnumb(`R6', "nose")] != 1 {
+        display as error "test_rotse_post 6: e(rot)[b1,nose] is " `R6'[1, colnumb(`R6', "nose")] ", expected 1 (unconverged)"
         local ++nfail
     }
 }
 
 * ---- 7  no converged start: unchanged, rc 3498, nothing posted (A3.4, 2026-10-29) --------
-import delimited using "fixtures/data/case_E.csv", clear varnames(1) delimiters(",")
+* Case G's first 500 rows; Case E until 0.10.0, which is now reported as not converged
+* (test_efa_surface.do 8b). CHOSEN AFTER MEASURING, 6 and 4 processors (2026-12-24, D14e). The
+* premise, that the ROTATION fails, is read from dwlsmv_rotfail
+import delimited using "fixtures/data/case_G.csv", clear varnames(1) delimiters(",")
+quietly keep in 1/500
 ereturn clear
 capture dwlsmv (F1 F2 F3 -> y1-y6), efa(F1 F2 F3)
 local rc7 = _rc
+mata: st_local("mk7", strofreal(findexternal("dwlsmv_rotfail") != NULL))
+if `mk7' != 1 {
+    display as error "test_rotse_post 7: premise, the rotation did not fail (rc `rc7')"
+    local ++nfail
+}
 display as text "  7: over-extraction rc `rc7', e(cmd) '`e(cmd)''"
 if `rc7' != 3498 | "`e(cmd)'" != "" {
     display as error "test_rotse_post 7: rc `rc7' (expected 3498), e(cmd) '`e(cmd)''"

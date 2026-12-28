@@ -1120,7 +1120,7 @@ real scalar ts_runcase(string scalar c, string scalar canon, string scalar efali
     // C
     nf = nf + ts_ident(c, Vr, nst, Vu, stp0, Jm, ind, fac, blk)
 
-    // G: H against J0, G_u, G_T; A from bn by name, the block items from e(Lambda)'s row stripe
+    // G: H against J0, G_u, G_T; A from bn by name, the block items from e(Lambda_b1)'s row stripe
     rstr = st_matrixrowstripe("ts_lam")
     bi   = rstr[., 2]'
     A    = J(rows(lam), m, .)

@@ -989,6 +989,53 @@ with $\psi_{21}$ free lose two at $\psi_{21} = 0$ whatever the loadings. The rul
 No fixed point can be shown to avoid every model's exceptional set; $\theta^{(2)}$ is chosen
 without reference to any model.
 
+**The start of an `efa()` block (0.10.0; owner, 2026-12-24 and 2026-12-25; built 2026-12-24, D14e: `dwlsmv_efa_start()`).**
+Derivation `@sec-efa-start`; evidence E-128. It replaces Gate C D1-a, which
+kept the rule above for these loadings. Module 3, its canonical text, its default starts and its rank
+check do not change. After `dwls_identify()` returns, and before the fit, the starting values of each
+block's free loadings are replaced in the parameter table:
+
+1. $R$: the Stage 1 correlations of the block's items (every item with a free loading on the block, shared
+   items included), in the `ind` line's order. $h$: the squared multiple correlations
+   $1-1/(R^{-1})_{jj}$, or each item's largest absolute correlation when $R$'s smallest eigenvalue is at
+   most $10^{-8}$.
+2. One principal-factor pass, not iterated: the $m$ leading eigenvectors of $R$ with diagonal $h$, each
+   times the root of its eigenvalue, an eigenvalue below .01 raised to .01.
+3. An orthogonal rotation that makes the block's echelon zeros exactly 0.
+4. **Sign rule:** in each column the first free loading (the anchor `dwlsmv_signcanon()` uses) is made
+   non-negative; an exact 0 is left. Only the block's loadings change sign, never a path or a covariance.
+   `dwlsmv_signcanon()` is not called on the combined start: it reflects both, which is a symmetry, so
+   the start would still depend on the eigenvector's arbitrary sign (ST6). *Added after the study*, which
+   used the signs Mata returned (owner, 2026-12-25).
+
+- **Everything outside the blocks keeps the value Module 3 left in the table** (owner, 2026-12-25): the
+  shifted ones of $\theta^{(2)}$ when $\theta^{(0)}$ was rank deficient, which it is for every model with
+  a block of two or more factors (ST5(b)), else those of $\theta^{(0)}$. This is the start the study ran.
+  The block's starts are therefore **not** written into the canonical text: Module 3 would then pass at
+  another point and leave other values outside the block.
+- **Check at the combined start.** rank(Δ), by `dwlsmv_numrank()`, must equal the number of free
+  parameters. There is no second point here and no other start. The check is made at the vector the
+  optimizer starts from, so after Module 7's .7 for the paths of an item-anchored outside factor
+  (`dwlsmv_hof_start()`) has been applied: check and fit both take it from `dwlsmv_fit_start()` (owner,
+  2026-12-24, after the study, which did not apply the .7).
+- **Column order.** A block's columns are in the factor line's order, whatever the order inside `efa()`,
+  since the echelon zeros follow the factor line. (The study's code took `efa()`'s order; its blocks were
+  all listed in the factor line's.)
+- **Failure (owner, 2026-12-25).** If the start cannot be computed (a missing value, or a failed
+  eigenvalue, inverse or QR step) or Δ is rank deficient at it, `dwlsmv` stops at rc 3498 and posts
+  nothing. The message names which of the two it was. It does not say that the model is not identified:
+  Module 3 has already passed it. The exit's marker is in Module 12, *`efacompare`*. Neither happened in
+  the study's 9,360 fits.
+- **No second attempt** if the fit does not converge (Module 7, *Optimization recovery*).
+
+The start aims at the ULS stage's own objective only for a pure EFA, where that stage is minres factor
+analysis (ST2). With outside parts it minimises one part of the objective, and in a predicted block its
+loadings are on the total rather than the disturbance scale, so somewhat too large (ST3, ST4); it is then
+a start and nothing more. *Not covered by the study:* pure EFAs with one or two factors and
+`metric(marker)` for outside factors, which were only probed afterwards (E-128, *Correction*); and
+shared items, an item in two blocks and residual covariances. `test_efa_start.do` has a deliberate test of
+each (D14e): one dataset each, so it shows that the start works there, not how often it converges.
+
 **Under multiple groups (O7, decided 2026-10-09): the rule as written, read literally.** Every
 free λ, β and ψ entry is perturbed, a later group's free ψ included; ν, ω, α and thresholds are
 not. $i$ is the element's θ position, so a tie (one θ element) gets one shift. Adding ν, ω and α
@@ -1081,7 +1128,11 @@ rules follow, and each of them is a trap this section already paid for:
   exists, and expanding it here keeps this section's hardest-won result asserted in Module 3's own
   tests instead of in the command layer, far from the derivation behind it. `marker F y` fixes
   $\lambda_{Fy} = 1$ and names the marker explicitly, so Module 11's *first-listed-indicator*
-  convention stays a surface convention.
+  convention stays a surface convention. An ESEM block's unit variances are `metric unitvariance`
+  lines like any other; for a **predicted** block they fix the disturbance variances, which is
+  the admissibility ESEM needs there (`{#sec-esem-mb-pred}` ES-MB5(b)). The grammar has no block
+  directive: blocks are not part of the canonical form, and Module 11 passes the block list to the
+  rotation step (Gate D G-canon, 2026-12-14; Module 12 *ESEM*).
 - **A `metric` directive colliding with an explicit `lambda` or `psi` line on the same element is
   an error.** Two constraints on one parameter is the overparameterization this module exists to
   catch, arriving early and cheaply.
@@ -2374,7 +2425,7 @@ differentiation and the 2×2 closed form (Section 4.5.3) before the root-finder 
   zero-probe status 6 has no derived maximum property; neither is covered by it, and both are
   decided with the non-root statuses (decided 2026-10-02). For Γ̂, the pairs covered by this
   contract take status 1's policy. A zero-probe status 6 is status 6 at three evaluations; the
-  endpoint check evaluates at least once per side, so any other status 6 has five or more. Every
+  endpoint check evaluates at least once per side, so any other status 6 has at least four. Every
   status 7 is treated with the non-root statuses until the root finder itself reports which cap
   fired, a change decided together with what the cap status means (decided 2026-10-02 and
   2026-10-03: the evaluation count separates the two exits only under a measured premise, and a
@@ -2622,7 +2673,10 @@ the first run if the retry also fails. No stored result is added. **Marker fits 
 D11's trigger reads the first run and D11 runs as specified; a generic retry that converged would
 otherwise erase its trigger (E-012). This holds for a conditional fit too (owner, 2026-11-15): its
 `metric(marker)` first fit takes no retry; under `metric(unitvariance)` it takes `dwls_fit()`'s, as every
-unit-variance fit. Not yet measured in conditional mode. Evidence:
+unit-variance fit. Not yet measured in conditional mode. **Fits with an `efa()` block are exempt too
+(0.10.0; owner, 2026-12-24; built, D14e):** whatever `metric()` is, they start as §4.8,
+*The start of an `efa()` block*, says and take no retry and no fallback. The study's convergence rule
+already counts the fits the retry would have rescued. Evidence for the retry:
 E-013. One caller skips ULS: D11's recovery
 calls `dwlsmv_fit_from()` directly for its final fit, from transformed starts with
 thresholds at s_τ (decided 2026-10-07, the user's; D11 Procedure step 4). `dwls_fit()`'s
@@ -2631,9 +2685,11 @@ signature and behaviour are unchanged.
 **Start of an item-anchored higher-order factor (owner, 2026-11-20, option A-R).** Take a factor
 that, within a group, has a free ψ diagonal, exactly one λ row and two or more free outgoing β
 rows. Its outgoing β start at 0.7 in the optimizer's start, not at Module 3's 0. The start is
-built from `par.value` in `dwlsmv_fit_uls()` (helper `dwlsmv_hof_start()`), so it reaches ULS and
-the retry's second start and is the same for `dwlsmv_fit_noretry()`. Module 3's defaults and the
-Δ rank check are unchanged, as are `par.value` and every other start. Reason: such a factor has a
+built from `par.value` in `dwlsmv_fit_start()` (helper `dwlsmv_hof_start()`), which
+`dwlsmv_fit_uls()` calls, so it reaches ULS and
+the retry's second start and is the same for `dwlsmv_fit_noretry()`. Module 3's defaults and its
+Δ rank check are unchanged, as are `par.value` and every other start; the rank check of an `efa()`
+block's start is made with the 0.7 in place (§4.8). Reason: such a factor has a
 ridge at infinity (b → 0, |ψ| → ∞ with bψ fixed) along which F stays bounded, and β = 0 points
 along it (@sec-so-hof, Result SO7). B1's MD model fitted from the old start needed 286 of ULS's 300
 iterations in Module 11's order, and failed in another (E-114). Evidence
@@ -2710,8 +2766,20 @@ it is 325× and 70× faster on a 40-indicator model and converges tighter; `tool
   is at most $10^{-11}$, or after 20 steps. The adopted rule also stops once a step at most $10^{-11}$
   fails to halve its predecessor; with both thresholds equal, that test never fires first. These
   constants were **chosen after measuring** (polish P0, pilot files).
-- **When it is abandoned.** If a step cannot be computed, the first step exceeds $10^{-6}$, or a step
-  grows while above $10^{-11}$, the polish is abandoned and `optimize()`'s θ is kept unchanged.
+- **When it cannot finish, it keeps its progress** (owner, 2026-12-21; `@sec-polish` Result PO2;
+  E-014; before that date all progress was discarded). A step's size belongs to the
+  iterate at which it is computed.
+  - *A step grows while above $10^{-11}$:* stop, and return the iterate with the smallest step still to take, the one
+    before the last. If the second step is the one that grows, that is `optimize()`'s θ.
+  - *The first step is above $10^{-6}$ but at most $10^{-5}$:* go on, unless the second step is not smaller; then
+    `optimize()`'s θ is returned unchanged.
+  - *The first step exceeds $10^{-5}$, or a step cannot be computed:* `optimize()`'s θ is returned unchanged.
+
+  The $10^{-5}$ was **chosen after measuring** (largest first step seen: $2.9\times10^{-6}$). Nothing is reported to the
+  user. A fit whose rounding floor is above $10^{-11}$ stops inside its own noise, which can exceed check 6's $10^{-10}$
+  across processor counts. **Validated 2026-12-21** under StataMP 18 at 1, 2, 4 and 6 processors
+  (E-014): normal fits are bitwise unchanged, no abandoned fit is left with a larger step,
+  and datasets differing by more than $10^{-10}$ across counts fell from 27 to 3 of 57; on 14 of the 57 the difference grew.
 - **What it does not change.** `converged` and `iterations` remain `optimize()`'s. ULS is not polished,
   and neither is an unconverged run.
 - **Validation** (E-014). 76 units, StataMP 16.1, processor counts 1, 2 and 4:
@@ -2892,9 +2960,14 @@ arrow direction), and a model ports exactly as sem reads it.
   start-value failures is argued, not demonstrated. The data-independence holds regardless.)
 - **Which tokens are observed variables (decided 2026-10-05)** is the one thing Module 11 reads
   from the user's text, and it reads it only to build the dummy. The path and option text is split
-  on `-> <- ( ) @ * , = .`. Tokens beginning with a capital letter are skipped (sem's latent
+  on spaces and `-> <- ( ) @ , = .`, and in the options also on `*`, which there joins the two
+  names of a covariance. In the paths `*` is a wildcard (`y*`) and stays in its token, and spaces
+  around the dash of a range are closed up first (`y1 - y3` is `y1-y3`), as sem reads both
+  (owner, 2026-12-22; splitting them lost items with rc 0). Tokens beginning with a capital letter are skipped (sem's latent
   convention) unless `nocapslatent` is given. Every remaining token that `unab` resolves in the
-  user's data is an observed variable. The scan classifies tokens and reads no structure: paths,
+  user's data is an observed variable. The dummy holds them in the data's column order, not in
+  order of first mention, because sem expands a range `y1-y3` by position (2026-12-22; in mention
+  order, `(F1 -> y1 y3) (F2 -> y1-y3)` lost `y2` with rc 0). The scan classifies tokens and reads no structure: paths,
   constraints and defaults come from sem's `e()` alone. A token that is not a model variable but
   resolves (an option keyword abbreviating a variable name) only adds an unused dummy column.
   If no token resolves, the command stops at rc 198 ("the model names no observed variable in the
@@ -3012,6 +3085,9 @@ arrow direction), and a model ports exactly as sem reads it.
   refused (Module 12 *Release C*, refusal (h)). The help says so in one line. Grounds: a marker on
   every outside factor gives the same Δ up to a diagonal reparameterization (`{#sec-esem-ident}`).
   Until C5, `metric()` with `efa()` stays refused at rc 198 (Module 12 *Release A*, surface).
+  *0.10.0 (Release D, specified, not built):* the same with several blocks; a predicted block's
+  factors are at unit **disturbance** variance (`var(e.F@1)`, ψ_ff = 1, O-a), and its total
+  variances are derived (Module 12 *ESEM*, *Release D*).
 
 **D3, normalisations sem accepts (decided 2026-10-04).** Probed through translation and
 `dwls_identify()`:
@@ -3067,7 +3143,10 @@ grammar beyond D1's token scan, against D1, and would accept a model sem refuses
   and an endogenous outside factor's disturbance stays sem's refusal, rc 498, out of scope for
   release C (Gate B's case (c) is the exogenous case only). Release C adds one test that the
   refusal fires with `efa()` present. The equivalent model is reachable as a path from the block,
-  case (a), which is admissible.
+  case (a), which is admissible. *0.10.0 (Release D):* the same holds between an exogenous block
+  and a predicted block's disturbance (`cov(F1*e.F3)`: rc 498 at parse, probed 2026-12-17,
+  StataMP 18). A covariance between two endogenous disturbances is not D4's: `sem` accepts it, and
+  Module 11 refuses the (e)-pair itself (Module 12 *Release D*, refusals).
 
 **D5, `e(b)`'s layout (decided 2026-10-04): every parameter-table row, sem's convention.**
 - **`e(b)`** holds every row of the parameter table, free and fixed, in Module 3's θ order
@@ -3283,7 +3362,8 @@ history.
   refusals) are Module 11's own rejections, decided before anything is fitted: rc 198, the
   message ending "No model was fitted.", an exact `_rc == 198` test and a test that the message
   names the offending factor, item or parameter (owner, 2026-12-04, Gate C B1-a). rc 3498 stays
-  for Mata aborts and post-fit refusals.
+  for Mata aborts and post-fit refusals. Release D's refusals follow the same rule (Module 12
+  *Release D*, refusals).
 - **Probed** (`tools/probe_d8a_catch.do`, StataMP 18 and 16.1, identical): `capture noisily`
   keeps the `errprintf()` and `_error()` text visible, also inside `quietly`; plain `capture`
   hides both; a legend printed after the catch follows the message; `exit _rc` gives the caller
@@ -3374,8 +3454,9 @@ the name to another program), a sub-option `stage1(keepbound)` (would set a patt
   They are diagnostic values with no established cutoff and no practitioner reading, so they
   are kept for specialists rather than printed, and no option exposes them. Checked by
   `test_dwlsmv_gaps.do` G15 against Module 10 computed directly.
-- **`efa()` rotation results from 0.9.0** (owner, 2026-12-04, Gate C A1 with A1-i; specified,
-  not built): the matrix `e(rot)`, one row per (block, group), with a numeric `nose` column;
+- **`efa()` rotation results from 0.9.0** (owner, 2026-12-04, Gate C A1 with A1-i; built in
+  0.9.0, `dwlsmv.ado:615-650`; 0.10.0's changes and retirements, G-api P-a, are in Module 12
+  *ESEM*, *Release D*, names, built at K = 1 in D11b, 2026-12-18): the matrix `e(rot)`, one row per (block, group), with a numeric `nose` column;
   `e(n_efa)`; per block k the locals `e(efa_bk)`, `e(efa_items_bk)`, `e(efa_role_bk)`,
   `e(rotation_bk)`, `e(rot_input_bk)`, `e(rot_common_bk)` and the matrices `e(Lambda_bk)`,
   `e(Phi_bk)`. Release A's `e(rot_*)`, `e(rot_nose)`, `e(efa)`, `e(rotation)`, `e(Lambda)` and
@@ -3502,7 +3583,8 @@ converge (`e(converged)` = 0) posts:
   `e(converged)`, `e(iterations)`, the stored ratios of Module 10, and every macro, matrix and
   sample signature a converged fit of the same kind posts (`e(canon)`, `e(bound)`, `e(K)`, `e(Lambda)`,
   `e(Phi)`, `e(Ev)`, the `e(rot_*)` scalars, `e(rot_nose)` = `unconverged`; from 0.9.0 also
-  `e(rot)` with `nose` = 1 and the per-block names of D8d).
+  `e(rot)` with `nose` = 1 and the per-block names of D8d; from 0.10.0 the release A names in this
+  list are retired and `e(crit)` is added, Module 12 *Release D*, names).
 
 It posts no `e(V)`, `e(T3)`, `e(p_T3)`, `e(rmsea_s)`, `e(cfi_s)`, `e(tli_s)`, `e(T3_b)` or `e(df_T3_b)`.
 Then `lincom`, `test` and `nlcom` cannot produce apparently valid inference from a non-solution. The
@@ -3521,7 +3603,10 @@ Display:
   converge, that the estimates are the last iterate and not a solution, and that no standard errors,
   T3 or p-value are reported. The T3 line reads "not reported (not a solution)" with its df, and no
   fit index is printed.
-- Under `metric(marker)` it says to refit with `metric(unitvariance)`, and, when `e(recovery)` is
+- For every `efa()` fit it then says "With efa(), this can mean more factors than the data support: try
+  fewer factors." (owner, 2026-12-25, D15c), before the lines below, which are unchanged.
+- When `e(metric)` is `marker` it says to refit with `metric(unitvariance)` (never when every factor is
+  in an `efa()` block, where `e(metric)` is `unitvariance` whatever was specified), and, when `e(recovery)` is
   `ineligible` or `failed`, that the recovery refit was not attempted (the model is not eligible) or
   was attempted and failed, as the notes say (a conditional fit since 2026-11-15, every fit since
   2026-11-18). A marker fit whose recovery succeeds has converged and is posted as a converged fit.
@@ -3541,14 +3626,16 @@ last iterate cannot be passed back as starts, as Mplus allows. That would be a s
 **Tested by a real non-converged fit:**
 - a single-group ordinary marker fit ineligible for recovery, on the marker-trap fixture
   (`test_unconv_post.do`, the model of `test_marker_recovery.do` check 6);
-- conditional fits (`test_condx_marker.do`).
+- conditional fits (`test_condx_marker.do`);
+- an `efa()` fit, Case F with four factors (`test_efa_start.do` 10, since 2026-12-25).
 
 **Not exercised by a real fit** (no known input; no iteration-limit option is added to force one,
 decided by the user 2026-10-05):
 - G > 1;
-- `efa()` with an unconverged unrotated fit.
+- an `efa()` block with a factor outside it, or several blocks.
 
-Their display is checked with `e(converged)` set by hand (`test_dwlsmv_gaps.do` G10).
+Their display is checked with `e(converged)` set by hand (`test_dwlsmv_gaps.do` G10,
+`test_unconv_post.do` 8).
 
 **D9, indicator order and category recoding (decided 2026-10-04).**
 - **Order.** The indicators are sem's `e(oyvars)` (D1), which lists observed indicators in order
@@ -3795,7 +3882,9 @@ specified:
 - **Scope:** one group, single-group CFA and configural longitudinal models (D4), conditional mode
   included (D5); `efa()` blocks refused unless the derivation covers them (D5). The derivation
   covers them since 2026-12-04 (`{#sec-esem-shared}`): outside–outside, block–outside and
-  block–block are admitted for 0.9.0 (Gate B, B1a and R1; not built). More than one group
+  block–block are admitted for 0.9.0 (Gate B, B1a and R1; not built). With several blocks a
+  `rescov` between two blocks' items is admitted too, an identity row of J (ES-MB1, ES-MB3;
+  0.10.0, not built). More than one group
   is refused at rc 198 and backed at rc 3498 (decision 2); the grouped θ position is nevertheless
   fixed (G6), so lifting that refusal moves nothing.
 
@@ -3957,6 +4046,8 @@ release (decided 2026-09-26):
   - *geomin ε (2026-10-29):* Mplus's rule (Browne 2001), $\varepsilon = 10^{-4}$ at $m=2$,
     $10^{-3}$ at $m=3$, $10^{-2}$ at $m\ge4$, overridable by the user. lavaan's default (0.001 for
     every $m$) differs at $m\ne3$; tier-2 fixtures set lavaan's `geomin.epsilon` to this rule.
+    *m = 1 (owner, 2026-12-18; the rule above is silent there):* no rotation freedom beyond sign;
+    ε does not affect the solution; .01 retained (0.9.0) for the reported Q.
   - *Row normalization (2026-10-29):* none, and no Kaiser option in 0.3.0 (lavaan's and
     Mplus's default).
   - *Starts, local optima, convergence (2026-10-29):* 30 deterministic starts (identity plus a
@@ -4030,7 +4121,9 @@ release (decided 2026-09-26):
     for outside factors (Module 11, D2); `rotation(geomin)` is added, the one new option (the path
     syntax and `efa()` are unchanged); a second block, `group()`, `invariance()`, `partial()`,
     `ginvariant()` and `difftest` stay refused; `standardized` is allowed (Gate H, below). The refusals that
-    release C adds, and their texts, are in *Release C, Gate C conventions*.
+    release C adds, and their texts, are in *Release C, Gate C conventions*. *Release D (0.10.0):*
+    several blocks as repeated `efa()` options and predicted blocks; *Release D* in Module 12
+    *ESEM*.
   - *Posted results (2026-10-29, user; `e(V)` and SEs superseded from release A's build, see
     **Release A** below):* `e(b)` holds the rotated loadings, the factor
     correlations (under sem's `/cov(F,G)` names) and the thresholds; **no `e(V)`**, so `test` and
@@ -4041,11 +4134,16 @@ release (decided 2026-09-26):
   - *No converged rotation start (2026-10-29, user):* rc 3498, nothing posted, and the reason in
     the command's terms: whether the unrotated fit converged and is admissible, and that this
     usually means more factors than the data support (seen on Case E at $m=3$, where lavaan's own
-    fit is degenerate). On this path only, and after the Module 11 cleanup, `dwlsmv` sets a Mata
+    fit is degenerate; with 0.10.0's start that fit is reported as not converged instead, and Case G's
+    first 500 rows at $m=3$ reach this exit). On this path only, and after the Module 11 cleanup, `dwlsmv` sets a Mata
     external real scalar `dwlsmv_rotfail` (value 1) before exiting; every estimation call (not a
     replay) drops it on entry. It is the documented signal `efacompare` reads to tell this rc 3498
     from the other rc 3498 exits (Stage 1, rank, inference, internal), none of which sets it (owner
     2026-11-18, option A). The rc and the "nothing posted" rule are unchanged.
+  - *No usable start (0.10.0; owner, 2026-12-25; built, D14e):* rc 3498, nothing posted
+    (§4.8, *The start of an `efa()` block*). On this exit only, `dwlsmv` sets a second Mata external real
+    scalar, `dwlsmv_startfail`: 1 when the start cannot be computed, 2 when Δ is rank deficient at it.
+    Every estimation call drops it on entry, as it does `dwlsmv_rotfail`. The two are never both set.
 
   No `group()`/`invariance()`/`difftest` with EFA in 0.3.0.
 - **Release A (2026-11-16 plan): rotated-EFA standard errors.** Conventions decided at unit A3
@@ -4063,13 +4161,15 @@ release (decided 2026-09-26):
     RS6(iii)'s candidate indicators against coverage; any narrowing of the claim afterwards is
     A6's gate.
   - *Diagnostic (A3.2).* SEs are withheld only on the §4.8 rank cut ($\sigma_{\min}/\sigma_{\max}
-    < 10^{-8}$) applied to $W^{1/2}\Delta^*Z$ (RS6(i)). The bordered system's condition number
+    < 10^{-8}$) applied to $W^{1/2}\Delta^*Z$ (RS6(i)). Its code is 4 (critical), not 3, where the
+    unrotated Jacobian has full rank: by RS6(i) the border is then what fails (D15b). The bordered system's condition number
     is stored as an `e()` scalar with no note and no cutoff: conditioning does not indicate
     calibration.
   - *Several minima (A3.3).* `e(V)` is posted. The existing distinct-minima note adds that the
     SEs are conditional on the selected minimum and differ between minima. No refusal.
   - *Bad unrotated fit or singular bread (A3.4).* The rotated `e(b)` is posted with no `e(V)`;
-    the header says, in error colour, that no SEs are reported and why. This follows the
+    the header says, in error colour, that no SEs are reported, and why comes last (0.10.0, *Release
+    D*, Display; before, the header gave the reason too). This follows the
     2026-11-14 rule for a non-converged conditional fit, not the rc 3498 of *No converged
     rotation start*, which is unchanged. When the unrotated fit did not converge, T3, p and the
     fit indices are withheld too (Module 11, *Non-convergence is an inference boundary*,
@@ -4094,7 +4194,8 @@ release (decided 2026-09-26):
     `se` and `ci` each print the A3.1 caveat and, when several minima were found, the
     selected-minimum note. Both are refused (rc 198) on a fit without `efa()`, whose coefficient
     table already carries standard errors and intervals. With no `e(V)` (A3.2, A3.4) they print
-    nothing extra and a line says why. Wording is drafted at A7 for the owner. The option names
+    nothing extra and a line says why (0.10.0: one line in the header, the reason last; *Release D*,
+    Display). Wording is drafted at A7 for the owner. The option names
     were checked against `sem`'s display options (Stata 18, `sem_parse_display.ado`): no collision.
   - *Ties in column order (A3.7, revisited 2026-11-18, owner).* N1 is replaced by the complete
     order above (keys 1–4), with a tie note. The revisit was triggered by the A4 near-tie fixture.
@@ -4179,7 +4280,9 @@ release (decided 2026-09-26):
     third-largest absolute loading in `e(Lambda)`, the minimum over the factors; `phimax`: the largest
     absolute off-diagonal of `e(Phi)` (missing at $m=1$); `comm1`: 1 if `e(rot_nose)` is
     `inadmissible` (an indicator's communality exceeds 1 at the unrotated fit), else 0; `ev_m`: the
-    $m$-th element of `e(Ev)`. A quantity that does not exist is missing.
+    $m$-th element of `e(Ev)`. A quantity that does not exist is missing. *0.10.0:* release A's
+    names retire, so these reads move to `e(rot)`'s `b1` row, `e(Lambda_b1)` and `e(Phi_b1)`
+    (D11b; Module 12 *ESEM*, *Release D*, names); the columns do not change.
   - *Row statuses and the return-code mapping.* Decided from the return code `rc` of the `dwlsmv`
     call, in this order. (1) `rc` 0 and `e(converged)` 1: status 1, the full row. (2) `rc` 0 and
     `e(converged)` 0: status 2, `conv` 0, and every fit and rotated column missing (Module 11,
@@ -4191,18 +4294,36 @@ release (decided 2026-09-26):
     that shows `dwlsmv`'s own message. A Stage 1 refusal, a $\Delta$ rank or ACOV refusal, and an
     internal error all exit 3498 and are therefore stopped, never shown as a blank row (owner
     2026-11-18, option A over B and C). A status 2 or 3 row is a boundary of inference, not an error;
-    it is footnoted.
+    it is footnoted. *0.10.0 (owner, 2026-12-25; built, D14e):* `efacompare` also drops
+    `dwlsmv_startfail` before each fit, and between (3) and (4) comes: `rc` 3498 and that marker set, **at
+    any $m$, 1 included**: status 4, only `m` and `df` set, `conv` missing; the command continues. Status 4
+    has its own label, `no start` (the column holds 8 characters), and its own footnote, which say that no starting values could be used, not that the model is
+    not identified. (4)'s "any `rc` at $m=1$" then means any other. *Tests:* each cause forced through the
+    routine that holds the guard, with a valid input as control; and a run in which one $m$ fails this way
+    and the other rows are still shown, once at $m=1$ and once at $m\ge2$.
   - *Stored results.* `r(table)` (rows `m1`, `m2`, ..., columns as above plus `status`, in the order
     `m df status conv T3 p RMSEA CFI TLI minima gap lam3 phimax comm1 ev_m srmr`; `srmr` is
     `e(srmr)`, missing for a row not fitted, residual diagnostics 2026-11-22), `r(Ev)` (1 x $p$, from
-    the first fit that returned rc 0; it depends on Stage 1 only, so it is the same at every $m$),
+    the first fit that returned rc 0; it depends on Stage 1 only, so it is the same at every $m$; not
+    returned when every row has status 3 or 4, possible since 0.10.0's status 4),
     `r(N)`, `r(p)`, `r(maxfactors)` (the largest $m$ shown). The largest residuals are shown, not
-    stored in `r()` (owner 2026-11-22). Nothing in `e()` but the caller's.
+    stored in `r()` (owner 2026-11-22). Nothing in `e()` but the caller's. *0.10.0 (D14b, owner
+    2026-12-22):* `r(R)`, $p\times p$, the polychoric (tetrachoric) correlations the fits are based
+    on, exactly symmetric with diagonal exactly 1, equal to
+    $\hat\Lambda\hat\Phi\hat\Lambda'$ plus `e(Resid)` off the diagonal; and `r(Rstatus)`,
+    $p\times p$, 0 for an ordinary pair, 1 for a one-empty-cell repair, 2 for a pair held at
+    $\pm B$ under `keepbound`, diagonal 0. Rows and columns of both are named by the items. A pair
+    with status 1 or 2 is one whose `e(Nresid)` is missing; `e(bound)`, read by its stripe, tells
+    2 from 1. Both depend on Stage 1 only, so they are the same at every $m$ and come from the first
+    converged row (status 1); when no row converged neither is returned, although `r(Ev)` can be.
+    `r(R)` is not smoothed and need not be positive definite. `dwlsmv` itself posts no `e(R)`
+    (`dwlsmv_efacompare_r`; E-129).
   - *Display.* Three blocks within 80 columns: fit, with SRMR; rotated diagnostics with `ev_m`; and
     (residual diagnostics, 2026-11-22) the largest residuals: for each fitted row, $\mathrm{df}=0$
     included (owner 2026-11-22), the 3 pairs with the largest $\lvert z\rvert$ by `dwlsmv_resid_rank()`,
     ties by item order, with the signed residual. A header with $N$, $p$ and the items, and
-    footnotes only when they apply: rows not converged, rows whose rotation failed, $\mathrm{df}=0$
+    footnotes only when they apply: rows not converged, rows whose rotation failed, rows with no usable
+    start (0.10.0), $\mathrm{df}=0$
     rows, the $m$-dependent default $\varepsilon$ (unless `epsilon()` is given), that rotated
     quantities are conditional on the selected minimum, rows left out of the residual block, pairs
     not ranked (repaired or held at the bound; their residuals count in SRMR), what residuals mean at
@@ -4210,7 +4331,8 @@ release (decided 2026-09-26):
     a row and are not tests. No stars, no best-$m$ mark.
   - *Validation and what is not certified.* The deciding check is equality with the standalone fit
     for each case and $m$, exact (`tests/unit/test_efacompare.do`). It includes the real non-converged
-    fit of Case F at $N=5000$, $m=4$, the rotation failure of Case E at $m=3$, and the sequence
+    fit of Case F at $N=5000$, $m=4$, the rotation failure of Case G's first 500 rows at $m=3$ (Case E
+    at $m=3$ until 0.10.0's start), and the sequence
     success, non-converged, rotation failure, success. Case F at $m=5$ is not used as a fixed
     status, because it is a rotation failure at 6 processors and a non-converged fit at 4. Not certified: that any column identifies the number of
     factors; that the usual RMSEA and CFI cutoffs mean anything for WLSMV EFA; the multiple-group
@@ -4940,7 +5062,7 @@ $$M_1 = \big(P_1 - P_1 H (H'P_1H)^{-1} H' P_1\big)\, V_1$$
       factor, equal covariances with the block.
     - **Deferred.** A block as an outcome (a path into a block factor) and a second block, to
       1.0.0 (owner, 2026-12-04, S-b and O-a); multiple groups with a block, to the first 1.y
-      release.
+      release. Both are specified for 0.10.0 in *Release D* below.
     - **Identification, per case (R4's three levels, never merged).** *Mathematical:* local
       identification up to rotation for every admissible case (ES3.5; for shared items and
       `rescov`s, a.e., ES4.4); a block–block `rescov` has constructed points of deficiency on a
@@ -4959,22 +5081,26 @@ $$M_1 = \big(P_1 - P_1 H (H'P_1H)^{-1} H' P_1\big)\, V_1$$
     - **Names.** Rotation results go in one matrix `e(rot)`, a row per (block, group). Row names
       are `b1`, `b2`, … in order of declaration, and the row equation is reserved for the group
       (blank at one group). Columns: `starts converged minima atbest Q gpnorm eps gap cond nose`.
-      `nose` is numeric: 0 SEs posted; 1 unconverged; 2 inadmissible; 3 rank; 4 critical; 5 acov;
+      `nose` is numeric, one per block: 0 no problem in this block (with one block, SEs posted;
+      with several, `e(V)` is posted only when every block's `nose` is 0, so a reader asks whether
+      `e(V)` exists, or reads every row, never one row's `nose`: owner, 2026-12-19, D12a); 1 unconverged; 2 inadmissible; 3 rank; 4 critical; 5 acov;
       6 chart (below). Scalar `e(n_efa)`. Per block k, locals `e(efa_bk)` (factors),
       `e(efa_items_bk)` (items in item-list order, shared items included), `e(efa_role_bk)`
       (`exogenous`; `predicted` reserved), `e(rotation_bk)` (`geomin oblique`), `e(rot_input_bk)`
       (`raw`), `e(rot_common_bk)` (`common`; `pergroup` reserved), and matrices `e(Lambda_bk)`,
       `e(Phi_bk)`. Release A's `e(rot_*)` scalars, `e(rot_nose)`, `e(efa)`, `e(rotation)`,
       `e(Lambda)` and `e(Phi)` are posted in 0.9.x as documented aliases of block 1. They are retired in the
-      release that admits a second block, before 1.0.0. `e(b)` gains no new names: rotated values
+      release that admits a second block, before 1.0.0. 0.10.0 retires them and changes `eps`,
+      `e(rotation_bk)` and `e(rot_input_bk)` (G-api, P-a; *Release D*, names). `e(b)` gains no new names: rotated values
       are posted under the CFA names (`G:F1`, `/cov(F1,G)`, `/cov(F1,F2)`, `/var(e.G)`,
       `/cov(e.y1,e.y2)`), and block factor variances are not posted.
     - **Refusals.** A refusal of the specification, before anything is fitted, exits rc 198 with
       "No model was fitted.", as every earlier `efa()` refusal does. Each has an exact
       `_rc == 198` test and a test that the message names the offending factor, item or parameter.
-      Refused with their own texts (Gate C, B2): (e) a path and a covariance between the block
+      Refused with their own texts (Gate C, B2; 0.10.0 adds the reason to (b), (d) and (g),
+      *Release D*, refusals): (e) a path and a covariance between the block
       and the same outside factor; the non-closed patterns (b), (d), (g), (h), each stating ES2's
-      rule; a path into a block factor; a second block. Kept: `group()`, `invariance()`,
+      rule; a path into a block factor; a second block (both lifted in 0.10.0, *Release D*). Kept: `group()`, `invariance()`,
       `partial()`, `ginvariant()`, a covariate, a second-order factor, `mindices` and `difftest`.
       **`standardized` is allowed (owner, Gate H, 2026-12-09; built session 20, 2026-12-10):** D7's
       single-group map on the rotated `e(b)` with `e(V)` (derivation `{#sec-esem-std}`, ESS1–ESS4),
@@ -5006,7 +5132,15 @@ $$M_1 = \big(P_1 - P_1 H (H'P_1H)^{-1} H' P_1\big)\, V_1$$
       1.0.0. It applies to every block. ε follows release A's rule on each block's own m, and
       `epsilon()` overrides it. With several blocks, a singular border in any block withholds the
       whole `e(V)`. The canonical form gains no block directive in 0.9.0: Module 11 passes the block
-      list to the rotation step.
+      list to the rotation step. 0.10.0 adds the block-level `rotation()` and `epsilon()` (G-surface)
+      and keeps no block directive (G-canon). *As built (D10, 2026-12-18):* `rotation()` is in the
+      ado's syntax at top level and as a block suboption; a value other than `geomin` is refused
+      before anything is run (rc 198, "rotation() must be geomin; it is the only rotation in this
+      version."), as is `rotation()` without `efa()` ("rotation() needs efa(); it sets the rotation
+      of the efa() blocks."). With one block the block's `epsilon()` replaces the top-level one;
+      with several, the per-block values are resolved; the rotation loop over blocks takes them as
+      a list (D11a, `dwlsmv_m11_efa_rotate_mb()`, `epslist`: one value per block, `.` for Mplus's
+      rule by that block's m), and the ado passes them (D12b).
     - **Start.** §4.8's start rule (θ⁽⁰⁾, then θ⁽²⁾) is kept. C5's multistart of the unrotated fit
       evaluates it. A data-based start would be a separate decision, followed by a rerun.
     - **Re-check at θ̂ (`chart`, code 6).** For every `efa()` fit, after codes 1 and 2 and before
@@ -5042,6 +5176,7 @@ $$M_1 = \big(P_1 - P_1 H (H'P_1H)^{-1} H' P_1\big)\, V_1$$
       estimate tier (largest gap ratio 0.030, case iv), and T3 and RMSEA, CFI and TLI within 1e-6 + 1e-5
       (largest ratio 0.025, T3 of rc), df exact (`tests/unit/test_esem_rotate.do`). The multistart of the unrotated fit (R4, Gate C
       D1-a) reached one solution in every fixture: E-122.
+      *0.10.0 replaces the start D1-a kept* (§4.8, *The start of an `efa()` block*).
     - *As built (C6, session 14, 2026-12-07; `dwlsmv_m11_efa_se.mata`, `dwlsmv.ado`).* The interim
       refusal is lifted. **Joint `e(V)`** per ES5(d): the chain takes the whole echelon `e(V)` and
       returns J ACOV_u J′ over every column of the rotated `e(b)`, with J's rows from ES5(b): unit rows for
@@ -5051,7 +5186,7 @@ $$M_1 = \big(P_1 - P_1 H (H'P_1H)^{-1} H' P_1\big)\, V_1$$
       pure block's `e(V)` is release A's bit for bit. A3.2's cut runs on Δ* over every free rotated column
       with R = [0, R_blk, 0]; it adds no criterion (ES5(e)(i)) and keeps `cond` the same bordered matrix's.
       **Code 6** is evaluated after codes 1 and 2 and before anything rotated, by
-      `dwlsmv_m11_efa_chart()`; (i) without (ii) gives code 3, so a pure block whose echelon Δ is rank
+      `dwlsmv_m11_efa_chart()`; (i) without (ii) gives code 3 (since D15b its only source), so a pure block whose echelon Δ is rank
       deficient now reports `rank` where release A reported `acov`. A fixed outside parameter (a marker, a
       fixed variance) has an exact-zero row of `e(V)` and an `e(Cns)` row, posted with `e(V)` as the CFA
       branch posts it. With outside factors `e(metric)` is the user's `metric()`, which scales them only;
@@ -5075,6 +5210,328 @@ $$M_1 = \big(P_1 - P_1 H (H'P_1H)^{-1} H' P_1\big)\, V_1$$
       labelled "practical guidance" paragraph, not a result. The 0.9.0 sentence that a path and a
       covariance with an outside factor give the same rotated loadings goes in only after a C5 test
       confirms it.
+  - *Release D (0.10.0): several blocks and predicted blocks (owner, Gate D, 2026-12-14, and the
+    ES-MB6(f) gate, 2026-12-16; E-130, package
+    E-127; derivations `{#sec-esem-mb}` (ES-MB1, ES-MB2, ES-MB4,
+    ES-MBS), `{#sec-esem-mb-inf}` (ES-MB3), `{#sec-esem-mb-pred}` (ES-MB5),
+    `{#sec-esem-mb-pred-inf}` (ES-MB6)). Built in D10–D13c; the help is D14.* Everything above holds
+    per block unless this item says otherwise. Write block k's factors as $e_k$ ($m_k$ of them), its
+    items as $\mathcal I_k$, outside factors as $o$, and $M_k=T_k'$ for block k's final rotation.
+    - **Accepted class (Theorems ES-MB1 and ES-MB5; scope K-a, 2026-12-04, and G-scope).** Several
+      `efa()` blocks, each exogenous or **predicted**. A block is predicted when it has a path into
+      it, from another block or from an outside factor, directly or through a chain; its factors'
+      variances are then disturbance variances. Admitted, beside Gate B's class for each block:
+      (1) covariances between two exogenous blocks, all $m_km_l$ free or all 0; (2) paths between
+      two blocks, all $m_km_l$ from every factor of one to every factor of the other, or none; chains
+      of blocks; (3) an outside factor predicting a block, through every factor of the block or none
+      (the whole $B_{e_ko}$ column), and chains through an outside factor, which may then be
+      endogenous; (4) disturbance covariances between two predicted blocks, all free or all 0, and
+      between a predicted block and an endogenous outside factor's disturbance, with every factor
+      of the block or with none; (5) an **item in two
+      blocks**, written as a path from each block's factors, each block's criterion reading that
+      block's own raw row (I1; ES-MB4); (6) `rescov`s anywhere, between blocks included (identity
+      rows of J). Within a predicted block, the disturbance covariances are free and the
+      disturbance variances are 1 (ψ_ff = 1, O-a): admissibility is $A(\Psi_{kk})$ on the
+      **disturbance**, and $\Phi_{kk}$ is derived (ES-MB5(b)). A shared item (a block item also
+      loading on an outside factor) stays admitted in an exogenous block (0.9.0).
+    - **Closed is not admitted.** The theorems classify closure under the rotation; the surface
+      refuses some closed patterns for other reasons, each named: the (e)-pair (closed, **not
+      identified in general**: deficient by $m_km_l$ when the source block is exogenous, while
+      between two predicted blocks the deficiency depends on the source block's outside predictors
+      and is 0 in some cases checked, all verified only, ES-MB5(d), `mb5-6`; E-127, D1 facts §4; the
+      refusal is policy for 0.10.0, owner 2026-12-17, and admitting it when identified is parked), a covariance of an exogenous factor or
+      block with an endogenous disturbance (`sem`'s D4 refusal, rc 498), a shared item in a
+      predicted block (G-shared: not derived), and a feedback loop (§4.8's recursive rule). A
+      pattern is admitted only if it is closed **and** not refused here.
+    - **Refused, before fitting** (rc 198, "No model was fitted.", an exact `_rc == 198` test and a
+      test that the message names the offending factors, items or blocks, as in Gate C B1-a). Texts
+      approved by the owner (O3, 2026-12-17); `<bk>` is a block's name `b1`…`bK`.
+      The rule each states is fixed by ES-MB1 and ES-MB5.
+      - A factor in two `efa()` blocks (G-surface): `efa(): <F1> is named in blocks <b1> and <b2>.
+        A factor belongs to one block.` It replaces Gate C's second-block text, which retires.
+      - One covariance between two blocks fixed, or some free and some absent (ES-MB1, F1), for
+        factors or for the disturbances of two predicted blocks: `efa(): <F1> of <b1> covaries with
+        <F3> of <b2> but not with <F4>. The rotation mixes each block's factors, so two blocks
+        covary through every pair of their factors or through none.`
+      - A partial set of paths between two blocks (ES-MB5, F1): `efa(): <F3> of <b2> is predicted by
+        <F1> of <b1> but not by <F2>. The rotation mixes each block's factors, so paths between two
+        blocks run from every factor of one to every factor of the other, or there are none.`
+        When every predicted factor has all the paths or none, that sentence describes nothing, and
+        the text is (owner, 2026-12-21, D13a): `efa(): <F1> of <b1> predicts <F3> of <b2> but not
+        <F4>.` with the same reason clause.
+      - An outside factor predicting some factors of a block only (ES-MB5, partial $B_{e_kg}$, F1):
+        `efa(): <G> predicts <F1> of <b1> but not <F2>. The rotation mixes a block's factors, so an
+        outside factor predicts every factor of a block or none.`
+      - A path within a block (ES-MB5, F1): `efa(): <F2> is predicted by <F1>, a factor of the same
+        block <b1>. The rotation mixes a block's factors, so there are no paths within a block.`
+      - The reason clause ("the rotation mixes …") is the owner's (2026-12-17): every closure
+        refusal says why the rule holds, not only the rule. Gate C's three closure texts, built in
+        0.9.0, change with it in 0.10.0 (a disturbance's covariance is included in (d)):
+        (b) `efa(): <G> is predicted by <F1> but not by <F2>. The rotation mixes a block's
+        factors, so an outside factor is predicted by every factor of the block or by none.`;
+        (d) `efa(): <G> covaries with <F1> but not with <F2>. The rotation mixes a block's
+        factors, so an outside factor covaries with every factor of the block or with none.`;
+        (g) `efa(): <y7> loads on <F1> but not on <F2>. The rotation mixes a block's factors, so
+        an item loads on every factor of the block or on none.` D10 updates
+        `dwlsmv_m11_efa_canon.mata:179-228` and the expected texts in `test_esem_canon.do`
+        (196-206); D14 the help's quoted (g) text (`dwlsmv.sthlp:1226`); the D14 migration note
+        and D18's release notes list the changed messages.
+      - A fixed disturbance covariance within a predicted block (ES-MB5, F1): `efa(): the covariance
+        of the disturbances of <F1> and <F2> in <b1> is fixed. The rotation sets the disturbance
+        correlations of a predicted block.` An absent line is not a fixed one: Module 11 frees the pair (O1, below).
+      - The (e)-pair between two predicted blocks, a path and a disturbance covariance between the
+        same pair of blocks: `efa(): <b2> has both a path from <b1> and a covariance between their
+        disturbances. With
+        both, the model is not identified in general. Declare either the paths or the
+        covariances.` Reachable at the surface: `sem` accepts `cov(e.F1*e.F3)` beside
+        `(F3 <- F1)` when both are endogenous (probed 2026-12-17, StataMP 18, rc 0;
+        E-127). With an
+        exogenous block the pair is `sem`'s rc 498 at parse (probed the same day), as 0.9.0's (e).
+      - A shared item in a predicted block (G-shared; the test also asserts that the message names
+        the item and the block): `efa(): <y7> loads on <G> and on the predicted block <b2>. An item
+        of a predicted block cannot load on an outside factor in this version.`
+      - An equality across blocks, a loading tie across blocks, a nonzero fixed value: Gate C's (h)
+        text, unchanged.
+      - A block with fewer items than factors (owner, 2026-12-25, D15c): `efa(<F1 F2>): the block has
+        <2> factors but only <1> item. A block needs
+        at least as many items as factors. Use fewer factors or add items.` The names are the block's,
+        as listed in `efa()`; the counts are its own, shared items included. As many items as factors is
+        allowed. A model with more factors than items in all, so every such block alone, is refused by
+        `sem` first, at rc 503 (measured 2026-12-25, StataMP 18). No such fit had given a result: at `ea23f5d9`, before the new start, all 48 tried (one
+        item with two factors, two with three) ended at rc 3498 (E-131).
+      - Lifted: Gate C's "a path into a block factor" and "a second block" refusals, and D13a's interim
+        refusal of every predicted block (D13c, 2026-12-21). A feedback loop between blocks is Module 3's
+        rc 3498.
+      - *As built (D13a, 2026-12-21; `dwlsmv_m11_efa_canon.mata`, `dwlsmv_inject_efacov.mata`;
+        `test_esem_mb_surface.do` S2b, S4, `test_esem_mb_seam.do` part 3).* A path counts as present
+        when it is free or fixed at a nonzero value (§4.8), so a fixed 0 is an absent path. Order:
+        the names; a path within a block; partial paths, by predicted block, then outside factors
+        predicting part of it; (h) and a fixed disturbance covariance, in line order; (g); a shared
+        item in a predicted block (a marker or a fixed nonzero loading on the outside factor counts);
+        (b), (d), (e) with outside factors; a missing within-block covariance; per pair of blocks
+        the partial covariances, then the (e)-pair; fewer items than factors, by block (D15c); df. (e) with an outside factor is reachable at
+        the surface when the block is predicted (`sem` refuses it only for an exogenous block). An
+        endogenous outside factor that predicts a block and covaries with its disturbances is
+        admitted (owner, 2026-12-17). A feedback loop is not checked here; Module 3 refuses it.
+    - **Surface (G-surface).** Several blocks are repeated options `efa(namelist [, suboptions])`.
+      Blocks are numbered `b1`…`bK` in the order the options appear, so reordering them renumbers
+      every `_bk` result. `rotation(geomin)` exists at top level and as a block suboption, beside
+      `epsilon()` at both levels; a block value overrides the top-level one, which is the default;
+      `rotation()` absent at both levels means geomin. `rstarts()` stays top-level and is the start
+      count of each block (multistart runs per block, ES-MBS; main session's reading of the session
+      plan, D11). No leftover option is silently accepted: the remainder after the `efa()` options
+      goes to `sem`, which refuses an unknown option at rc 198 (measured 2026-12-14, Stata 18); a
+      test with a misspelled option beside several `efa()` blocks asserts it (D10). That `syntax`
+      keeps the first `efa()` and passes the rest through `*` was measured on Stata 18 only; the
+      Stata 16 milestone confirms it (D17). Target rotation is not built in D; G-surface's target
+      check passed on paper (`target()` block suboption, `.` untargeted, `e(Target_bk)`).
+      *As built (D10, 2026-12-18; `dwlsmv.ado`, `dwlsmv_m11_efa_canon.mata`;
+      `test_esem_mb_surface.do`, `test_esem_mb_seam.do`).* The ado takes the blocks off one at a
+      time (`syntax` keeps the first `efa()`, measured again 2026-12-18) and passes Module 11 the
+      block list as one string, blocks separated by `|` (`"F1 F2 | F3 F4"`; one block is its
+      names, as in 0.9.0); `_dwlsmv_translate` gets the same list (the union of the names until D13a). An `efa()` with
+      suboptions and no names is refused with release A's "efa() needs the block's factor names"
+      text (rc 198; `syntax` alone gives rc 100). Module 11 checks, in order: the names (a factor
+      in two blocks by the text above), a path into any block factor (0.9.0's text; replaced in D13a),
+      the line checks with (h) for a cross-block covariance fixed at a nonzero value, (g), (b),
+      (d), (e) per block, each block's within-block covariances, then each pair of blocks for the
+      partial cross-covariance text, then df. The echelon anchors are set per block on that
+      block's own items, so an item of two blocks is an anchor candidate in both. **As built
+      (D12b, 2026-12-19):** several exogenous blocks are fitted; the interim refusal of D10 to D12a is
+      gone. The ado has one path for every K: `dwlsmv_m11_efa_rotate_mb()`, `dwlsmv_m11_efa_se_mb()`,
+      then `e(b)`, `e(V)`, `e(rot)` and `e(crit)` rows `b1…bK` and the per-block names together.
+      `rstarts()` is the start count of each block. `e(metric)` is `unitvariance` when every factor is
+      in a block, for any number of blocks and with or without residual covariances (K = 1 corrected
+      2026-12-20, D15a), else the user's `metric()` for the outside factors.
+    - **Canonical form (G-canon).** No block directive: the echelon anchors are ordinary fixed
+      zeros, and Module 11 passes the block list to the rotation step as a plain argument a test can
+      write by hand. A predicted block's unit variances are `metric unitvariance` lines, which
+      Module 3 expands to ψ_ff = 1 on the disturbance (§4.8); its echelon chart is the ψ-echelon
+      chart, $\Psi_{kk}=I$ on the disturbance (ES-MB5(d)). Identification is Module 3's Δ rank check
+      at the echelon point (ES-MB2, ES-MB5(d)): $\delta=\dim\operatorname{null}\Delta_F-\sum_k
+      m_k(m_k-1)$, 0 for every admitted template checked (verified only, by one route: `es3_nul`
+      on $\Delta_F$; not a theorem).
+    - **Rotation.** Under I1 and P-R the joint rotation is K independent rotations, one per block,
+      for exogenous and predicted blocks alike (ES-MBS; ES-MB5, *Separability*): rotating block l
+      leaves block k's disturbance normalization unchanged. The criterion is a per-block plug-in
+      $(Q_k,\nabla_LQ_k,\nabla^2_LQ_k,\mathrm{mask}_k)$ of the loadings, the chain rule to $T_k$ in
+      the loop (session plan, PSEM readiness (1), (2)). Each block's input is its items' raw rows
+      (P-R), and for a predicted block the criterion reads $(\Lambda[\mathcal I_k,e_k],
+      \operatorname{offdiag}\Psi_{kk})$ only, never B or Φ (ES-MB6(a)). ε by each block's own
+      $m_k$. Multistart per block; the minima and near-tie notes are **per block and name the
+      block**, never one joint count (owner, 2026-12-14: the joint count is the product over blocks).
+      The rotated table: $\Lambda[\mathcal I_k,e_k]\mapsto A_kM_k^{-1}$, $B_{oe_k}\mapsto
+      B_{oe_k}M_k^{-1}$, $\Psi_{e_ko}\mapsto M_k\Psi_{e_ko}$, $B_{e_ko}\mapsto M_kB_{e_ko}$,
+      $B_{e_ke_l}\mapsto M_kB_{e_ke_l}M_l^{-1}$, $\Psi_{kl}\mapsto M_k\Psi_{kl}M_l'$; for a
+      predicted block $\operatorname{diag}\Psi_{kk}=1$ and $\operatorname{diag}\Phi_{kk}$ moves
+      (ES-MB1(a), ES-MB5(a)). Every `rescov` and every outside-only parameter is posted as fitted.
+    - **ES6 (G-key; C5 session 13 choices 1 and 2, extended).** Block by block in declaration order.
+      Reflection and keys 1–4 read each block's own rows. Block k's key 5 reads its paths and
+      disturbance covariances with outside factors and **earlier** blocks only: its row of B into
+      it, its column of B out of it, then its row of Ψ, with coordinates the outside factors in
+      factor-line order, then the earlier blocks' factors in declaration order: block by block,
+      each block's factors in its `efa()` order (owner, 2026-12-18), which after that block's
+      rotation is its posted column order, since the k-th rotated column carries the k-th name
+      (`dwlsmv_m11_efa_key5rows()`; tested on a constructed exact tie in both declared orders,
+      `test_esem_mb_rotate.do` check 8). Reordering the
+      blocks changes no fit and no sign; it can move only a factor order that key 5 sets under an
+      exact tie of keys 1–4. *As built for a predicted block (D13b):* `dwlsmv_m11_efa_key5ord()` applies key 5 after
+      `dwlsmv_geomin()` has set keys 1–4, among the column orders that leave the loadings and the
+      correlations unchanged; `dwlsmv_geomin()` itself is untouched, and an exogenous block's key 5
+      runs inside it as before. The rotated `e(b)` keeps Gate C's three groups (every loading; every
+      other parameter except every block's variances; the thresholds), each in `e(b)`'s own stripe
+      order, so the blocks' loadings interleave item by item.
+    - **Inference (ES-MB3, ES-MB6; D4 and D6 deciding checks passed; ES-MB3 derived for K ≥ 2,
+      certified at K = 2 only, $m_k\in\{2,3\}$, geomin in every block and quartimin only in block
+      2; since D6a both checks polish every point to $10^{-14}$ and keep ES5's inherited $10^{-10}$
+      tier).** $R$ and $RG_T$ are block
+      diagonal, each block release A's border. $J=(I-G_T(RG_T)^{-1}R)G_u$, with release A's
+      $J_0^{(k)}$ per block, ES5's $B_{oe_k}$ and $\Psi_{e_ko}$ rows with block k's $T_k$, and new
+      rows for $B_{e_ko}$, $B_{e_ke_l}$ and $\Psi_{kl}$, the last two the only rows reading two
+      blocks; every `rescov`, $B_{oo}$ and $\Psi_{oo}$ is an identity row. $V^*$ is coupled across
+      blocks, so the chain takes the **whole** echelon `e(V)` and forms the whole J; a per-block
+      chain with zero cross blocks is wrong. Module 8 keeps the unrotated $\Delta_u$ and $q=n_u$.
+      **G-degen (Gate C C3):** a singular border in any block withholds the whole `e(V)`, and each
+      block's `nose` says which. Code 6's condition (ii) reads each block's own anchor submatrix
+      $A_1^{(k)}$, and the note names the block and its anchor items (main session's reading of Gate
+      C's code 6 under ES-MB2(c): $P_{\rm fix}G_T$ is block diagonal, each block ES3.2's matrix for
+      $A_1^{(k)}$; D12 builds it). *As built (D12a, 2026-12-19; called by the ado for every K since
+      D12b):* `dwlsmv_m11_efa_se_core()` forms one J over the whole echelon `e(V)` for
+      K ≥ 1 exogenous blocks; `dwlsmv_m11_efa_se()` (K = 1, bit-identical results) and
+      `dwlsmv_m11_efa_se_mb()` (the outputs of `dwlsmv_m11_efa_rotate_mb()`) are its wrappers. Each
+      block's R_k, J₀⁽ᵏ⁾ and H_k use the ε its rotation used (the info matrix, not one value). Status
+      is per block: 1 unconverged, 3 rank and 5 acov are the fit's and appear in every row; 2
+      inadmissible, 4 critical and 6 chart are the block's and appear in its row only, every other
+      row 0 (owner, 2026-12-19), except that a missing value in Δ or W, which no block owns, gives
+      4 in every row; any nonzero row withholds the whole `e(V)`. `rot_inadm` is a list, one entry
+      per block. Code 6 reads block k's
+      first $m_k$ items, the rows whose loadings on its later factors are the echelon's fixed zeros
+      (asserted, so (ii) is $A_1^{(k)}$ by construction: confirmed, owner 2026-12-19). `cond` is the
+      condition number of the one joint bordered matrix, repeated in every row and documented as
+      joint (owner, 2026-12-19). *The joint A3.2 cut (D15b, 2026-12-25; `dwlsmv_m11_efa_se_degen()`):* it
+      runs after the chart re-check has found $\Delta_u$ of full rank, so by ES5(e)(i) and ES-MB3(a) a failure is a
+      singular border. It gives 4 in the row of every block whose own $R_kG_{T,k}$ fails the 1e-8 cut and
+      always in the row of the block with the smallest $\sigma_{\min}/\sigma_{\max}$, 0 in the others (near the threshold the joint
+      cut can fail while every block passes its own). Until D15b it gave 3 in every row, with a message that the model
+      does not determine every parameter, which is false there. Code 3 now comes from the chart only. *As built for a predicted block (D13b, 2026-12-21; Mata only, from
+      canonical texts; `test_esem_mb_pred.do`):* the same routines, with $\Psi_{kk}$ (unit diagonal) in the
+      place of $\Phi_{kk}$, and rows for $B_{e_ko}$ and $B_{e_ke_l}$ (kinds 12 and 13 of
+      `dwlsmv_m11_efa_se_kind()`). `phistem<k>` returns the disturbance matrix $\Psi_{kk}$; the total
+      $\Phi_{kk}$ is derived when posted (`dwlsmv_m11_efa_total()`, D13c). A path within a block, and a covariance of an exogenous
+      factor with an error term, abort at rc 3498. **Admissibility (code 2, `rot_inadm`; owner,
+      2026-12-19, decided after measuring):** block k's entry is 1 when an item of block k has a
+      full communality $(\Lambda\Phi\Lambda')_{jj} > 1$. Here Λ, B and Ψ come from the whole echelon
+      table and $\Phi=(I-B)^{-1}\Psi(I-B)^{-\top}$ is the total factor covariance, so this is
+      `dwlsmv_admissible()`'s row 1, $\Theta_{jj}<0$. The communality is computed once, from the
+      echelon table, before any block is rotated. An item shared by two blocks flags both. Items in
+      no block are not read by code 2. A singular $I-B$ flags nothing, as in `dwlsmv_admissible()`.
+      Before, code 2 summed the item's squared unrotated loadings over one block, which ignored the
+      other block, the cross covariances and outside loadings. That changes K = 1 too: an item
+      shared with an outside factor can now be flagged, or cleared by a negative covariance (0.10.0
+      release notes). The measurement that preceded the decision: on the shared items of mbi and
+      esem_sh, the full communality is .647 and .771 against per-block sums .499 (+ .094) and .455,
+      so no fixture's verdict changes. Untested by any derivation check: ES-MB3 at K ≥ 3 is a diagnostic only
+      (noted 2026-12-16). ES-MB6's row for a $B_{oo}$ path into an endogenous outside factor and a
+      free $\psi_{oo}$ is exercised by production's J against finite differences (D13b, case mbY).
+    - **Display (owner, 2026-12-19, D12b display review).** *Several blocks.* Each block has a heading with
+      its factors. One rotation line serves all when ε, starts and converged starts agree over the blocks
+      with $m_k\ge2$; otherwise one line per block. A one-factor block says "one factor, no rotation" in
+      its heading and prints no rotation settings, no 1 × 1 correlation table and no minima or near-tie
+      note. `standardized` keeps its table; a line above it lists the blocks and their factors. `cond` is
+      printed once, as joint, at K > 1 only. *K = 1 too, an approved exception to "K = 1 display
+      unchanged"; `e()` is unchanged.* With no `e(V)`: one line under the header, and the full reason last,
+      after the category counts (`_dwlsmv_nosereason`). At K > 1 the line names the causing blocks, each of
+      their headings has a short flag, and the reason, in block order, names the block and says that SEs are
+      withheld for all blocks. The fit's own codes (1, 3, 5) name and flag no block. Every reason says what
+      it means for the estimates. **Colour rule (owner, 2026-12-19):** red when the estimates themselves are
+      in question (codes 1, 2, 3, 4), normal text when only the SEs are affected (5 acov and 6 chart). It
+      applies to each block's flag and reason on its own, and the header line is red when any code present
+      is red. The caution for code 4 is limited to its own cause, a degenerate criterion, since the code also
+      covers a missing value. A fit that did not converge keeps the convergence message as its
+      header line. `standardized` prints the multiple-minima note of each affected block, and its refusal
+      gives the same plain-words reason, not the code's name. Text lines of an `efa()` fit are kept within
+      80 columns, the `Metric:` line included (an ordinary fit's is unchanged). A table without SEs heads its
+      column `Estimate`, not `r1`. *A predicted block, as built (D13c, 2026-12-21; main session's choices, kept by the
+      owner).* Its heading says `predicted` (before "one factor, no rotation"), and so does the block
+      list above the `standardized` table. The matrix under its loadings is `Disturbance correlations`
+      (`e(Psi_bk)`), with those standard errors or intervals; one sentence under it says that the
+      disturbance variances are fixed at 1 and that the total variances and covariances are in `e(Phi_bk)`,
+      which has no standard errors and is not printed. Its paths and its covariances with other blocks or
+      outside factors are in the table of parameters outside the blocks. Tie notes read `e(Psi_bk)`. With
+      `metric(marker)` the line is `Metric: block factors at unit variance (predicted: residual); others:
+      marker`.
+    - **`standardized` (ES-MB6(e), (f)).** Allowed with several blocks and with predicted blocks,
+      through the derived Φ: `est_g` unchanged with $s_f=\sqrt{\Phi_{ff}}$. For an exogenous block
+      the standardized loadings are the rotated raw ones (ESS3(c)); for a predicted block they are
+      not, and their $J_g$ rows are not unit rows; $\psi^*_{ff}=\psi_{ff}/\Phi_{ff}$, which equals
+      $1-R^2_f$ when f's disturbance is uncorrelated with its predictors (not with a path $h\to f$
+      and $\psi(h,f)$ both free, which stays admitted, $\delta=0$ verified only); $\beta^*$ rescaled by
+      $s_l/s_k$. The ψ* rows between two endogenous disturbances (within a predicted block, between
+      two predicted blocks, a predicted block and an endogenous outside factor) are point 10's
+      disturbance correlation $\psi_{fg}/\sqrt{\psi_{ff}\psi_{gg}}$ (owner, option A, 2026-12-16), so
+      the map needs no new branch and the total-factor correlation of such a pair is not shown.
+      *As built (D13c, 2026-12-21; `dwlsmv_m11_std.mata`):* $\psi^*_{ff}$ of a predicted block is not in
+      `e(b)`, so the standardized vector has a row `/var(e.F)` $=1/\Phi_{ff}$ per factor of a predicted
+      block (none when every path into it is fixed at 0: the value is then the constant 1), after `e(b)`'s columns and before the item residual variances.
+    - **Names (G-api, P-a).** Gate C's names stand, with these changes in 0.10.0: `e(rot)` drops
+      the `eps` column (columns `starts converged minima atbest Q gpnorm gap cond nose`); new
+      `e(crit)`, rows `b1`…`bK`, one column per scalar criterion argument named for its option
+      (`epsilon`), the union over blocks with `.` where an argument does not apply, its meaning read
+      with `e(criterion_bk)`; new `e(criterion_bk)` (`geomin`); `e(rotation_bk)` reads only the
+      rotation family (`oblique`); `e(crit_input_bk)` (`raw`) replaces `e(rot_input_bk)`;
+      `e(efa_role_bk)` is `exogenous` or `predicted`, by `sem`'s own reading (`e(lyvars)`): a block whose
+      every path is fixed at 0 is `predicted`, since `sem` names its covariances as disturbances, and then
+      $\Phi_{kk}=\Psi_{kk}$ (D13c); `e(Phi_bk)` is the derived total-factor matrix
+      for every role. A predicted block's disturbance correlations stay in `e(b)` under their CFA
+      names (`/cov(e.F1,e.F2)`), and 0.10.0 also posts them as the matrix `e(Psi_bk)`, for a
+      predicted block only (name fixed by G-api; posted from 0.10.0, owner, 2026-12-17, O2). Reserved, not built: `e(Lambda_bk_gj)`, `e(Phi_bk_gj)` and row equation `gj` at
+      G > 1; matrix criterion arguments as `e(<Name>_bk)`. **Retired** (the release that admits a
+      second block): release A's `e(rot_*)` scalars, `e(rot_nose)`, `e(efa)`, `e(rotation)`,
+      `e(Lambda)`, `e(Phi)`. `efacompare` moves its reads to `e(rot)`, `e(Lambda_b1)` and
+      `e(Phi_b1)` (D11b). D14's migration note maps each retired or changed name; D18's release
+      notes lead with them. **Built at K = 1 (D11b, 2026-12-18):** `e(rot)` without `eps`,
+      `e(crit)`, `e(criterion_b1)`, `e(rotation_b1)` = `oblique`, `e(crit_input_b1)`, the aliases
+      retired; an `efa()` fit is told by `e(n_efa)`. Rows `b2…bK` built in D12b (2026-12-19), each with its own
+      ε in `e(crit)` (the value its rotation used); `e(Psi_bk)` built in D13c
+      (2026-12-21).
+      The old-to-new map: E-127. **Saved fits (owner,
+      2026-12-18):** replay of `efa()` results saved before 0.10.0 is refused, rc 198, naming
+      `e(version)` and asking for a refit; such results are told by a non-empty `e(efa)`, which
+      0.3.0 to 0.9.0 post and 0.10.0 never does (the one deliberate read of a retired name).
+      `difftest` needs no change: `e(n_efa)` refuses 0.9.x fits, its check 1 older ones.
+    - **Identification and help.** Local identification up to rotation per block (ES-MB2,
+      ES-MB5(d)). ES-MB2(e) ($\Psi_{kl}$ determined by the two blocks' pure items) is stated only
+      with its conditions: within the reported chart, both blocks exogenous, each with at least
+      $m_k$ pure items of full column rank (at least $2m_k+1$ for σ to fix the blocks); and in the
+      same place, that global uniqueness of the whole model (CU) is not established. The help also
+      says: the criterion reads raw loadings, as Mplus and lavaan with `std.ov = FALSE` do, with no
+      size quoted for the difference (G-ES-MB7); the new rows (several blocks, predicted blocks,
+      chains) are "not studied by simulation" (G-MC); block order sets the numbering and the ES6
+      conventions (G-surface, G-key); E3 (path against covariance between blocks) ships here.
+    - **Disturbance covariances within a predicted block (O1; owner, 2026-12-17, option (a)).**
+      Module 11 adds `cov(e.Fi*e.Fj)` for every pair of factors of a predicted block **ahead of**
+      the user's options in the `sem` call, so a block written plainly is accepted, a user's own
+      free line changes nothing, and a user's own `@0` wins and is refused with the text above.
+      *Why it is needed:* `sem` fixes these covariances at 0 by default and leaves them out of
+      `e(b)` (`(F1 F2 <- G)` gives `/var(e.F1)`, `/var(e.F2)` and no `/cov(e.F1,e.F2)`), and 0.9.0's
+      canonicalizer reads a missing within-block row as the user's constraint and refuses it
+      (`dwlsmv_m11_efa_canon.mata:238-244`). *What it rests on:* with two `cov()` lines on one
+      pair the later wins (probed 2026-12-17 on StataMP 18, E-127,
+      and on Stata 16 by the owner, `probe_d7_s16.do`, all four cases as on 18); D13a's tests
+      exercise it (`test_esem_mb_surface.do` S4, 2026-12-21; D10's did not: the injection was not
+      built then), so D17 reruns it on the floor. *As built (D13a):* `dwlsmv_inject_efacov()` reads
+      the first `sem` pass's `e(lyvars)` and frees only pairs whose two factors are endogenous, since
+      `sem` refuses `e.F` for an exogenous F (rc 198); a user's `covstructure(…, diagonal)` is a fixed
+      pair like `@0`. *As the references do* (D1,
+      E-127, case `cfa_pred`, no line written for the pair): Mplus
+      8.10 reports `F2 WITH F1` 0.307 (SE 0.018) with residual variances fixed at 1, and TECH1's
+      unrotated PSI has no free F1–F2 entry (`cfa_pred.out:206-207, 242-244, 435-440`); lavaan
+      0.7.3 (`f1 + f2 ~ g`) agrees with Mplus on all 18 free estimates
+      (`lavaan_facts.out.txt:41-42`). Declined: (b), the user writes them and the refusal says so.
+      The help says in one line that these correlations are set by the rotation and need no line
+      (owner, 2026-12-17; D14).
+      A block with one factor has no pair; exogenous blocks are unaffected (`sem` frees covariances
+      among exogenous factors).
 - **Release B (2026-11-16 plan): second-order factors.** Conventions decided at unit B3 (owner,
   2026-11-19: every item as recommended in E-114 (the decision package) except
   B3.9, which the owner revised); derivation `@sec-second-order`; probes
@@ -5443,12 +5900,13 @@ signature three lines above its function cannot.
 | `dwlsmv_cellprob` | 2 | Cell probabilities by rectangle differencing |
 | `dwlsmv_cellprob_raw` | 2 | The same arithmetic without the abort on a non-positive cell; the root-finder's evaluator (`@sec-emptycells`, `@sec-rootfind`) |
 | `dwlsmv_dcellprob_rho` | 2 | Their ρ-derivative, via Plackett |
-| `dwlsmv_rootfind` | 2 | The internal root finder. Performs the walk, frontier bracketing, safeguarded Fisher iteration and endpoint verification; accepts the production score evaluator and, for internal testing only, an optional supplied bracket. Returns ρ̂, `status` and the evaluation count. `dwlsmv_polychoric_tab` (the core of `dwls_polychoric()`) calls it with the production evaluator and no bracket; Stage 1 calls it directly for the one-empty-cell refit Its steps are `dwlsmv_rf_side` (walk and frontier), `dwlsmv_rf_end` and `dwlsmv_rf_check` (endpoint check), `dwlsmv_rf_taur` and `dwlsmv_rf_ulp` |
+| `dwlsmv_rootfind` | 2 | The internal root finder. Performs the walk, frontier bracketing, safeguarded Fisher iteration and endpoint verification; accepts the production score evaluator and, for internal testing only, an optional supplied bracket. Returns ρ̂, `status` and the evaluation count. `dwlsmv_polychoric_tab` (the core of `dwls_polychoric()`) calls it with the production evaluator and no bracket; conditional Stage 1 calls it with the pooled evaluator. It is `dwlsmv_rf_root` (everything before the endpoint check; status 0, internal, means the check is still owed) followed by `dwlsmv_rf_check`. Its steps are `dwlsmv_rf_side` (walk and frontier), `dwlsmv_rf_end` and `dwlsmv_rf_check` (endpoint check), `dwlsmv_rf_verdict` (the check's status rule, stated once), `dwlsmv_rf_taur` and `dwlsmv_rf_ulp` |
+| `dwlsmv_rf_checkall`, `dwlsmv_rf_endall` | 2 | The endpoint check for many pairs at once, production evaluator only: `dwlsmv_rf_check` and `dwlsmv_rf_end` with every pair and side in one stack, `binormal()` called on vectors (`dwlsmv_rf_usablev`, `dwlsmv_rf_ulpv`). A speed change only: same points, decisions, counts and ends, bit for bit, as the one-pair routines, which stay the reference (`tests/unit/test_rf_endall.do`). Used by `dwls_sample_stats()`; conditional Stage 1 checks pair by pair |
 | `dwlsmv_rf_eval`, `dwlsmv_rf_evalp` | 2 | One evaluation at ρ: usability, S̄, the masked expected information c, and τ_S. `_evalp` takes the derivative routine as an argument (production passes `dwlsmv_dcellprob_rho`; only tests pass another). `dwlsmv_rf_dP` returns δ_P |
 | `dwlsmv_wmat` | 2 | The w-weights |
 | `dwlsmv_crosstab` | 2 | One pair's observed contingency table, validating both variables (`dwlsmv_catcounts`). `dwlsmv_crosstab_unchecked` is its count alone, after validation; only `dwlsmv_crosstab` calls it |
-| `dwlsmv_pairtabs` | 2 | Every pair's RAW table from (Y, map), as P pointers in pair order: blocks of one `cross(D, D)`, D the N × ΣK 0/1 indicator matrix (exact for integer counts; E-123). No missing-value handling, by design: Y must already be validated (Stage 1 refuses missing values per variable before any pair; zero indicator rows would be pairwise deletion). Every table must sum to N, else rc 3498, so an unvalidated Y fails loudly rather than giving a short table. Stage 1 builds them after its variables are validated and shares them between `dwlsmv_polychoric_tab` and `dwlsmv_psibar` (the binary pairs are also counted, validated, by `dwlsmv_emptycell_pairs`'s empty-cell screen); the one-empty-cell repaired table is a local copy, never stored there |
-| `dwlsmv_polychoric_tab` | 2 | The core of `dwls_polychoric()` on a counted table: root, status, and information quantities at ρ̂ with weights n/N. `dwls_polychoric()` counts (validating) and calls it |
+| `dwlsmv_pairtabs` | 2 | Every pair's RAW table from (Y, map), as P pointers in pair order: blocks of one `cross(D, D)`, D the N × ΣK 0/1 indicator matrix (exact for integer counts; E-123). No missing-value handling, by design: Y must already be validated (Stage 1 refuses missing values per variable before any pair; zero indicator rows would be pairwise deletion). Every table must sum to N, else rc 3498, so an unvalidated Y fails loudly rather than giving a short table. Stage 1 builds them after its variables are validated and shares them between `dwlsmv_polychoric_root`, `dwlsmv_rf_checkall` and `dwlsmv_psibar` (the binary pairs are also counted, validated, by `dwlsmv_emptycell_pairs`'s empty-cell screen); the one-empty-cell repaired table is a local copy, never stored there |
+| `dwlsmv_polychoric_tab` | 2 | The core of `dwls_polychoric()` on a counted table: root, status, and information quantities at ρ̂ with weights n/N. `dwls_polychoric()` counts (validating) and calls it. `dwlsmv_polychoric_root` is the same without the endpoint check, with the table fitted and the raw table that weights the information as separate arguments (they differ only in the one-empty-cell repair); `dwls_sample_stats()` calls it per pair and then checks all pairs at once |
 | `dwlsmv_emptycell1`, `dwlsmv_emptycell_repair`, `dwlsmv_emptycell_pairs` | 2 | The one-empty-cell pair (O6): whether a table is one (binary 2×2, exactly one empty cell); its keep-margins repair, c = 0.5; the P × 1 membership from `(Y, map)`, used by Stage 1, Module 10 and Module 11 |
 | `dwlsmv_pairinfo` | 2 | Fills u, I_rr, I_ra, I_rb at an explicit weight matrix — n/N ships, π is the oracle (§4.5.2) |
 | `dwlsmv_koff` | 4 | Row offsets into the stacked `psi_tau` block |
@@ -5467,7 +5925,7 @@ signature three lines above its function cannot.
 | `dwlsmv_delta_cols` | 6 | Δ columns for a chosen **set** of table rows, free or fixed (the Module 12 shape) |
 | `dwlsmv_fdwls` | 7 | The `optimize()` evaluator: $(s-\sigma)'\operatorname{diag}(w)(s-\sigma)$, its analytic gradient (exact given Δ, which is itself a central difference), and the Gauss–Newton Hessian. $w$ stays a vector |
 | `dwlsmv_minimize` | 7 | One weighted least-squares minimization from a start; returns converged 0/1 and never aborts on non-convergence. `dwls_fit()` calls it for ULS, then DWLS. Not polished itself: `dwlsmv_fit_from()` polishes a converged DWLS run |
-| `dwlsmv_polish` | 7 | The post-convergence polish (adopted 2026-10-23, `@sec-polish`): `(s, w, par, maps, theta)` → 1 × 3 (status, steps, last relative step); theta by reference. Pure Gauss–Newton steps, no extension and no F comparison; stops at a step ≤ 1e-11 or 20 steps; abandoned (theta unchanged) on a missing step, a first step > 1e-6, or growth above 1e-11. Called only by `dwlsmv_fit_from()`, after a converged run. In `dwls_fit.mata` |
+| `dwlsmv_polish` | 7 | The post-convergence polish (adopted 2026-10-23, `@sec-polish`): `(s, w, par, maps, theta)` → 1 × 3 (status, steps, last relative step); theta by reference. Pure Gauss–Newton steps, no extension and no F comparison; stops at a step ≤ 1e-11 or 20 steps; when it cannot finish it keeps the iterate with the smallest step still to take, or leaves theta as passed (rules in Module 7). Called only by `dwlsmv_fit_from()`, after a converged run. In `dwls_fit.mata` |
 | `dwlsmv_fit_from` | 7 | The DWLS run from a given start, sign canonicalization and the fit struct: `dwls_fit()` after its ULS run. D11's recovery calls it directly for its final fit, skipping ULS (2026-10-07) |
 | `dwlsmv_fit_w` | 7 | W_D = diag(Γ)⁻¹ as a vector, after checking Stage 1's output; formed only here |
 | `dwlsmv_m11_recstart` | 11 | The recovery's final-fit start: the table's free values, each threshold at s_τ |

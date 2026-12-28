@@ -22,9 +22,11 @@
 *! modified in place; the return value is the number of beta rows changed.
 *!
 *! WHAT IT DOES NOT TOUCH. par.value, and so Module 3's rank check, which has
-*! already run at theta0 / theta2 by the time dwlsmv_fit_uls() builds start:
+*! already run at theta0 / theta2 by the time dwlsmv_fit_start() builds start:
 *! identification verdicts and messages are unchanged (dwlsmv_canon_status's
-*! warning about the rank check's defaults). No other factor's start changes: on
+*! warning about the rank check's defaults). The rank check of an efa() block's
+*! start (dwlsmv_efa_start(), 0.10.0) does see the 0.7, since it is made at the
+*! vector dwlsmv_fit_start() returns. No other factor's start changes: on
 *! the whole suite the rule fired on no fit (prototype R, proto_suite_summary.txt).
 *! A tied beta is one theta element, so its members share the new start.
 *!

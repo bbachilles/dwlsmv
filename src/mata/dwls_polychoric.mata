@@ -267,6 +267,18 @@ real scalar dwlsmv_rf_end(pointer(real rowvector function) scalar fe,
     return(0)
 }
 
+// The endpoint check's verdict from the evaluations at its two ends and whether
+// either side was capped: 7 cap, 6 ambiguous, 1 root, 5 more than one sign
+// change. The one statement of the rule, for both routes below.
+real scalar dwlsmv_rf_verdict(real rowvector lo, real rowvector hi,
+                              real scalar capped)
+{
+    if (capped) return(7)
+    if (abs(lo[3]) <= lo[5] | abs(hi[3]) <= hi[5]) return(6)
+    if (lo[3] > lo[5] & hi[3] < -hi[5]) return(1)
+    return(5)
+}
+
 // The endpoint check around a candidate root with bracket ends L and R.
 // Returns the status (1 root, 5 more than one sign change, 6 ambiguous,
 // 7 cap) and adds its evaluations to k.
@@ -281,10 +293,180 @@ real scalar dwlsmv_rf_check(pointer(real rowvector function) scalar fe,
     clo = dwlsmv_rf_end(fe, n, a, b, -1, B, L, capc, lo, klo)
     chi = dwlsmv_rf_end(fe, n, a, b,  1, B, R, capc, hi, khi)
     k   = k + klo + khi
-    if (clo | chi) return(7)
-    if (abs(lo[3]) <= lo[5] | abs(hi[3]) <= hi[5]) return(6)
-    if (lo[3] > lo[5] & hi[3] < -hi[5]) return(1)
-    return(5)
+    return(dwlsmv_rf_verdict(lo, hi, clo | chi))
+}
+
+// ---- the same check for many pairs at once ---------------------------------
+// Stage 1's route (2026-12-23, a speed change only:
+// E-089). dwlsmv_rf_end() above stays the one-pair
+// route and the reference: tests/unit/test_rf_endall.do requires every value
+// below to equal its, exactly. A change to the bisection, to
+// dwlsmv_rf_usable() or to dwlsmv_cellprob_raw() must be made in both.
+
+// dwlsmv_rf_ulp() elementwise.
+real colvector dwlsmv_rf_ulpv(real colvector x)
+{
+    real colvector ax, e
+
+    ax = abs(x)
+    ax = ax :* (ax :>= 2^-1022) :+ 2^-1022 :* (ax :< 2^-1022)
+    e  = floor(ln(ax) / ln(2))
+    e  = e - (2 :^ e :> ax)
+    e  = e + (2 :^ (e :+ 1) :<= ax)
+    return(2 :^ (e :- 52))
+}
+
+// dwlsmv_rf_usable() for a stack of problems, problem j at x[j]. C holds every
+// problem's corner grid, one below the other, each by column; its constant
+// corners are filled and its finite ones, at ic with thresholds h and q and
+// problem pc, are computed here. Rows beg[j]+1..fin[j] of the four corner
+// indices are problem j's OBSERVED cells. The four-term difference is in
+// dwlsmv_cellprob_raw()'s order: another order moves the frontier by an ulp.
+real colvector dwlsmv_rf_usablev(real colvector x, real colvector C,
+                                 real colvector ic, real colvector h,
+                                 real colvector q, real colvector pc,
+                                 real colvector i11, real colvector i01,
+                                 real colvector i10, real colvector i00,
+                                 real colvector beg, real colvector fin)
+{
+    real colvector P, bad
+
+    C[ic] = binormal(h, q, x[pc])
+    P     = C[i11] - C[i01] - C[i10] + C[i00]
+    bad   = 0 \ runningsum((P :<= dwlsmv_rf_dP()) :| (P :>= .))
+    return(bad[fin :+ 1] :== bad[beg :+ 1])
+}
+
+// dwlsmv_rf_end() for a stack of problems with the PRODUCTION evaluator only.
+// Problem j is one side d[j] of one pair: table *tab[j], thresholds *ta[j] and
+// *tb[j], and the evaluation E[j, .] its bisection starts from. Returns a row
+// (eend, k, capped) per problem, 1 x 7: what dwlsmv_rf_end() leaves in eend
+// and k, and its value.
+real matrix dwlsmv_rf_endall(pointer(real matrix) colvector tab,
+                             pointer(real colvector) colvector ta,
+                             pointer(real colvector) colvector tb,
+                             real colvector d, real scalar B, real matrix E,
+                             real scalar capc)
+{
+    real matrix    G, Z
+    real colvector a, b, o, C, ic, h, q, pc, i11, i01, i10, i00, beg, fin
+    real colvector x, xi, out, k, u, s, act, moved, capped, atB
+    real scalar    m, j, K1, K2, nc, ni, no, r
+
+    m  = rows(d)
+    nc = ni = no = 0
+    for (j = 1; j <= m; j++) {
+        K1 = rows(*ta[j]) + 1
+        K2 = rows(*tb[j]) + 1
+        nc = nc + (K1 + 1) * (K2 + 1)
+        ni = ni + (K1 - 1) * (K2 - 1)
+        no = no + sum(*tab[j] :> 0)
+    }
+    C   = J(nc, 1, 0)
+    ic  = h = q = pc = J(ni, 1, .)
+    i11 = J(no, 1, .)
+    i10 = J(no, 1, .)
+    beg = fin = J(m, 1, .)
+
+    nc = ni = no = 0
+    for (j = 1; j <= m; j++) {
+        a  = *ta[j]
+        b  = *tb[j]
+        K1 = rows(a) + 1
+        K2 = rows(b) + 1
+        // The corner grid of dwlsmv_cellprob_raw(): row 1 and column 1 are
+        // -inf (0), row K1+1 and column K2+1 are +inf.
+        Z  = J(K1 + 1, K2 + 1, 0)
+        Z[|2, K2 + 1 \ K1, K2 + 1|] = normal(a)
+        Z[|K1 + 1, 2 \ K1 + 1, K2|] = normal(b)'
+        Z[K1 + 1, K2 + 1] = 1
+        r  = (K1 + 1) * (K2 + 1)
+        C[|nc + 1 \ nc + r|] = vec(Z)
+        G  = nc :+ colshape(1::r, K1 + 1)'
+        nc = nc + r
+
+        r  = (K1 - 1) * (K2 - 1)
+        ic[|ni + 1 \ ni + r|] = vec(G[|2, 2 \ K1, K2|])
+        h[|ni + 1 \ ni + r|]  = vec(J(1, K2 - 1, a))
+        q[|ni + 1 \ ni + r|]  = vec(J(K1 - 1, 1, b'))
+        pc[|ni + 1 \ ni + r|] = J(r, 1, j)
+        ni = ni + r
+
+        o  = select(vec(G[|2, 2 \ K1 + 1, K2 + 1|]), vec(*tab[j] :> 0))
+        r  = rows(o)
+        beg[j] = no
+        i11[|no + 1 \ no + r|] = o
+        i10[|no + 1 \ no + r|] = o :- (K1 + 1)
+        no = no + r
+        fin[j] = no
+    }
+    i01 = i11 :- 1
+    i00 = i10 :- 1
+
+    out    = d * B
+    xi     = E[., 1]
+    k      = J(m, 1, 1)
+    moved  = capped = J(m, 1, 0)
+    atB    = dwlsmv_rf_usablev(out, C, ic, h, q, pc, i11, i01, i10, i00, beg, fin)
+    act    = !atB
+    while (1) {
+        act    = act :& (abs(out - xi) :> 4 * dwlsmv_rf_ulpv(out))
+        capped = capped :| (act :& (k :>= capc))
+        act    = act :& !capped
+        if (!any(act)) break
+        x = (xi + out) / 2
+        u = dwlsmv_rf_usablev(x, C, ic, h, q, pc, i11, i01, i10, i00, beg, fin)
+        k = k + act
+        s = selectindex(act :& u)
+        if (length(s)) {
+            xi[s]    = x[s]
+            moved[s] = J(length(s), 1, 1)
+        }
+        s = selectindex(act :& !u)
+        if (length(s)) {
+            out[s] = x[s]
+        }
+    }
+
+    // One full evaluation per problem at the end reached; a problem that never
+    // moved keeps the evaluation it started from.
+    Z = E
+    for (j = 1; j <= m; j++) {
+        if (atB[j]) {
+            Z[j, .] = dwlsmv_rf_eval(d[j] * B, *tab[j], *ta[j], *tb[j])
+        }
+        else if (moved[j]) {
+            Z[j, .] = dwlsmv_rf_eval(xi[j], *tab[j], *ta[j], *tb[j])
+        }
+    }
+    return((Z, k, capped))
+}
+
+// dwlsmv_rf_check() for a stack of pairs: row j of L and R is pair j's bracket
+// ends. Returns (status, evaluations to add) per pair.
+real matrix dwlsmv_rf_checkall(pointer(real matrix) colvector tab,
+                               pointer(real colvector) colvector ta,
+                               pointer(real colvector) colvector tb,
+                               real scalar B, real matrix L, real matrix R,
+                               real scalar capc)
+{
+    real matrix Z, V
+    real scalar q, j
+
+    q = rows(tab)
+    V = J(q, 2, .)
+    if (q == 0) {
+        return(V)
+    }
+    // Problems 1..q are the lower sides, q+1..2q the upper.
+    Z = dwlsmv_rf_endall(tab \ tab, ta \ ta, tb \ tb,
+                         J(q, 1, -1) \ J(q, 1, 1), B, L \ R, capc)
+    for (j = 1; j <= q; j++) {
+        V[j, 1] = dwlsmv_rf_verdict(Z[|j, 1 \ j, 5|], Z[|q + j, 1 \ q + j, 5|],
+                                    Z[j, 7] | Z[q + j, 7])
+        V[j, 2] = Z[j, 6] + Z[q + j, 6]
+    }
+    return(V)
 }
 
 // The internal root finder (spec 5.1). fe is the score evaluator: production
@@ -297,7 +479,30 @@ real rowvector dwlsmv_rootfind(pointer(real rowvector function) scalar fe,
                                real rowvector bracket, real scalar B,
                                real scalar cap, real scalar capc)
 {
-    real rowvector e0, pm, pp, L, R, x, ein, eout, e
+    real rowvector r, L, R
+    real scalar    k
+
+    L = R = J(1, 5, .)
+    r = dwlsmv_rf_root(fe, n, a, b, bracket, B, cap, L, R)
+    if (r[2] == 0) {
+        k    = r[3]
+        r[2] = dwlsmv_rf_check(fe, n, a, b, B, L, R, capc, k)
+        r[3] = k
+    }
+    return(r)
+}
+
+// The root search alone, without the endpoint check. Returns (rho-hat, status,
+// evaluations) as dwlsmv_rootfind() does, except that status 0 means a root was
+// found and its endpoint check is still owed: the bracket ends to check from
+// are then left in L and R. Status 0 is internal and never leaves Module 2:
+// dwlsmv_rootfind() and dwls_sample_stats() both replace it.
+real rowvector dwlsmv_rf_root(pointer(real rowvector function) scalar fe,
+                              real matrix n, real colvector a, real colvector b,
+                              real rowvector bracket, real scalar B,
+                              real scalar cap, real rowvector L, real rowvector R)
+{
+    real rowvector e0, pm, pp, x, ein, eout, e
     real scalar    k, ks, d, st, tr, xn, dxold, stp
 
     k = 0
@@ -316,8 +521,9 @@ real rowvector dwlsmv_rootfind(pointer(real rowvector function) scalar fe,
             pp = (*fe)( tr / 2, n, a, b)
             k  = 3
             if (pm[2] & pm[3] > pm[5] & pp[2] & pp[3] < -pp[5]) {
-                st = dwlsmv_rf_check(fe, n, a, b, B, pm, pp, capc, k)
-                return((0, st, k))
+                L = pm
+                R = pp
+                return((0, 0, k))
             }
             if (pm[2] & pm[3] > pm[5] & pp[2] & pp[3] > pp[5]) {
                 e0 = pp
@@ -362,8 +568,7 @@ real rowvector dwlsmv_rootfind(pointer(real rowvector function) scalar fe,
     while (1) {
         tr = dwlsmv_rf_taur(x)
         if (abs(x[3]) <= x[5] & R[1] - L[1] <= tr) {
-            st = dwlsmv_rf_check(fe, n, a, b, B, L, R, capc, k)
-            return((x[1], st, k))
+            return((x[1], 0, k))
         }
         if (k >= cap) {
             return((x[1], 7, k))
@@ -401,11 +606,42 @@ real rowvector dwlsmv_rootfind(pointer(real rowvector function) scalar fe,
 // information quantities at it. n is the pair's RAW observed table, shape
 // (rows(tau_i)+1) x (rows(tau_j)+1); N is its total, which equals the row
 // count of the data it was counted from. Not part of the locked API:
-// dwls_polychoric() counts and calls it; dwls_sample_stats() calls it on the
-// tables of dwlsmv_pairtabs(), counted once per pair (spec 5.1).
+// dwls_polychoric() counts and calls it. dwls_sample_stats() runs the same two
+// steps on the tables of dwlsmv_pairtabs(), but checks all pairs at once (5.1).
 struct dwlsmv_pairfit scalar dwlsmv_polychoric_tab(real matrix n,
                                                    real colvector tau_i,
                                                    real colvector tau_j)
+{
+    struct dwlsmv_pairfit scalar f
+    real rowvector L, R
+    real scalar    k
+
+    L = R = J(1, 5, .)
+    f = dwlsmv_polychoric_root(n, n, tau_i, tau_j, L, R)
+    if (f.status == 0) {
+        // The endpoint cap 54 per side is derived: spec Module 2.
+        k            = f.iterations
+        f.status     = dwlsmv_rf_check(&dwlsmv_rf_eval(), n, tau_i, tau_j,
+                                       0.999, L, R, 54, k)
+        f.iterations = k
+        f.converged  = (f.status == 1)
+    }
+    return(f)
+}
+
+// dwlsmv_polychoric_tab() without the endpoint check: status 0 where the check
+// is still owed, from the ends left in L and R (dwlsmv_rf_root()). The check
+// changes only status, converged and iterations, never rho-hat, so the
+// information quantities are final here. nfit is the table the root is taken
+// from and n the RAW table that weights the information: the same table except
+// in the one-empty-cell repair. dwls_sample_stats() calls this per pair and
+// then checks every pair at once (dwlsmv_rf_checkall()).
+struct dwlsmv_pairfit scalar dwlsmv_polychoric_root(real matrix nfit,
+                                                    real matrix n,
+                                                    real colvector tau_i,
+                                                    real colvector tau_j,
+                                                    real rowvector L,
+                                                    real rowvector R)
 {
     struct dwlsmv_pairfit scalar f
     real rowvector r
@@ -417,9 +653,8 @@ struct dwlsmv_pairfit scalar dwlsmv_polychoric_tab(real matrix n,
 
     N = sum(n)
 
-    // B = 0.999, the cap 40 (chosen after measuring), the endpoint cap 54 per
-    // side (derived): spec Module 2.
-    r = dwlsmv_rootfind(&dwlsmv_rf_eval(), n, tau_i, tau_j, (., .), 0.999, 40, 54)
+    // B = 0.999, the cap 40 (chosen after measuring): spec Module 2.
+    r = dwlsmv_rf_root(&dwlsmv_rf_eval(), nfit, tau_i, tau_j, (., .), 0.999, 40, L, R)
 
     f.rho        = r[1]
     f.status     = r[2]

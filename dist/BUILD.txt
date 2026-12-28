@@ -1,21 +1,22 @@
 dwlsmv release build provenance (written by tools/stage_release.ps1)
-Date:            20261211
+Date:            20261228
 Built under:     StataMP 16.1, serial [milestone] (milestone machine, Windows ARM, x86 build under emulation)
-Checked out at:  8e6f0de1edf810d81f5048126dca85d508fbbb0b
-src/mata last changed in: fb18d908f3e4212460170c862011738d100b3e0c
-ldwlsmv.mlib:    1623256 bytes, MD5 B09FD78D2BF9867BE11A52F543E805F3, 328 functions, 168 source files
+Checked out at:  dfcd8d33b328b10914f5848304a0720f075484cb
+src/mata last changed in: 417e961e60e749850e6c3b1aac5ae01d79063b99
+ldwlsmv.mlib:    1750460 bytes, MD5 665AB37C9390F795707540B00E3A01B2, 357 functions, 174 source files
 
 dist/ file MD5s:
-  C88619B3E94FE435B52B7706D3651B0E  difftest.ado  7162 bytes
-  3480F441C1B2DE379AF9E672C24833A5  difftest.sthlp  7346 bytes
-  220C9C2F44F8F4A39634C61CEF248B9E  dwlsmv.ado  67656 bytes
-  2B7013B1AB303B3C3F734516D71704F5  dwlsmv.pkg  740 bytes
-  66A49B8AAD2DBC421674CE26EE5DE123  dwlsmv.sthlp  120137 bytes
-  55C5062D861B7F2F254595C975770112  dwlsmv_example.dta  38782 bytes
-  A5C03DA5A652BBA2205220DD7F33970E  dwlsmv_example_mg.dta  29257 bytes
-  31183EBEDD0BFE638D8BEAA1D0AC7088  dwlsmv_example_so.dta  30414 bytes
-  76E361601A1199CD0B9F371F8A0C50E9  efacompare.ado  17265 bytes
-  4CA002ADCACEFF5BADC247C973948879  efacompare.sthlp  15379 bytes
-  B09FD78D2BF9867BE11A52F543E805F3  ldwlsmv.mlib  1623256 bytes
-  2C5CB5DF16C2EF6F90A7CDD9F86D236F  stata.toc  116 bytes
-  D8FF821780CC6D8CE9505E4ACA1EB253  _dwlsmv_translate.ado  8691 bytes
+  B87D81CBB643C2405A50B19027C3B596  difftest.ado  7439 bytes
+  E5FDFAB984D6ED62EF51E90A3C5DAFF6  difftest.sthlp  8028 bytes
+  1B00E7060D372705BF0ECE63D7B28A13  dwlsmv.ado  92826 bytes
+  66B64FBE6C3AC0F714E080EDD496F5DB  dwlsmv.pkg  765 bytes
+  6265A69BEE847127217882C70111404C  dwlsmv.sthlp  149934 bytes
+  B57C0CD332254D34131AC98EC446C684  dwlsmv_example.dta  38782 bytes
+  F878289C2AE5B8AD9BCBB9081D20FE1B  dwlsmv_example_mb.dta  76073 bytes
+  3DB1D9CAA9AE4C62B7E0BBBD70B215D5  dwlsmv_example_mg.dta  29257 bytes
+  AF6F2D6B3542FE26EDE960928551A4C5  dwlsmv_example_so.dta  30414 bytes
+  9108219817D5AA9F0BCC1D232FB05AAF  efacompare.ado  19720 bytes
+  0BAB8E63FE6550983340BBFC899664C4  efacompare.sthlp  19824 bytes
+  665AB37C9390F795707540B00E3A01B2  ldwlsmv.mlib  1750460 bytes
+  25A09C3E1A9723ECF62C653C89F95E9F  stata.toc  116 bytes
+  12CE7D314DEFDC6B0804BAC0975276BF  _dwlsmv_translate.ado  10186 bytes

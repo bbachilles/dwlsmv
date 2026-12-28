@@ -1,7 +1,10 @@
 {smcl}
-{* every example run 2026-12-11 on the 0.9.0 release tree (603b314 plus the version bump), residual diagnostics included, StataMP 18, linesize 80, on build/dwlsmv_example.dta: rc 0 throughout;}
-{* the screeplot example included (rc 0); the Scree plot remark checked 2026-11-21 on StataMP 18 (r(301) and the stale e(Ev) as stated).}{...}
-{* *! version 0.9.0  11dec2026}{...}
+{* Every Stata example in this file run 2026-12-26 on the 0.10.0 release tree (ea983560 plus the version bump), source build, StataMP 18,}{...}
+{* linesize 80, on build/dwlsmv_example.dta: rc 0 throughout, the screeplot example included (also on 16.1, same day). The Scree plot remark was checked}{...}
+{* 2026-11-21 on StataMP 18 (r(301) and the stale e(Ev) as stated). The EGAnet statement (a matrix that is not}{...}
+{* positive definite is used as it is) was checked 2026-12-26 with EGAnet 2.4.1 (CRAN) and 2.5.0 (GitHub, bce5f9a2), R 4.6.0; the R lines}{...}
+{* ran 2026-12-26 with both. Recheck them at each release.}{...}
+{* *! version 0.10.0  26dec2026}{...}
 {vieweralsosee "dwlsmv" "help dwlsmv"}{...}
 {vieweralsosee "[MV] screeplot" "help screeplot"}{...}
 {viewerjumpto "Syntax" "efacompare##syntax"}{...}
@@ -68,7 +71,8 @@ verdict and applies no cutoff: it does not name a number of factors, and it mark
 {p2col:{cmd:df}}degrees of freedom, {it:p}({it:p} - 1)/2 - ({it:p}m - m(m - 1)/2) for {it:p} items;
 the thresholds are saturated{p_end}
 {p2col:{cmd:status}}{cmd:fitted}: the fit converged. {cmd:not conv}: the unrotated fit did not
-converge. {cmd:rot fail}: the geomin rotation did not converge from any start{p_end}
+converge. {cmd:rot fail}: the geomin rotation did not converge from any start.
+{cmd:no start}: no usable starting values for the loadings, so nothing was fitted{p_end}
 {p2col:{cmd:T3}, {cmd:p}}the scaled-and-shifted test statistic and its p-value, {cmd:e(T3)} and
 {cmd:e(p_T3)}{p_end}
 {p2col:{cmd:RMSEA}, {cmd:CFI}, {cmd:TLI}}the scaled fit indices, {cmd:e(rmsea_s)}, {cmd:e(cfi_s)},
@@ -83,16 +87,16 @@ converge. {cmd:rot fail}: the geomin rotation did not converge from any start{p_
 {p2colset 8 20 22 2}{...}
 {p2col:{cmd:m}}the number of factors{p_end}
 {p2col:{cmd:minima}}the number of distinct minima of the geomin criterion that the starts
-reached, {cmd:e(rot_minima)}{p_end}
+reached, column {cmd:minima} of {cmd:dwlsmv}'s {cmd:e(rot)}{p_end}
 {p2col:{cmd:gap}}the difference in the criterion between the best and the second-best distinct
-minimum, {cmd:e(rot_gap)}; missing when only one minimum was found, and at m = 1{p_end}
+minimum, column {cmd:gap} of {cmd:e(rot)}; missing when only one minimum was found, and at m = 1{p_end}
 {p2col:{cmd:lam3}}for each factor, the third-largest absolute value among its loadings; the
 smallest of these over the factors. A factor defined by fewer than three loadings gives
 a small value{p_end}
 {p2col:{cmd:phimax}}the largest absolute off-diagonal element of the factor correlation matrix
-{cmd:e(Phi)}; missing at m = 1{p_end}
+{cmd:e(Phi_b1)}; missing at m = 1{p_end}
 {p2col:{cmd:comm1}}1 if the unrotated fit is inadmissible because an indicator's communality
-exceeds 1 ({cmd:e(rot_nose)} is {cmd:inadmissible}), 0 otherwise{p_end}
+exceeds 1 (column {cmd:nose} of {cmd:e(rot)} is 2), 0 otherwise{p_end}
 {p2col:{cmd:ev_m}}the m-th eigenvalue of the sample polychoric (tetrachoric) correlation matrix,
 from {cmd:e(Ev)}; the same eigenvalues {helpb screeplot} plots{p_end}
 {p2colreset}{...}
@@ -161,10 +165,27 @@ selected, the one with the smallest criterion among the starts that converged. {
 {cmd:gap} say whether other minima were found.
 
 {p 4 4 2}
-{bf:Over-extraction signs are descriptive.} A small {cmd:lam3}, a large {cmd:phimax}, several
-minima with a small {cmd:gap}, {cmd:comm1} equal to 1, or a failed rotation can accompany an m
-that is too large, and none is a test of it. No column was shown to identify the number
-of factors, and none comes with a cutoff.
+{bf:Signs that m may be too large.} A small {cmd:lam3}, several {cmd:minima}, {cmd:comm1} equal
+to 1, or a row that did not converge or whose rotation failed can accompany an m that is too
+large. None is a test of it, and none comes with a cutoff. In simulated data with 8 or 12 ordinal
+or binary items, each of these also occurred at the correct m, most often when a factor had few
+items or two factors were correlated .9. The reverse does not hold either: a row that is fitted
+without trouble is not evidence that its m is right. With clear factors of six items and N of 500
+or 2000, about two thirds or more of the fits with one factor too many converged and rotated. These
+simulations used the starting values of earlier versions, not those of 0.10.0. A
+large {cmd:phimax} is not such a sign by itself, because real factors can be strongly correlated.
+
+{p 4 4 2}
+{bf:Misfit does not say what is missing.} In the same simulated data, when the factors were clear
+(four or six items each, correlations of .7 or less), three things separated a real m-th factor from
+a spurious one well: the misfit in the row for m - 1, the improvement in RMSEA, CFI and TLI from that
+row to the next, and {cmd:lam3} and {cmd:ev_m} in the row for m. Misfit was misleading when it had
+another source. Many weak influences shared among the items (minor factors) left more misfit in the
+one-factor row than a real group of three items did, and more than two factors correlated .9 did; a
+larger sample made this worse. So a poor SRMR, RMSEA or {cmd:p} in one row does not show that the
+next factor is a substantive one. Look at which items load on the added factor and whether it makes
+sense, and at the largest residuals: a single pair that stands out can reflect something
+those two items share, such as similar wording, instead of a factor.
 
 {p 4 4 2}
 {bf:Conventional cutoffs were not calibrated for WLSMV EFA.} The usual RMSEA and CFI thresholds
@@ -201,19 +222,35 @@ still counts in SRMR and is in {cmd:e(Resid)}. Which pairs these are depends on 
 so they are the same in every row.
 
 {p 4 4 2}
-{bf:Rows left out, and rows with df = 0.} A row that did not converge, or whose rotation failed,
-has no residuals and is left out of the block, with a footnote. A fitted row with df = 0 is kept.
+{bf:Rows left out, and rows with df = 0.} A row that did not converge, whose rotation failed, or
+that had no usable starting values has no residuals and is left out of the block, with a footnote. A fitted row with df = 0 is kept.
 There the model has as many parameters as there are correlations, and T3 and the fit indices are
 not available. Residuals near zero mean the model reproduces the correlations exactly; larger
 ones mean the model does not reproduce them, as happens when no exact solution exists, which T3
 and the fit indices cannot show. No cutoff separates the two, and a footnote says so.
+
+{marker correlations}{...}
+{p 4 4 2}
+{bf:The correlations.} {cmd:r(R)} holds the polychoric correlations the fits are based on, and
+{cmd:r(Rstatus)} marks pairs that were repaired (1) or held at the bound (2). Both depend on the
+data only, so they are the same for every m; they are not returned if no row converged, not even
+m = 1, although {cmd:r(Ev)} can be. They can be used in other software, for example for
+exploratory graph analysis (EGA; Golino and Epskamp 2017) with the R package EGAnet; see the
+{help efacompare##ega:last example}. EGA is a different method with its own settings, and
+{cmd:dwlsmv} has not evaluated it. Agreement with {cmd:efacompare} is not independent evidence,
+since both use the same correlations. If the matrix is not positive definite, which can happen
+with pairs at the bound, EGAnet uses it as it is.
 
 {p 4 4 2}
 {bf:Rows that did not converge.} If the unrotated fit at an m does not converge, the row shows
 m, df and {cmd:status} {cmd:not conv} and nothing else. {cmd:dwlsmv} posts the last iterate of such
 a fit, but a last iterate is not a solution, so no fit statistic or rotated diagnostic is read from
 it. If the geomin rotation does not converge from any start, {cmd:dwlsmv} posts nothing, and the row
-shows m, df and {cmd:status} {cmd:rot fail}. The command goes on to the next m after either. Any
+shows m, df and {cmd:status} {cmd:rot fail}. If no usable starting values can be computed for the
+loadings, nothing is fitted, and the row shows m, df and {cmd:status} {cmd:no start}, which can happen
+at m = 1 too. It concerns the starting values, not whether the model is identified, and can happen when
+an item, or every item, is uncorrelated with the others; see
+{help dwlsmv##efastart:Starting values with efa()}. The command goes on to the next m after any of the three. Any
 other failure of {cmd:dwlsmv} at an m stops {cmd:efacompare} with that return code, and the
 message gives the {cmd:dwlsmv} command to run to see the failure itself.
 
@@ -230,7 +267,7 @@ nothing is left in {cmd:e()}.
 {bf:Scree plot.} Typed without an argument, {helpb screeplot} reads {cmd:e(Ev)}, so after
 {cmd:efacompare} it either stops with r(301) or, if an earlier {cmd:dwlsmv} EFA fit is still in
 {cmd:e()}, plots that fit's eigenvalues, which can come from other items or another sample. Plot
-{cmd:r(Ev)} instead, as in the last example.
+{cmd:r(Ev)} instead, as in the {help efacompare##scree:example} below.
 
 
 {marker examples}{...}
@@ -249,9 +286,9 @@ One epsilon for every m, and a subsample:
 {phang2}{cmd:. efacompare y1-y6 if y1 > 0, epsilon(1e-3)}{p_end}
 
 {p 4 4 2}
-With six items, m = 3 leaves df = 0; {opt maxfactors()} reaches it. On these data the geomin
-rotation at m = 3 converges from none of its starts, as {cmd:dwlsmv} itself reports for that model,
-so the m = 3 row is blank and footnoted:
+With six items, m = 3 leaves df = 0; {opt maxfactors()} reaches it. On these data the unrotated
+fit at m = 3 does not converge, as {cmd:dwlsmv} itself reports for that model, so the m = 3 row is
+blank and footnoted:
 
 {phang2}{cmd:. efacompare y1-y6, maxfactors(3)}{p_end}
 
@@ -261,11 +298,30 @@ The table as a matrix, and the eigenvalues:
 {phang2}{cmd:. return list}{p_end}
 {phang2}{cmd:. matrix list r(table)}{p_end}
 
+{marker scree}{...}
 {p 4 4 2}
 A scree plot of the eigenvalues, from {cmd:r(Ev)}:
 
 {phang2}{cmd:. matrix ev = r(Ev)}{p_end}
 {phang2}{cmd:. screeplot ev}{p_end}
+
+{marker ega}{...}
+{p 4 4 2}
+The correlations, exported for other software (this replaces the data in memory and writes
+{cmd:R.csv} in the working directory):
+
+{phang2}{cmd:. efacompare y1-y6}{p_end}
+{phang2}{cmd:. matrix R = r(R)}{p_end}
+{phang2}{cmd:. clear}{p_end}
+{phang2}{cmd:. svmat double R, names(col)}{p_end}
+{phang2}{cmd:. format _all %21.17g}{p_end}
+{phang2}{cmd:. export delimited using R.csv, datafmt}{p_end}
+
+{p 4 4 2}
+and in R, with {cmd:n} set to {cmd:r(N)}:
+
+{phang2}{cmd:R <- as.matrix(read.csv("R.csv")); rownames(R) <- colnames(R)}{p_end}
+{phang2}{cmd:EGAnet::EGA(R, n = 5000)}{p_end}
 
 
 {marker results}{...}
@@ -283,11 +339,15 @@ A scree plot of the eigenvalues, from {cmd:r(Ev)}:
 {p2col 5 18 22 2: Matrices}{p_end}
 {synopt:{cmd:r(table)}}one row per m (row names {cmd:m1}, {cmd:m2}, ...), columns
 {cmd:m df status conv T3 p RMSEA CFI TLI minima gap lam3 phimax comm1 ev_m srmr}; {cmd:status} is 1 (fitted),
-2 (not converged) or 3 (rotation failed); {cmd:conv} is 1 or 0, and missing when the rotation
-failed. The largest residuals are shown, not stored; they are in the standalone fit's
+2 (not converged), 3 (rotation failed) or 4 (no usable starting values); {cmd:conv} is 1 or 0, and
+missing for 3 and 4. The largest residuals are shown, not stored; they are in the standalone fit's
 {cmd:e(Resid)} and {cmd:e(Nresid)}{p_end}
 {synopt:{cmd:r(Ev)}}1 x p eigenvalues of the sample correlation matrix, as {cmd:e(Ev)} of any one
-of the fits{p_end}
+of the fits; not returned if every row's {cmd:status} is 3 or 4{p_end}
+{synopt:{cmd:r(R)}}p x p polychoric (tetrachoric) correlation matrix of the items; not returned if no
+row converged{p_end}
+{synopt:{cmd:r(Rstatus)}}p x p, for each pair in {cmd:r(R)}: 0 ordinary, 1 one empty cell repaired,
+2 held at the bound ({opt keepbound}); not returned if no row converged{p_end}
 
 
 {marker references}{...}
@@ -302,6 +362,12 @@ Mplus technical note, May 3, 2010.
 {p 4 8 2}
 Browne, M. W. 2001. An overview of analytic rotation in exploratory factor analysis.
 {it:Multivariate Behavioral Research} 36: 111{c -}150.
+{p_end}
+
+{p 4 8 2}
+Golino, H. F., and S. Epskamp. 2017. Exploratory graph analysis: A new approach for
+estimating the number of dimensions in psychological research. {it:PLOS ONE} 12(6): e0174035.
+{browse "https://doi.org/10.1371/journal.pone.0174035"}.
 {p_end}
 
 {p 4 8 2}

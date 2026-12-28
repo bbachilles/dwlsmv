@@ -13,7 +13,10 @@
 *!   1  translation, marker metric: the expected canonical text, exactly, for
 *!      D1's models (structural, two correlated factors, a fixed covariance,
 *!      D9's path order y2 y1 y3), and 1e, D1's token scan: an option keyword
-*!      that abbreviates a data variable (var -> var1) leaves the text as 1b's.
+*!      that abbreviates a data variable (var -> var1) leaves the text as 1b's;
+*!      1f, 1g (and 2d under unit variance), a range y1-y4 whose ends were named
+*!      earlier keeps y2 and y3; 1h-1j, a range with spaces around its dash
+*!      and a wildcard y* keep every item (added 2026-12-22).
 *!   2  metric(unitvariance), D2: the injected options and canonical text for
 *!      D2's models; an endogenous factor gets var(e.F@1), never var(F@1); a
 *!      factor the user normalised gets nothing.
@@ -103,6 +106,35 @@ local nfail = `nfail' + `tt_bad'
 tt_expect "1e token scan" "(F1 -> y1 y2 y3) (F2 -> y4 y5 y6)" "var(F1)" "" ///
     "factor F1 F2;ind y1 y2 y3 y4 y5 y6;lambda F1 y2 free;lambda F1 y3 free;lambda F2 y5 free;lambda F2 y6 free;metric marker F1 y1;metric marker F2 y4;psi F1 F1 free;psi F2 F1 free;psi F2 F2 free"
 local nfail = `nfail' + `tt_bad'
+* 1f, 1g: a range whose endpoints were named earlier on their own. The dummy
+* must keep the data's column order: in order of first mention, y1-y4 skipped
+* y2 and y3 with rc 0 (1f) and was refused with rc 111 when y4 came before y1
+* (1g). Both texts, anchors included, are sem's own reading of the real data.
+tt_expect "1f range after its ends" "(F1 -> y5 y6 y1 y4) (F2 -> y1-y4)" "" "" ///
+    "factor F1 F2;ind y5 y6 y1 y4 y2 y3;lambda F1 y1 free;lambda F1 y4 free;lambda F1 y6 free;lambda F2 y2 free;lambda F2 y3 free;lambda F2 y4 free;metric marker F1 y5;metric marker F2 y1;psi F1 F1 free;psi F2 F1 free;psi F2 F2 free"
+local nfail = `nfail' + `tt_bad'
+tt_expect "1g range, ends reversed" "(F1 -> y5 y6 y4 y1) (F2 -> y1-y4)" "" "" ///
+    "factor F1 F2;ind y5 y6 y4 y1 y2 y3;lambda F1 y1 free;lambda F1 y4 free;lambda F1 y6 free;lambda F2 y1 free;lambda F2 y2 free;lambda F2 y3 free;metric marker F1 y5;metric marker F2 y4;psi F1 F1 free;psi F2 F1 free;psi F2 F2 free"
+local nfail = `nfail' + `tt_bad'
+* 1h-1j: the other ways sem reads a list. A range with spaces on both sides or
+* one side of its dash, and a * wildcard, lost the items not named elsewhere
+* with rc 0 while the scan split paths on spaces and *. The texts, anchors
+* included, are sem's own reading of the real data (e(Cns)).
+tt_expect "1h range with spaces" "(F1 -> y5 y6 y1 y4) (F2 -> y1 - y4)" "" "" ///
+    "factor F1 F2;ind y5 y6 y1 y4 y2 y3;lambda F1 y1 free;lambda F1 y4 free;lambda F1 y6 free;lambda F2 y2 free;lambda F2 y3 free;lambda F2 y4 free;metric marker F1 y5;metric marker F2 y1;psi F1 F1 free;psi F2 F1 free;psi F2 F2 free"
+local nfail = `nfail' + `tt_bad'
+tt_expect "1i wildcard" "(F1 -> y5 y6 y1 y4) (F2 -> y*)" "" "" ///
+    "factor F1 F2;ind y5 y6 y1 y4 y2 y3;lambda F1 y1 free;lambda F1 y4 free;lambda F1 y6 free;lambda F2 y1 free;lambda F2 y2 free;lambda F2 y3 free;lambda F2 y4 free;lambda F2 y5 free;metric marker F1 y5;metric marker F2 y6;psi F1 F1 free;psi F2 F1 free;psi F2 F2 free"
+local nfail = `nfail' + `tt_bad'
+tt_expect "1j one-sided spaces" "(F1 -> y4- y6 y1) (F2 -> y1 -y4)" "" "" ///
+    "factor F1 F2;ind y4 y5 y6 y1 y2 y3;lambda F1 y1 free;lambda F1 y5 free;lambda F1 y6 free;lambda F2 y2 free;lambda F2 y3 free;lambda F2 y4 free;metric marker F1 y4;metric marker F2 y1;psi F1 F1 free;psi F2 F1 free;psi F2 F2 free"
+local nfail = `nfail' + `tt_bad'
+* 1k (D15b): names that begin with an underscore, a range with spaces around its dash. 1h's model on renamed items
+rename (y1 y2 y3 y4 y5 y6) (_y1 _y2 _y3 _y4 _y5 _y6)
+tt_expect "1k underscore names" "(F1 -> _y5 _y6 _y1 _y4) (F2 -> _y1 - _y4)" "" "" ///
+    "factor F1 F2;ind _y5 _y6 _y1 _y4 _y2 _y3;lambda F1 _y1 free;lambda F1 _y4 free;lambda F1 _y6 free;lambda F2 _y2 free;lambda F2 _y3 free;lambda F2 _y4 free;metric marker F1 _y5;metric marker F2 _y1;psi F1 F1 free;psi F2 F1 free;psi F2 F2 free"
+local nfail = `nfail' + `tt_bad'
+rename (_y1 _y2 _y3 _y4 _y5 _y6) (y1 y2 y3 y4 y5 y6)
 
 display as text "2. metric(unitvariance), D2"
 tt_expect "2a structural" "(F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (F2 <- F1)" "" "unitvariance" ///
@@ -122,6 +154,9 @@ if `"`tt_inj'"' != "var(e.F2@1)" {
     display as error "  2c: injected `tt_inj'"
     local ++nfail
 }
+tt_expect "2d range after its ends" "(F1 -> y5 y6 y1 y4) (F2 -> y1-y4)" "" "unitvariance" ///
+    "factor F1 F2;ind y5 y6 y1 y4 y2 y3;lambda F1 y1 free;lambda F1 y4 free;lambda F1 y5 free;lambda F1 y6 free;lambda F2 y1 free;lambda F2 y2 free;lambda F2 y3 free;lambda F2 y4 free;metric unitvariance F1;metric unitvariance F2;psi F2 F1 free"
+local nfail = `nfail' + `tt_bad'
 
 display as text "3. the unanchored random-intercept case translates"
 tt_expect "3 random intercept" "(F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (G -> y1@1 y2@1 y3@1 y4@1 y5@1 y6@1)" "cov(G*F1@0) cov(G*F2@0)" "" ///

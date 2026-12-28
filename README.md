@@ -8,19 +8,23 @@ polychoric correlations, with robust standard errors and the mean- and variance-
 scaled-and-shifted (T3) test statistic, the approach known as WLSMV. Stata's `sem` and `gsem` do
 not offer this estimator.
 
-Current version: **0.9.0**. Requires Stata 16 or later. Tested on Stata 16.1 and 18 on Windows;
+It also fits exploratory factor analyses and exploratory structural equation models (ESEM). To our
+knowledge (December 2026), `dwlsmv` is the first Stata command to fit exploratory structural equation
+models, and it does so for ordinal and binary indicators.
+
+Current version: **0.10.0**. Requires Stata 16 or later. Tested on Stata 16.1 and 18 on Windows;
 other platforms have not been checked.
 
 ## Install
 
 ```stata
-net install dwlsmv, from("https://raw.githubusercontent.com/bbachilles/dwlsmv/v0.9.0/dist/") replace
+net install dwlsmv, from("https://raw.githubusercontent.com/bbachilles/dwlsmv/v0.10.0/dist/") replace
 ```
 
 To get the example datasets, change to the folder where you want them and run:
 
 ```stata
-net get dwlsmv, from("https://raw.githubusercontent.com/bbachilles/dwlsmv/v0.9.0/dist/")
+net get dwlsmv, from("https://raw.githubusercontent.com/bbachilles/dwlsmv/v0.10.0/dist/")
 ```
 
 Then see `help dwlsmv`, `help difftest` and `help efacompare`.
@@ -92,6 +96,15 @@ use dwlsmv_example.dta, clear
 dwlsmv (F1 F2 -> y1-y6), efa(F1 F2)
 ```
 
+An exploratory structural equation model with two exploratory blocks, the first predicting the second:
+
+```stata
+use dwlsmv_example_mb.dta, clear
+dwlsmv (F1 F2 -> y1-y6) (F3 F4 -> y7-y12) (F3 F4 <- F1 F2), efa(F1 F2) efa(F3 F4)
+```
+
+On the example data (N = 5,000), this model gives T3 χ²(40) = 32.525, p = 0.793.
+
 ## What it does
 
 - **CFA and SEM with latent variables:** factors measured by ordinal or binary indicators, with
@@ -122,12 +135,14 @@ dwlsmv (F1 F2 -> y1-y6), efa(F1 F2)
   factor correlations are shown on request (`se`, `ci`). They are delta-method approximations,
   conditional on the reported rotation, and were tested in a limited set of simulations; `help dwlsmv`
   describes what has and has not been checked.
-- **Exploratory blocks in a larger model (ESEM):** one `efa()` block, which must be exogenous (nothing
-  predicts its factors), with other factors, paths from
-  the block to them or covariances with them, indicators shared between the block and another factor,
-  and residual covariances. A pattern that the rotation would not preserve is refused with a message;
-  `help dwlsmv` gives the conditions. The rotation reads the block's raw loadings, as lavaan does with
-  `std.ov = FALSE`; lavaan's default can differ when an indicator is shared.
+- **Exploratory structural equation models (ESEM):** one or more `efa()` blocks in a model with other
+  factors, paths, covariances and residual covariances. A block can predict other factors or another
+  block, and other factors or another block can predict it. An indicator can belong to two blocks, and
+  an indicator of an exogenous block can also load on a factor outside it. A pattern that the rotation
+  would not preserve is refused with a message; `help dwlsmv` gives the conditions. The rotation reads
+  each block's raw loadings, as lavaan does with `std.ov = FALSE`; lavaan's default can differ when an
+  indicator is shared or a block is predicted. How often the intervals cover the true values has been
+  simulated for models with one exogenous block only, not for several blocks or a predicted one.
 - **Fit by number of factors:** `efacompare` fits the exploratory model with one factor, two, and so on,
   and shows one row per number of factors: the fit and some over-extraction diagnostics of the
   rotated solution. It names no best number of factors and applies no cutoff.
@@ -140,10 +155,12 @@ dwlsmv (F1 F2 -> y1-y6), efa(F1 F2)
 ## What it does not do
 
 - Continuous or mixed continuous and ordinal indicators.
-- Observed variables as predictors, including observed covariates of a factor.
+- Observed variables as predictors, other than one binary covariate coded 0 and 1.
 - Residual covariances among indicators with `group()`. It is refused with a message.
-- With `efa()`: a block predicted by another factor, a second block, `group()` or a covariate. Each
-  is refused with a message.
+- With `efa()`: `group()`, a covariate, a second-order factor, a rotation other than oblique geomin, or an
+  indicator of a predicted block that also loads on a factor outside the blocks. Each is refused with a
+  message.
+- With a covariate: `group()`, `standardized` or `difftest`. Each is refused with a message.
 - Modification indices with `group()` or `efa()`, or for adding several parameters at once. With
   either option, `mindices` is refused with a message.
 - Second-order factors together with `group()`, `efa()` or a covariate, and `difftest` between a
@@ -164,10 +181,12 @@ its check of the refit has been validated.
 
 ## How it has been checked
 
-Estimates, standard errors and test statistics are compared with lavaan 0.7.2 on committed reference
-data, and with Mplus on one reference model. These comparisons cover specific models and data, not
-every model, and `help dwlsmv` describes known differences from both programs. `dwlsmv` is pre-1.0
-software, so please check results that matter against another program and
+Estimates, standard errors and test statistics are compared with lavaan (0.7.2 or 0.7.3) on committed
+reference data. Models with two or three `efa()` blocks are also compared directly with Mplus 8.10, on
+eight simulated datasets. For the six reference models with one block, Mplus was compared with lavaan,
+and lavaan with `dwlsmv`. One confirmatory model is compared with Mplus as well. These comparisons cover
+specific models and data, not every model, and `help dwlsmv` describes known differences from both
+programs. `dwlsmv` is pre-1.0 software, so please check results that matter against another program and
 [report problems](https://github.com/bbachilles/dwlsmv/issues).
 
 ## Citation and license

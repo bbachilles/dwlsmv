@@ -1,4 +1,4 @@
-*! version 0.9.0  difftest -- scaled-and-shifted difference test between nested dwlsmv models
+*! version 0.10.0  difftest -- scaled-and-shifted difference test between nested dwlsmv models
 *!
 *!   difftest name1 [name2 ...]
 *!
@@ -78,9 +78,14 @@ program _difftest_run, rclass
             exit 3498
         }
         * EFA (0.3.0, spec section 5 Module 12, Surface): rc 3498,
-        * difftest's own convention
-        if "`e(efa)'" != "" {
-            display as error "difftest: `nm' is an EFA fit (efa(`e(efa)'))."
+        * difftest's own convention. An efa() fit is told by e(n_efa) (0.10.0, D11b: e(efa) is retired;
+        * a missing e(n_efa) is not an efa() fit). The message names every block (D12b).
+        if !missing(e(n_efa)) {
+            local bl
+            forvalues b = 1/`=e(n_efa)' {
+                local bl `bl' efa(`e(efa_b`b')')
+            }
+            display as error "difftest: `nm' is an EFA fit (`bl')."
             display as error "Difference tests with EFA models are not available in this version."
             exit 3498
         }

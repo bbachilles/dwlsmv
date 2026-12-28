@@ -18,7 +18,8 @@
 *!       (nothing declares one in v1a; value labels are not read).
 *!   dwlsmv_m11_legend(indlist)
 *!       D8b: one line per indicator, yj = name, in e(oyvars) order.
-*!   dwlsmv_m11_fit(canon, indlist, semnames, bn, vn, cn, boundn, metric [, mi])
+*!   dwlsmv_m11_fit(canon, indlist, semnames, bn, vn, cn, boundn, metric [, mi, efalist])
+*!       efalist (0.10.0, D14e): the efa() block list, passed on to dwlsmv_m11_estimate().
 *!       mi (2026-12-02): 1 under the option mindices, then dwlsmv_m11_mi() runs too.
 *!       dwls_identify, dwls_fit, dwls_inference; under metric "marker",
 *!       D11's recovery (dwlsmv_m11_recover()), whose result is the local
@@ -44,7 +45,7 @@ mata:
 
 void dwlsmv_m11_fit(string scalar canon, string scalar indlist, string scalar semnames,
                     string scalar bn, string scalar vn, string scalar cn, string scalar boundn,
-                    string scalar metric, | real scalar mi)
+                    string scalar metric, | real scalar mi, string scalar efalist)
 {
     struct dwlsmv_stage1 scalar st
     struct dwlsmv_parmap scalar par
@@ -76,7 +77,7 @@ void dwlsmv_m11_fit(string scalar canon, string scalar indlist, string scalar se
     }
 
     // the fit and D11's recovery: dwlsmv_m11_estimate (shared with difftest's refit)
-    dwlsmv_m11_estimate(canon, metric, st, par, fit, A, Bd, rec, rnote)
+    dwlsmv_m11_estimate(canon, metric, st, par, fit, A, Bd, rec, rnote, efalist)
 
     // ---- D6: names from the parameter map ------------------------------
     // endogenous = has a beta row, or sem names its error term: a path fixed
@@ -160,7 +161,7 @@ void dwlsmv_m11_fit(string scalar canon, string scalar indlist, string scalar se
 
     // ---- modification indices (option mindices; spec Module 12): the locals mi_m and mi_why, on the
     // ordinary and the conditional path; nothing is computed without the option
-    if (args() == 9) {
+    if (args() >= 9) {
         if (mi) {
             dwlsmv_m11_mi(st, fit, par, ind, fac, endo, cvn, st_numscalar("c(max_matdim)"))
         }

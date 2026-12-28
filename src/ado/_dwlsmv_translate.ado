@@ -1,15 +1,19 @@
-*! version 0.9.0  dwlsmv -- Module 11: sem's reading of the model, as the canonical form
+*! version 0.10.0  dwlsmv -- Module 11: sem's reading of the model, as the canonical form
 *!
 *! Internal; called by dwlsmv.ado. Spec Module 11 D1, D2, D9.
 *!
 *!   _dwlsmv_translate , paths(<sem paths>) [semopts(<sem options>) metric(marker|unitvariance)
-*!                       group(<varname>) gvals(<sorted group values>) efa(<namelist>)]
+*!                       group(<varname>) gvals(<sorted group values>) efa(<blocks>)]
 *!
 *! With efa() (release C, unit C5; executed 2026-12-07, test_esem_canon.do) the
 *! forcenoanchor pass is read first under either metric: an equality touching
 *! the block is refused (dwlsmv_tr_efatie), and dwlsmv_inject_efa gives every
 *! block factor var(F@1) and the outside factors what metric() gives them.
 *! sem then runs again, so outside factors under metric(marker) take sem's anchor.
+*! efa() is the block list, blocks separated by | (F1 F2 | F3 F4; release D). For a
+*! block sem reads as endogenous (a predicted block) dwlsmv_inject_efacov frees the
+*! covariances of its factors' disturbances ahead of the user's options, so that a
+*! user's own line on the same pair wins (release D, O1; session D13a).
 *!
 *! With group() (invariance() only, 2026-10-12) the dummy data carry the
 *! group variable with the user's values, sem runs with ginvariant(none), and
@@ -33,6 +37,8 @@
 *!   r(ind)       the indicators in e(oyvars) order (D9)
 *!   r(semnames)  sem's structural stripe, eq:name, for D6's check
 *!   r(injected)  what D2 injected, if anything
+*!   r(efacov)    with efa(): the disturbance covariances freed for predicted blocks, or empty
+*!   r(endog)     the factors sem reads as endogenous, or empty
 *!   r(sofac)     the factors with no observed indicator and a path out of them
 *!                (second-order factors, release B), or empty
 *!   r(cov)       the observed exogenous variable (the binary covariate of a conditional
@@ -50,10 +56,18 @@ program _dwlsmv_translate, rclass
     * the model's observed variables: tokens of the text that name variables
     * in the data. Capitalized names are latent to sem unless nocapslatent.
     local caps = strpos(`"`semopts'"', "nocapslatent") > 0
-    local txt `"`paths' `semopts'"'
-    local txt : subinstr local txt "->" " ", all
-    local txt : subinstr local txt "<-" " ", all
-    foreach ch in "(" ")" "@" "*" "," "=" "." {
+    * In the paths * is a wildcard (y*) and a range may have spaces around its
+    * dash (y1 - y3), as sem reads them; in the options * joins the two names of
+    * a covariance, so there it separates them (2026-12-22, test_translate.do 1h-1j)
+    local txt `"`paths'"'
+    local otxt : subinstr local semopts "*" " ", all
+    foreach m in txt otxt {
+        local `m' : subinstr local `m' "->" " ", all
+        local `m' : subinstr local `m' "<-" " ", all
+    }
+    local txt = ustrregexra(`"`txt'"', "(?<=\w)\s*-\s*(?=[\p{L}_])", "-")
+    local txt `"`txt' `otxt'"'
+    foreach ch in "(" ")" "@" "," "=" "." {
         local txt : subinstr local txt "`ch'" " ", all
     }
     local obs
@@ -63,6 +77,11 @@ program _dwlsmv_translate, rclass
         if !_rc local obs `obs' `u'
     }
     local obs : list uniq obs
+    * the dummy keeps the data's column order: sem expands a range (y1-y3) by
+    * position, so in order of first mention (F1 -> y1 y3) (F2 -> y1-y3) would
+    * lose y2 with rc 0 (fixed 2026-12-22, test_translate.do 1f-1g, 2d)
+    unab allv : _all
+    local obs : list allv & obs
     local p : word count `obs'
     if `p' == 0 {
         display as error "dwlsmv: the model names no observed variable in the data"
@@ -103,6 +122,8 @@ program _dwlsmv_translate, rclass
         local inj
         local soinj
         local sofac
+        local efacov
+        local endog
         if `G' {
             * multiple groups, invariance() only (decided 2026-10-12): sem's
             * group grammar with ginvariant(none) (spec principle 4); every
@@ -127,6 +148,8 @@ program _dwlsmv_translate, rclass
                 mata: dwlsmv_tr_efatie(`"`efa'"')
                 mata: st_local("inj", dwlsmv_inject_efa(dwlsmv_translate(0), ///
                     `"`efa'"', "`metric'" == "unitvariance"))
+                * release D, O1: from the same pass's e(lyvars)
+                mata: st_local("efacov", dwlsmv_inject_efacov(`"`efa'"'))
             }
             else if "`metric'" == "unitvariance" {
                 quietly sem `paths', `semopts' forcenoanchor noestimate
@@ -141,8 +164,9 @@ program _dwlsmv_translate, rclass
                 local soinj `inj'
             }
             if "`metric'" == "unitvariance" | `"`inj'"' != "" | `"`efa'"' != "" {
-                quietly sem `paths', `semopts' `inj' noestimate
+                quietly sem `paths', `efacov' `semopts' `inj' noestimate
             }
+            local endog `e(lyvars)'
             mata: st_local("canon", invtokens(dwlsmv_translate(1)', ";"))
             mata: st_local("sofac", invtokens(dwlsmv_tr_sofac_t(st_local("canon"))))
             local cov `e(oxvars)'
@@ -175,6 +199,8 @@ program _dwlsmv_translate, rclass
     return local ind      `"`ind'"'
     return local semnames `"`semnames'"'
     return local injected `"`inj'"'
+    return local efacov   `"`efacov'"'
+    return local endog    `"`endog'"'
     return local cov      `"`cov'"'
     return local sofac    `"`sofac'"'
 end

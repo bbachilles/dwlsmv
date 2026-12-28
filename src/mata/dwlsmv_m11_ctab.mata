@@ -251,6 +251,9 @@ void dwlsmv_ct_plan(string matrix stp, real rowvector b, real matrix V, real sca
 
     // ---- factors, from the variance rows (group 1's at G > 1); an indicator's residual variance
     // var(e.y) of the standardized table is not a factor
+    // a predicted efa() block's factor has a row var(e.F) in the standardized table (release D, D13c), but it
+    // joins with its block below, so the sections keep the order b1...bK
+    w   = dwlsmv_m11_efa_allfac()
     fac = J(1, 0, "")
     for (i = 1; i <= nb; i++) {
         if (stp[i, 1] == "/") {
@@ -261,7 +264,7 @@ void dwlsmv_ct_plan(string matrix stp, real rowvector b, real matrix V, real sca
                     if (substr(inner, 1, 2) == "e.") {
                         inner = substr(inner, 3, .)
                     }
-                    if (!anyof(ind, inner) & !anyof(fac, inner)) {
+                    if (!anyof(ind, inner) & !anyof(fac, inner) & !anyof(w, inner)) {
                         fac = fac, inner
                     }
                 }
@@ -270,7 +273,7 @@ void dwlsmv_ct_plan(string matrix stp, real rowvector b, real matrix V, real sca
     }
     // an efa() block factor has no variance row (psi_ff = 1 fixed, not posted); it is a factor
     // all the same (release C, Gate H: reached by the standardized table of an efa() fit)
-    w = tokens(st_global("e(efa)"))
+    // every block's factors (D12b)
     for (i = 1; i <= cols(w); i++) {
         if (!anyof(fac, w[i])) {
             fac = fac, w[i]

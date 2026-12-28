@@ -23,7 +23,8 @@
 *!   2  refusals, each with its EXACT text (a mutant that drops the name fails): efa() names,
 *!      a path into the block, (h) constrained loading / path / covariance / variance, a fixed
 *!      or missing within-block psi, another directive, (g) partial item, (b) partial paths,
-*!      (d) partial covariances, (e) both, the order of the checks, both df texts
+*!      (d) partial covariances, (e) both, the order of the checks, both df texts; fewer items than
+*!      factors (8c-8f, D15c), with as many items as factors and a shared item allowed (8g, 8h)
 *!   3  surface through dwlsmv on fixtures/data/esem_i.csv: exact rc 198 and the message in the
 *!      log for (b) (d) (g) (h)-marker (h)-path (h)-tie (h)-covariance and a path into the block;
 *!      the interim refusal for case i's model and for a pure block + cov(e.y1*e.y2); rc 498 (sem's
@@ -186,24 +187,31 @@ string scalar tc_cov()
     return("efa(): constraints on the factor covariances are not available with efa(); the rotation sets the factor correlations.")
 }
 
-string scalar tc_m2(string scalar f, string scalar x)
+// outside g predicts f of b but not h
+string scalar tc_po(string scalar g, string scalar f, string scalar b, string scalar h)
 {
-    return("efa(): " + f + " is predicted by " + x + ". A block factor cannot be predicted in this version.")
+    return("efa(): " + g + " predicts " + f + " of " + b + " but not " + h + ". The rotation mixes a block's factors, so an outside factor predicts every factor of a block or none.")
+}
+
+// a path within a block
+string scalar tc_pw(string scalar f, string scalar x, string scalar b)
+{
+    return("efa(): " + f + " is predicted by " + x + ", a factor of the same block " + b + ". The rotation mixes a block's factors, so there are no paths within a block.")
 }
 
 string scalar tc_mg(string scalar y, string scalar fin, string scalar fout)
 {
-    return("efa(): " + y + " loads on " + fin + " but not on " + fout + ". An item loads on every factor of the block or on none.")
+    return("efa(): " + y + " loads on " + fin + " but not on " + fout + ". The rotation mixes a block's factors, so an item loads on every factor of the block or on none.")
 }
 
 string scalar tc_mb(string scalar g, string scalar fin, string scalar fout)
 {
-    return("efa(): " + g + " is predicted by " + fin + " but not by " + fout + ". An outside factor is predicted by every factor of the block or by none.")
+    return("efa(): " + g + " is predicted by " + fin + " but not by " + fout + ". The rotation mixes a block's factors, so an outside factor is predicted by every factor of the block or by none.")
 }
 
 string scalar tc_md(string scalar g, string scalar fin, string scalar fout)
 {
-    return("efa(): " + g + " covaries with " + fin + " but not with " + fout + ". An outside factor covaries with every factor of the block or with none.")
+    return("efa(): " + g + " covaries with " + fin + " but not with " + fout + ". The rotation mixes a block's factors, so an outside factor covaries with every factor of the block or with none.")
 }
 
 string scalar tc_me(string scalar g)
@@ -472,6 +480,39 @@ string rowvector tc_ex_df2(real scalar nres)
             R[1..nres]))
 }
 
+// k block items on m factors, and two outside factors G (y4-y6) and H (y7-y9), each on the whole block; y3 is
+// left out at k < 3
+string rowvector tc_in_few(real scalar k, real scalar m)
+{
+    string rowvector L, f
+    real scalar i, j
+
+    f = "F" :+ strofreal(1..m)
+    L = ("factor " + invtokens(f) + " G H",
+         "ind " + invtokens((tc_ys(1, k), tc_ys(4, 9))))
+    for (j = 1; j <= m; j++) {
+        L = L, ("beta G " + f[j] + " free", "beta H " + f[j] + " free")
+    }
+    for (j = 1; j <= m; j++) {
+        L = L, tc_lam(f[j], tc_ys(1, k), J(1, 0, ""))
+    }
+    L = L, ("lambda G y5 free", "lambda G y6 free", "lambda H y8 free", "lambda H y9 free",
+            "metric marker G y4", "metric marker H y7")
+    for (j = 1; j <= m; j++) {
+        L = L, ("metric unitvariance " + f[j])
+        for (i = 1; i < j; i++) {
+            L = L, ("psi " + f[j] + " " + f[i] + " free")
+        }
+    }
+    return((L, "psi G G free", "psi H H free"))
+}
+
+string scalar tc_few(string scalar names, string scalar nfac, string scalar nitem)
+{
+    return("efa(" + names + "): the block has " + nfac + " but only " + nitem +
+           ". A block needs at least as many items as factors. Use fewer factors or add items.")
+}
+
 // ---- the two assertion helpers ----
 
 // a success: exact text, efamsg empty, efaout as given
@@ -596,16 +637,16 @@ real scalar tc_u_h()
     nf = nf + tc_no("2a  name not latent", tc_j(B), "F1 Z7", "efa(): Z7 is not a latent variable of the model.")
     nf = nf + tc_no("2a2 listed twice", tc_j(B), "F1 F2 F2", "efa(): F2 is listed twice.")
 
-    // a beta line into a block factor, any status, first in line order
-    L = tc_ins(tc_ins(B, "lambda F1 y1 free", "beta F2 G free"), "lambda F1 y1 free", "beta F1 G free")
-    nf = nf + tc_no("2b  beta F2 G listed before beta F1 G: F2 first", tc_j(L), efl, tc_m2("F2", "G"))
-    L = tc_ins(B, "lambda F1 y1 free", "beta F1 G fixed 0")
-    nf = nf + tc_no("2b2 beta F1 G fixed 0 (any status)", tc_j(L), efl, tc_m2("F1", "G"))
+    // paths into the block (release D, D13a, 2026-12-21; before, any beta line into it was refused)
+    L = tc_ins(B, "lambda F1 y1 free", "beta F2 G free")
+    nf = nf + tc_no("2b  beta F2 G alone: G predicts F2 but not F1", tc_j(L), efl, tc_po("G", "F2", "b1", "F1"))
+    L = tc_ins(L, "lambda F1 y1 free", "beta F1 G fixed 0")
+    nf = nf + tc_no("2b2 beta F1 G fixed 0 is no path", tc_j(L), efl, tc_po("G", "F2", "b1", "F1"))
     L = tc_ins(B, "lambda F1 y1 free", "beta F2 F1 free")
-    nf = nf + tc_no("2b3 beta F2 F1: the predictor is named", tc_j(L), efl, tc_m2("F2", "F1"))
+    nf = nf + tc_no("2b3 beta F2 F1: the predictor is named", tc_j(L), efl, tc_pw("F2", "F1", "b1"))
     // check 2 comes before the scan: an earlier-line constrained loading does not win
     L = tc_ins(tc_rep(B, "lambda F1 y2 free", "lambda F1 y2 fixed .5"), "lambda G y8 free", "beta F1 G free")
-    nf = nf + tc_no("2b4 path into the block beats a constrained loading", tc_j(L), efl, tc_m2("F1", "G"))
+    nf = nf + tc_no("2b4 a partial path beats a constrained loading", tc_j(L), efl, tc_po("G", "F1", "b1", "F2"))
 
     // (h) the scan, in line order
     nf = nf + tc_no("2c  lambda fixed .5", tc_j(tc_rep(B, "lambda F1 y2 free", "lambda F1 y2 fixed .5")), efl,
@@ -715,6 +756,29 @@ real scalar tc_u_g()
                     "efa(): 4 factors on 6 indicators leave df = -3; the model is not identified.")
     nf = nf + tc_no("8b  non-pure model, df = -1", tc_j(tc_in_df2(5)), efl,
                     "efa(): the model leaves df = -1; it is not identified.")
+
+    // fewer items than factors (owner, 2026-12-25, D15c): the block's own names, as listed, and counts
+    nf = nf + tc_no("8c  one item, two factors", tc_j(tc_in_few(1, 2)), efl, tc_few("F1 F2", "2 factors", "1 item"))
+    nf = nf + tc_no("8d  two items, three factors; the names in efa()'s order", tc_j(tc_in_few(2, 3)), "F3 F1 F2",
+                    tc_few("F3 F1 F2", "3 factors", "2 items"))
+    L = (("factor F1 F2 F3 F4", tc_indl(1, 7)),
+         tc_lam("F1", tc_ys(1, 6), J(1, 0, "")), tc_lam("F2", tc_ys(1, 6), J(1, 0, "")),
+         ("lambda F3 y7 free", "lambda F4 y7 free",
+          "metric unitvariance F1", "metric unitvariance F2", "metric unitvariance F3", "metric unitvariance F4",
+          "psi F2 F1 free", "psi F4 F3 free"))
+    nf = nf + tc_no("8e  the second of two blocks", tc_j(L), "F1 F2 | F3 F4", tc_few("F3 F4", "2 factors", "1 item"))
+    // a pure block: this text and not the df text (df = -2 here)
+    L = (("factor F1 F2 F3", tc_indl(1, 2)),
+         tc_lam("F1", tc_ys(1, 2), J(1, 0, "")), tc_lam("F2", tc_ys(1, 2), J(1, 0, "")), tc_lam("F3", tc_ys(1, 2), J(1, 0, "")),
+         ("metric unitvariance F1", "metric unitvariance F2", "metric unitvariance F3",
+          "psi F2 F1 free", "psi F3 F1 free", "psi F3 F2 free"))
+    nf = nf + tc_no("8f  pure block", tc_j(L), efl3, tc_few("F1 F2 F3", "3 factors", "2 items"))
+    // controls: as many items as factors is allowed, and a shared item counts as the block's
+    L = tc_rep(tc_rep(tc_in_few(2, 2), "lambda F2 y1 free", "lambda F2 y1 fixed 0"), "psi F2 F1 free", "psi F2 F1 fixed 0")
+    nf = nf + tc_ok("8g  two items, two factors: allowed", tc_j(tc_in_few(2, 2)), efl, tc_j(L), "1")
+    nf = nf + tc_ok("8h  one of the two items also loads on G: allowed",
+                    tc_j(tc_ins(tc_in_few(2, 2), "lambda F1 y1 free", "lambda G y2 free")), efl,
+                    tc_j(tc_ins(L, "lambda F1 y1 free", "lambda G y2 free")), "1")
     return(nf)
 }
 
@@ -926,9 +990,20 @@ mata: st_local("mg",  tc_mg("y6", "F1", "F2"))
 mata: st_local("mh1", tc_h("the loading of y1 on F1"))
 mata: st_local("mh2", tc_h("the path G <- F1"))
 mata: st_local("mh3", tc_h("the covariance of F1 and G"))
-mata: st_local("m2",  tc_m2("F1", "G"))
+mata: st_local("m2",  tc_po("G", "F1", "b1", "F2"))
 mata: st_local("me",  tc_me("G"))
+mata: st_local("mk",  tc_few("F1 F2", "2 factors", "1 item"))
+mata: st_local("mk3", tc_few("F1 F2 F3", "3 factors", "2 items"))
 
+* 3-0: fewer items than factors (D15c). A model with more factors than items in all is refused by sem first, at
+* rc 503 (measured 2026-12-25, StataMP 18), so a block alone reaches the text only from a canonical text (8f)
+tc_ref "3-0  one item, two factors" 198 "`mk'" dwlsmv (F1 F2 -> y1) `pg', efa(F1 F2)
+local nfail = `nfail' + `tc_bad'
+tc_run "`mk3'" dwlsmv (F1 F2 F3 -> y1 y2), efa(F1 F2 F3)
+if r(rc) != 503 | r(found) {
+    display as error "  3-0b two items, three factors, no outside factor: rc " r(rc) " (want sem's 503); our text found " r(found)
+    local ++nfail
+}
 * 3a (b): a path from F1 only
 tc_ref "3a  (b) (G <- F1)" 198 "`mb'" dwlsmv `pb' `pg' (G <- F1), efa(F1 F2)
 local nfail = `nfail' + `tc_bad'
@@ -950,7 +1025,7 @@ local nfail = `nfail' + `tc_bad'
 * 3g (h): a covariance fixed at .3
 tc_ref "3g  (h) cov(F1*G@.3)" 198 "`mh3'" dwlsmv `pb' `pg', cov(F1*G@.3) efa(F1 F2)
 local nfail = `nfail' + `tc_bad'
-* 3h: a path into the block
+* 3h: a path into part of the block (D13a, 2026-12-21)
 tc_ref "3h  (F1 <- G)" 198 "`m2'" dwlsmv `pb' `pg' (F1 <- G), efa(F1 F2)
 local nfail = `nfail' + `tc_bad'
 * 3i: case i's model is accepted by Module 11 and, since session 14, fitted through the rotation

@@ -46,7 +46,8 @@
 *!   G12 level() on the fit, on replay and with standardized; e(b) unchanged.
 *!   G13 build/dwlsmv_example.dta (tools/build_example.do) gives exactly the
 *!       fit on fixtures/data/case_E.csv. G13b: build/dwlsmv_example_so.dta
-*!       is the data of fixtures/data/case_H.csv, value for value (0.6.0).
+*!       is the data of fixtures/data/case_H.csv, value for value (0.6.0). G13c:
+*!       build/dwlsmv_example_mb.dta is esem_mb_mbp.csv's, likewise (0.10.0, D14).
 *!   G11-G13 added 2026-10-05 (decided by the user).
 *!   G14 e(version) equals the version on src/ado/dwlsmv.ado's first line, and
 *!       replay leaves it. Added 2026-10-07 (decided by the user).
@@ -420,6 +421,25 @@ matrix drop H13so
 restore
 display as text " G13b. second-order example data: N `n13b', mreldif against case_H.csv `d13b'"
 if `d13b' != 0 | `n13b' != 1000 {
+    local ++nfail
+}
+* G13c (0.10.0, session D14): the several-blocks example dataset is esem_mb_mbp.csv's
+* data unchanged, value for value in file order. The help sets its results beside the
+* Mplus reference for that file, so the two must not part
+tempname m13
+preserve
+import delimited using "fixtures/data/esem_mb_mbp.csv", ///
+    clear varnames(1) delimiters(",") stringcols(_all)
+quietly destring y*, replace
+mkmat y1-y12, matrix(`m13')
+quietly use "build/dwlsmv_example_mb.dta", clear
+mkmat y1-y12, matrix(M13mb)
+local d13c = mreldif(M13mb, `m13')
+local n13c = _N
+matrix drop M13mb
+restore
+display as text " G13c. several-blocks example data: N `n13c', mreldif against esem_mb_mbp.csv `d13c'"
+if `d13c' != 0 | `n13c' != 5000 {
     local ++nfail
 }
 

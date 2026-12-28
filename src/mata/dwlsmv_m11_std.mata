@@ -8,7 +8,8 @@
 *!       D7 step (3). From e(b), e(V) and e(indicators) alone, so replay needs
 *!       nothing stored (D8d): the standardized values g(theta) and their
 *!       delta-method covariance J_g V J_g' (derivation @sec-standardize), in
-*!       e(b)'s order, followed by one Theta row /var(e.y) per indicator.
+*!       e(b)'s order, followed by one row /var(e.F) per PREDICTED efa() block
+*!       factor (release D, D13c; below), then one Theta row /var(e.y) per indicator.
 *!       Writes the Stata matrices bn (1 x m), vn (m x m) and, for the rows
 *!       whose standardized value is a constant (SE exactly 0), cn; the local
 *!       nfixs holds that row count.
@@ -23,9 +24,13 @@
 *! @sec-standardize-psi, spec D7 Factor ~~ rows; missing where psi_ff or
 *! psi_gg <= 0); for an exogenous pair it is the factor correlation.
 *! Every factor has a psi_ff entry, which fixes the factor order, except an
-*! efa() block factor (e(efa); release C, Gate H, derivation @sec-esem-std):
+*! efa() block factor (e(efa_b<k>), every block; release C, Gate H, derivation @sec-esem-std):
 *! its psi_ff = 1 is not posted, so it is appended with psi_ff = 1 as a
-*! constant, and s_f = 1 with ds_f = 0 exactly (ESS3(c)). e(V) of an efa()
+*! constant, and for an exogenous block s_f = 1 with ds_f = 0 exactly (ESS3(c)).
+*! A block factor with a path into it (a predicted block; release D, D13c, 2026-12-21, test_esem_mb_pred_post.do;
+*! derivation @sec-esem-mb-pred-inf, ES-MB6(e)) has psi_ff = 1 as its DISTURBANCE variance, so
+*! s_f = sqrt(Phi_ff) with the derived Phi, and psi*_ff = 1 / Phi_ff is not a constant: it gets a
+*! row of its own, /var(e.F), as an ordinary fit's endogenous factor has. e(V) of an efa()
 *! fit is the rotated V_rot in e(b)'s order, so J_g and V share it (ESS1(a)). Fixed
 *! parameters keep their e(b) value and have zero rows in e(V) (D5), so the
 *! full-table J_g gives the free-block result. v1 is recursive (spec 4.8):
@@ -40,6 +45,25 @@ version 16
 
 mata:
 
+// the factors of every efa() block of the results in e(), b1...bK in order; 1 x 0 for any other fit.
+// Shared by dwlsmv_m11_std() and dwlsmv_ct_plan() (release D, D12b)
+string rowvector dwlsmv_m11_efa_allfac()
+{
+    string rowvector r
+    real matrix n
+    real scalar k
+
+    r = J(1, 0, "")
+    n = st_numscalar("e(n_efa)")
+    if (rows(n) == 0) {
+        return(r)
+    }
+    for (k = 1; k <= n; k++) {
+        r = r, tokens(st_global("e(efa_b" + strofreal(k) + ")"))
+    }
+    return(r)
+}
+
 void dwlsmv_m11_std(string scalar bn, string scalar vn, string scalar cn)
 {
     real rowvector b, g, kind, r1, r2
@@ -48,7 +72,8 @@ void dwlsmv_m11_std(string scalar bn, string scalar vn, string scalar cn)
     string matrix stp, out
     string rowvector ind, fac, blk
     string scalar eq, nm, x, y
-    real scalar n, q, nI, nf, nb, i, j, k, m, f, t, ss, dss, nfix, c
+    real scalar n, q, nI, nf, nb, i, j, k, m, f, t, ss, dss, nfix, c, np, qt
+    real rowvector pv
 
     b   = st_matrix("e(b)")
     V   = st_matrix("e(V)")
@@ -71,7 +96,8 @@ void dwlsmv_m11_std(string scalar bn, string scalar vn, string scalar cn)
     // an efa() block factor has no /var() column: its psi_ff is fixed at 1 and not
     // posted (release C, Gate H; derivation @sec-esem-std ESS3(c)). It joins the
     // factor list after the posted ones, with psi_ff = 1 set below as a constant.
-    blk = tokens(st_global("e(efa)"))
+    // every block's factors, b1...bK in order (D12b)
+    blk = dwlsmv_m11_efa_allfac()
     nb  = 0
     for (k = 1; k <= cols(blk); k++) {
         if (!anyof(fac, blk[k])) {
@@ -169,7 +195,16 @@ void dwlsmv_m11_std(string scalar bn, string scalar vn, string scalar cn)
     s    = sqrt(diagonal(Phi))
     LPhi = L * Phi
 
-    m = q + nI
+    // the factors of predicted blocks: no posted variance and a path into the factor (ES-MB6(e)(ii))
+    pv = J(1, 0, .)
+    for (k = nf - nb + 1; k <= nf; k++) {
+        if (any((kind :== 2) :& (r1 :== k))) {
+            pv = pv, k
+        }
+    }
+    np = cols(pv)
+    qt = q + np
+    m  = qt + nI
     g = J(1, m, .)
     for (i = 1; i <= q; i++) {
         if (kind[i] == 1) {
@@ -198,8 +233,11 @@ void dwlsmv_m11_std(string scalar bn, string scalar vn, string scalar cn)
         // kind 5 (rescov) stays missing here; it is set below, after the Theta rows,
         // and only where theta_jj and theta_kk are both positive
     }
+    for (j = 1; j <= np; j++) {
+        g[q + j] = 1 / Phi[pv[j], pv[j]]
+    }
     for (j = 1; j <= nI; j++) {
-        g[q + j] = 1 - LPhi[j, .] * L[j, .]'
+        g[qt + j] = 1 - LPhi[j, .] * L[j, .]'
     }
     // the residual correlation g_jk = theta_jk / sqrt(theta_jj theta_kk)
     // (@sec-standardize-rescov, owner 2026-11-24); missing unless each of
@@ -207,9 +245,9 @@ void dwlsmv_m11_std(string scalar bn, string scalar vn, string scalar cn)
     // give a finite product)
     for (i = 1; i <= q; i++) {
         if (kind[i] == 5) {
-            if (g[q + r1[i]] > 0) {
-                if (g[q + r2[i]] > 0) {
-                    g[i] = b[i] / sqrt(g[q + r1[i]] * g[q + r2[i]])
+            if (g[qt + r1[i]] > 0) {
+                if (g[qt + r2[i]] > 0) {
+                    g[i] = b[i] / sqrt(g[qt + r1[i]] * g[qt + r2[i]])
                 }
             }
         }
@@ -229,7 +267,7 @@ void dwlsmv_m11_std(string scalar bn, string scalar vn, string scalar cn)
                 Jg[c, c] = .
             }
             else {
-                Jg[c, c] = 1 / sqrt(g[q + r1[c]] * g[q + r2[c]])
+                Jg[c, c] = 1 / sqrt(g[qt + r1[c]] * g[qt + r2[c]])
             }
             continue
         }
@@ -279,8 +317,11 @@ void dwlsmv_m11_std(string scalar bn, string scalar vn, string scalar cn)
                 }
             }
         }
+        for (j = 1; j <= np; j++) {
+            Jg[q + j, c] = -dPhi[pv[j], pv[j]] / Phi[pv[j], pv[j]]^2
+        }
         for (j = 1; j <= nI; j++) {
-            Jg[q + j, c] = -2 * LPhi[j, .] * dL[j, .]' - L[j, .] * dPhi * L[j, .]'
+            Jg[qt + j, c] = -2 * LPhi[j, .] * dL[j, .]' - L[j, .] * dPhi * L[j, .]'
         }
         // a rescov row, through theta_jj and theta_kk (the Theta rows just built)
         for (i = 1; i <= q; i++) {
@@ -289,8 +330,8 @@ void dwlsmv_m11_std(string scalar bn, string scalar vn, string scalar cn)
                     Jg[i, c] = .
                 }
                 else {
-                    Jg[i, c] = -(g[i] / 2) * (Jg[q + r1[i], c] / g[q + r1[i]] +
-                                              Jg[q + r2[i], c] / g[q + r2[i]])
+                    Jg[i, c] = -(g[i] / 2) * (Jg[qt + r1[i], c] / g[qt + r1[i]] +
+                                              Jg[qt + r2[i], c] / g[qt + r2[i]])
                 }
             }
         }
@@ -310,9 +351,12 @@ void dwlsmv_m11_std(string scalar bn, string scalar vn, string scalar cn)
     Vs = Jg * V * Jg'
     Vs = (Vs + Vs') / 2
 
-    out = stp \ J(nI, 2, "/")
+    out = stp \ J(np + nI, 2, "/")
+    for (j = 1; j <= np; j++) {
+        out[q + j, 2] = "var(e." + fac[pv[j]] + ")"
+    }
     for (j = 1; j <= nI; j++) {
-        out[q + j, 2] = "var(e." + ind[j] + ")"
+        out[qt + j, 2] = "var(e." + ind[j] + ")"
     }
     // rows with a constant standardized value (SE exactly 0) are posted as
     // constraints, as the raw table's fixed rows are

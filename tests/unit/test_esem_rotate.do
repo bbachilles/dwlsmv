@@ -18,14 +18,14 @@
 *!      variance): EVERY est row of the fixture against the rotated e(b) column of the same name,
 *!      no alignment step (the fixtures are in dwlsmv's posted order and sign); the columns of e(b)
 *!      with no est row are exactly the fixed unit variances; T3 and df; rmsea, cfi, tli; the
-*!      order indices; e(Lambda), e(Phi) equal e(b)'s entries exactly; the implied covariance matrix
+*!      order indices; e(Lambda_b1), e(Phi_b1) equal e(b)'s entries exactly; the implied covariance matrix
 *!      Lambda Phi Lambda' + rescov is the same before and after the rotation (a check that
 *!      needs no fixture and no T); an invariance run with the outside items permuted in the
 *!      indicator line (cases i, ii, sh)
 *!   2  release A regression: a pure block through the extended routine equals the release A routine
-*!      (a verbatim copy of its body, kept below as the oracle) bit for bit, e(b) stripe, e(Lambda),
-*!      e(Phi) and every local; the public `dwlsmv ..., efa()` fit posts the same e(b), e(Lambda),
-*!      e(Phi) to 1e-8
+*!      (a verbatim copy of its body, kept below as the oracle) bit for bit, e(b) stripe, e(Lambda_b1),
+*!      e(Phi_b1) and every local; the public `dwlsmv ..., efa()` fit posts the same e(b), e(Lambda_b1),
+*!      e(Phi_b1) to 1e-8
 *!   3  dwlsmv_geomin(): the optional outputs leave L, Phi and info unchanged; Tf; the error paths
 *!      (rc 3498 exactly); dwlsmv_geomin_post() on a constructed exact tie (key 5 wired through the sign
 *!      rule, the reflected B_oe)
@@ -654,7 +654,7 @@ real scalar tr_runcase(string scalar c, string scalar canon, string scalar efali
     nf = nf + tr_ok("case " + c + ": rot_eps is the fixture's", abs(strtoreal(st_local("rot_eps")) - tr_get(c, "rot", "eps")) <= 1e-15)
     printf("{txt}  case %s: rot_Q %s, fixture Q %9.6f (printed, not asserted)\n", c, st_local("rot_Q"), tr_get(c, "rot", "Q"))
 
-    // e(Lambda), e(Phi) are e(b)'s entries, exactly
+    // e(Lambda_b1), e(Phi_b1) are e(b)'s entries, exactly
     nul  = J(1, 0, .)
     nmat = st_matrixrowstripe("tr_lam")
     il   = nmat[., 2]'
@@ -669,7 +669,7 @@ real scalar tr_runcase(string scalar c, string scalar canon, string scalar efali
             }
         }
     }
-    nf = nf + tr_ok("case " + c + ": e(Lambda) is e(b)'s block loadings exactly", !missing(nul) & all(nul :== 1))
+    nf = nf + tr_ok("case " + c + ": e(Lambda_b1) is e(b)'s block loadings exactly", !missing(nul) & all(nul :== 1))
     nul = J(1, 0, .)
     for (k = 2; k <= m; k++) {
         for (j = 1; j < k; j++) {
@@ -682,7 +682,7 @@ real scalar tr_runcase(string scalar c, string scalar canon, string scalar efali
             }
         }
     }
-    nf = nf + tr_ok("case " + c + ": e(Phi) is e(b)'s factor correlations exactly (and symmetric)", !missing(nul) & all(nul :== 1))
+    nf = nf + tr_ok("case " + c + ": e(Phi_b1) is e(b)'s factor correlations exactly (and symmetric)", !missing(nul) & all(nul :== 1))
     nf = nf + tr_ok("case " + c + ": diag(Phi) is 1", tr_maxdiff(diagonal(phi), J(m, 1, 1)) <= 1e-12)
 
     // the implied covariance before and after the rotation
@@ -738,11 +738,11 @@ real scalar tr_pure(string scalar canon, string scalar efalist, real scalar K)
     l2 = tr_locals()
     nf = nf + tr_ok("pure block: e(b) values bit for bit the release A routine's", tr_same(st_matrix("tr_pn"), st_matrix("tr_on")))
     nf = nf + tr_ok("pure block: e(b) stripe the release A routine's", tr_samestr(st_matrixcolstripe("tr_pn"), st_matrixcolstripe("tr_on")))
-    nf = nf + tr_ok("pure block: e(Lambda) bit for bit, stripes equal",
+    nf = nf + tr_ok("pure block: e(Lambda_b1) bit for bit, stripes equal",
                     tr_same(st_matrix("tr_pl"), st_matrix("tr_ol")) &
                     tr_samestr(st_matrixrowstripe("tr_pl"), st_matrixrowstripe("tr_ol")) &
                     tr_samestr(st_matrixcolstripe("tr_pl"), st_matrixcolstripe("tr_ol")))
-    nf = nf + tr_ok("pure block: e(Phi) bit for bit, stripes equal",
+    nf = nf + tr_ok("pure block: e(Phi_b1) bit for bit, stripes equal",
                     tr_same(st_matrix("tr_pp"), st_matrix("tr_op")) &
                     tr_samestr(st_matrixrowstripe("tr_pp"), st_matrixrowstripe("tr_op")) &
                     tr_samestr(st_matrixcolstripe("tr_pp"), st_matrixcolstripe("tr_op")))
@@ -753,7 +753,7 @@ real scalar tr_pure(string scalar canon, string scalar efalist, real scalar K)
     return(nf)
 }
 
-// the public fit's e(b), e(Lambda), e(Phi) against the routine's on the Mata route's fit of the same model
+// the public fit's e(b), e(Lambda_b1), e(Phi_b1) against the routine's on the Mata route's fit of the same model
 real scalar tr_pub()
 {
     real scalar nf, d
@@ -762,14 +762,14 @@ real scalar tr_pub()
     nf = nf + tr_ok("public efa(): e(b) stripe is the routine's", tr_samestr(st_matrixcolstripe("e(b)"), st_matrixcolstripe("tr_pn")))
     d  = mreldif(st_matrix("e(b)"), st_matrix("tr_pn"))
     nf = nf + tr_ok("public efa(): e(b) values within 1e-8 of the routine's (mreldif " + strofreal(d, "%9.2e") + ")", !missing(d) & d <= 1e-8)
-    d  = mreldif(st_matrix("e(Lambda)"), st_matrix("tr_pl"))
-    nf = nf + tr_ok("public efa(): e(Lambda) within 1e-8 (mreldif " + strofreal(d, "%9.2e") + ")", !missing(d) & d <= 1e-8)
-    d  = mreldif(st_matrix("e(Phi)"), st_matrix("tr_pp"))
-    nf = nf + tr_ok("public efa(): e(Phi) within 1e-8 (mreldif " + strofreal(d, "%9.2e") + ")", !missing(d) & d <= 1e-8)
-    nf = nf + tr_ok("public efa(): e(Lambda) and e(Phi) stripes are the routine's",
-                    tr_samestr(st_matrixrowstripe("e(Lambda)"), st_matrixrowstripe("tr_pl")) &
-                    tr_samestr(st_matrixcolstripe("e(Lambda)"), st_matrixcolstripe("tr_pl")) &
-                    tr_samestr(st_matrixrowstripe("e(Phi)"), st_matrixrowstripe("tr_pp")))
+    d  = mreldif(st_matrix("e(Lambda_b1)"), st_matrix("tr_pl"))
+    nf = nf + tr_ok("public efa(): e(Lambda_b1) within 1e-8 (mreldif " + strofreal(d, "%9.2e") + ")", !missing(d) & d <= 1e-8)
+    d  = mreldif(st_matrix("e(Phi_b1)"), st_matrix("tr_pp"))
+    nf = nf + tr_ok("public efa(): e(Phi_b1) within 1e-8 (mreldif " + strofreal(d, "%9.2e") + ")", !missing(d) & d <= 1e-8)
+    nf = nf + tr_ok("public efa(): e(Lambda_b1) and e(Phi_b1) stripes are the routine's",
+                    tr_samestr(st_matrixrowstripe("e(Lambda_b1)"), st_matrixrowstripe("tr_pl")) &
+                    tr_samestr(st_matrixcolstripe("e(Lambda_b1)"), st_matrixcolstripe("tr_pl")) &
+                    tr_samestr(st_matrixrowstripe("e(Phi_b1)"), st_matrixrowstripe("tr_pp")))
     return(nf)
 }
 
@@ -1053,7 +1053,7 @@ real scalar tr_key1()
     lam = st_matrix("tr_hl1")
     phi = st_matrix("tr_hp1")
     Ld  = dwlsmv_geomin(A, 1e-4, 30, Pd, info)
-    nf = nf + tr_ok("key 1: e(Lambda) is dwlsmv_geomin() on the block rows alone, bit for bit", tr_same(lam, Ld) & tr_same(phi, Pd))
+    nf = nf + tr_ok("key 1: e(Lambda_b1) is dwlsmv_geomin() on the block rows alone, bit for bit", tr_same(lam, Ld) & tr_same(phi, Pd))
     idxo = dwlsmv_geomin_index(lam)
     fullpos = (1, 2, 3, 10, 11, 12)
     idxf = J(1, 2, .)
@@ -1072,7 +1072,7 @@ real scalar tr_key1()
     nf = nf + tr_ok("key 1: the posted columns have block-own means 2.5 and 3 (column 1 first)", idxo[1] == 2.5 & idxo[2] == 3)
     nf = nf + tr_ok("key 1: the construction discriminates: the full-list means are 5.5 and 3 (the old indexing would order them the other way)",
                     idxf[1] == 5.5 & idxf[2] == 3)
-    nf = nf + tr_ok("key 1: the shared item y1 is one of the rows (e(Lambda) has 6 rows, the block items)", rows(lam) == 6 & cols(lam) == 2)
+    nf = nf + tr_ok("key 1: the shared item y1 is one of the rows (e(Lambda_b1) has 6 rows, the block items)", rows(lam) == 6 & cols(lam) == 2)
 
     // the rotated paths: Brot Phi Lambda' = B0 A' (G's covariance with the block items through the block,
     // which a rotation must not change; it fails if B_oe is rotated with T instead of (T')^-1, or loses the sign)

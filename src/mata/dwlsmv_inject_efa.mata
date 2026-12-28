@@ -10,7 +10,7 @@
 *! variance whatever metric() says; metric() applies to outside factors only.
 *!
 *! A block factor gets var(F@1) (var(e.F@1) if sem reads it as endogenous; a
-*! path into the block is then refused by dwlsmv_m11_efa_canon) unless the
+*! predicted block, accepted since D13a) unless the
 *! user fixed its variance: a 'metric unitvariance F' line or a fixed 'psi F F'
 *! line (a non-unit value is D3's refusal on the final pass). Unlike
 *! dwlsmv_inject, a fixed loading does not count as the user's scale here: a
