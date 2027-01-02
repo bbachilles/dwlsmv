@@ -24,6 +24,10 @@
 *! to its defining file at b8cc8077), and dwlsmv_types.mata: 58 checksums. Each file is byte-identical to b8cc8077
 *! today, and its checksum is checked at every run. A file that changes later fails check C until its b8cc8077 copy
 *! is frozen here as well.
+*! One exception, 2026-12-30: dwlsmv_types.mata cannot be frozen beside today's, since both define the same structs. For
+*! vce(cluster) it gained three fields at the end of dwlsmv_stage1 (GammaC, sdel, nclus; empty without clusters) and
+*! nothing else ("git diff b8cc8077 -- src/mata/dwlsmv_types.mata"). The frozen routines read none of them, so the
+*! checksum recorded below is that of the file with the three fields (at b8cc8077: 798935961, 11669).
 *!
 *! Results for test_esem_mb_se.do, as globals: OCZ_frozen_ok (1 if both copies match), OCZ_unchanged_bad (the
 *! reached files whose checksum moved, empty if none), OCZ_hits (renames applied per name, 27 counts),
@@ -107,7 +111,7 @@ string matrix ocz_unchanged()
     u = u \ ("dwlsmv_statmap_build", "712112765", "5020")
     u = u \ ("dwlsmv_statmap_q", "1611759343", "902")
     u = u \ ("dwlsmv_thresholds", "2362316523", "5072")
-    u = u \ ("dwlsmv_types", "4290038833", "11657")
+    u = u \ ("dwlsmv_types", "2496963760", "12328")
     u = u \ ("dwlsmv_wmat", "3127086422", "3263")
     return(u)
 }

@@ -12,22 +12,22 @@ It also fits exploratory factor analyses and exploratory structural equation mod
 knowledge (December 2026), `dwlsmv` is the first Stata command to fit exploratory structural equation
 models, and it does so for ordinal and binary indicators.
 
-Current version: **0.10.0**. Requires Stata 16 or later. Tested on Stata 16.1 and 18 on Windows;
+Current version: **0.11.0**. Requires Stata 16 or later. Tested on Stata 16.1 and 18 on Windows;
 other platforms have not been checked.
 
 ## Install
 
 ```stata
-net install dwlsmv, from("https://raw.githubusercontent.com/bbachilles/dwlsmv/v0.10.0/dist/") replace
+net install dwlsmv, from("https://raw.githubusercontent.com/bbachilles/dwlsmv/v0.11.0/dist/") replace
 ```
 
 To get the example datasets, change to the folder where you want them and run:
 
 ```stata
-net get dwlsmv, from("https://raw.githubusercontent.com/bbachilles/dwlsmv/v0.10.0/dist/")
+net get dwlsmv, from("https://raw.githubusercontent.com/bbachilles/dwlsmv/v0.11.0/dist/")
 ```
 
-Then see `help dwlsmv`, `help difftest` and `help efacompare`.
+Then see `help dwlsmv`, `help difftest`, `help efacompare`, `help itemscreen` and `help dwlsmv_estat`.
 
 ### If an older version keeps running
 
@@ -145,7 +145,16 @@ On the example data (N = 5,000), this model gives T3 χ²(40) = 32.525, p = 0.79
   simulated for models with one exogenous block only, not for several blocks or a predicted one.
 - **Fit by number of factors:** `efacompare` fits the exploratory model with one factor, two, and so on,
   and shows one row per number of factors: the fit and some over-extraction diagnostics of the
-  rotated solution. It names no best number of factors and applies no cutoff.
+  rotated solution. It names no best number of factors and applies no cutoff. `graph()` draws the network of the
+  items, colored by factor.
+- **Clustered data:** `vce(cluster id)` gives standard errors, intervals, T3 and `difftest` that allow persons in
+  the same cluster to be alike. With fewer than 20 effective clusters, standard errors and `difftest` use a
+  jackknife. T3 as a test of fit is unreliable with few clusters; `help dwlsmv` gives the simulation results.
+- **Reliability of a sum score:** `estat reliability` reports categorical omega (Green and Yang 2009) with a
+  confidence interval, for each factor or for the items you name.
+- **Overlapping items:** `itemscreen` lists pairs of items that overlap most, before any factor analysis, and can
+  draw the network of the items. It follows Unique Variable Analysis in the R package EGAnet, and it names pairs to
+  read, not items to drop.
 - **One binary covariate:** a 0/1 observed variable predicting factors and items, with the model
   estimated conditional on it; thresholds are those at covariate = 0. Single-group fits only.
 - **Sparse data:** a polychoric pair that can't be estimated stops the fit with a message naming the
@@ -165,12 +174,16 @@ On the example data (N = 5,000), this model gives T3 χ²(40) = 32.525, p = 0.79
   either option, `mindices` is refused with a message.
 - Second-order factors together with `group()`, `efa()` or a covariate, and `difftest` between a
   second-order model and its correlated-factor parent. Both are refused with a message.
-- Sampling weights, clustering, or full-information handling of missing data. Estimation uses
+- Clusters shared between groups, and `vce(cluster)` with a covariate, `mindices` or `keepbound`. Each is refused
+  with a message.
+- Sampling weights, or full-information handling of missing data. Estimation uses
   listwise deletion.
 - Partial invariance, or `invariance(scalar)` when any factor has only binary indicators.
 - `difftest` on EFA fits.
 - Standard errors of rotated loadings known to be reliable near zero. Those for loadings close to zero can
   undercover, and the package does not flag which; `help dwlsmv` gives the cases tested.
+
+Options can be typed short, such as `met(unit)` for `metric(unitvariance)`; the help underlines the letters needed.
 
 Unsupported models are refused with a message rather than fitted differently. `help dwlsmv` has the
 full list, including `sem` options that are not accepted.

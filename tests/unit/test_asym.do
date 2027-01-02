@@ -64,6 +64,7 @@ foreach f in tests/dwlsmv_assert.mata               ///
              src/mata/dwlsmv_emptycell1.mata      ///
              src/mata/dwlsmv_emptycell_repair.mata ///
              src/mata/dwlsmv_emptycell_pairs.mata ///
+             src/mata/dwlsmv_cl_gamma.mata          ///
              src/mata/dwls_sample_stats.mata        ///
              src/mata/dwlsmv_asym.mata              ///
              src/mata/dwlsmv_acov.mata              ///

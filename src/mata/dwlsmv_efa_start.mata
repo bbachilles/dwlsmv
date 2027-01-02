@@ -17,9 +17,9 @@
 *! follow the factor line. (The study's es_start() took efa()'s order, which puts a zero on an anchor
 *! under efa(F2 F1); the study's blocks were all listed in the factor line's order.)
 *!
-*! The rank check is made at dwlsmv_fit_start(par), the function dwlsmv_fit_uls() starts the optimizer
-*! from, so the check and the fit cannot use different starts: Module 7's .7 for the paths of an
-*! item-anchored outside factor (dwlsmv_hof_start()) is included (owner, 2026-12-24).
+*! The rank check is made at dwlsmv_fit_start(st, par), the function dwlsmv_fit_uls() starts the optimizer
+*! from, so the check and the fit cannot use different starts: Module 7's start for the paths of a
+*! one-item outside factor (dwlsmv_hof_start()) is included (owner, 2026-12-24).
 *!
 *! Returns 0; 1 when the start cannot be computed (a missing value, or a failed eigenvalue, inverse or
 *! QR step); 2 when Delta is rank deficient at it (dwlsmv_numrank()'s criterion). No message and no
@@ -103,7 +103,7 @@ real scalar dwlsmv_efa_start(struct dwlsmv_stage1 scalar st, struct dwlsmv_parma
         }
     }
 
-    start = dwlsmv_fit_start(par)
+    start = dwlsmv_fit_start(st, par)
     D     = dwls_delta(start, par, st.map)
     if (missing(D)) {
         return(1)

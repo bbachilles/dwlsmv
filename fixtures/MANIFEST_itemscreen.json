@@ -1,0 +1,17 @@
+{
+    "generated_utc": "2026-12-29 20:14:02 UTC",
+    "r_version": "R version 4.3.3 (2024-02-29)",
+    "platform": "x86_64-pc-linux-gnu",
+    "seeds": "97001 to 97007 and 97014 (data cases); the matrix cases use no random numbers",
+    "files": {
+      "fixtures/data/itemscreen_clean.csv": "787e8e6125884602da7588066d9bedc0",
+      "fixtures/data/itemscreen_pair.csv": "3c29b4d6f22125ce726c63dc3294f826",
+      "fixtures/data/itemscreen_cluster.csv": "b74616d845dc484bfe5db7e1cd0c7f41",
+      "fixtures/data/itemscreen_smooth.csv": "410066057dddffea89a3109e3707c9a7",
+      "fixtures/data/itemscreen_unlinked.csv": "4839acf5d19fe38aa74ce9b971f8624c",
+      "fixtures/data/itemscreen_none.csv": "0d74a5ccffad42bbc5c273f5192d0c7d",
+      "fixtures/data/itemscreen_three.csv": "bbad789abd0fc3074ae400ff4f00361b",
+      "fixtures/expected/itemscreen_ref.csv": "17d74abe8bc93775124bdbc513c08bbe"
+    },
+    "packages": ["R version 4.3.3 (2024-02-29)", "Matrix 1.6.5 (nearPD)", "qmd md5 86dde46f80ab6bd12c496dcde75db4eb chunks sc-core, sc-5, sc-smooth, functions only"]
+  }

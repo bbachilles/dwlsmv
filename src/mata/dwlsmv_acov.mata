@@ -83,6 +83,10 @@
 *! dwlsmv_asym() puts it outside its budget, with no tolerance of its own
 *! (tests/unit/test_asym.do check 4). Requires dwlsmv_asym.
 *!
+*! CLUSTERED DATA. The optional third argument gives W_D's diagonal, and Gamma is then only the matrix in the
+*! middle (spec Module 12, Clustered data; CL6's trap). Its diagonal may then hold a zero, and its symmetry is
+*! measured on the scale of the weights. Without the argument nothing changes, bit for bit.
+*!
 *! src/mata/dwlsmv_types.mata need not be loaded; no struct is touched.
 *!
 *! SPDX-License-Identifier: GPL-3.0-or-later
@@ -92,11 +96,10 @@ version 16
 
 mata:
 
-real matrix dwlsmv_acov(real matrix Delta, real matrix Gamma)
+real matrix dwlsmv_acov(real matrix Delta, real matrix Gamma, | real colvector w0)
 {
-    real colvector g, w
+    real colvector g
     real rowvector as
-    real matrix Bi, At, V
 
     if (rows(Gamma) != cols(Gamma) | rows(Delta) != rows(Gamma)) {
         errprintf("dwlsmv_acov: Delta is %f x %f and Gamma %f x %f; Gamma must be D x D and Delta D x npar\n",
@@ -112,6 +115,19 @@ real matrix dwlsmv_acov(real matrix Delta, real matrix Gamma)
         _error("dwlsmv_acov: Delta or Gamma contains missing values")
     }
 
+    if (args() >= 3) {
+        if (rows(w0) != rows(Gamma) | missing(w0)) {
+            _error("dwlsmv_acov: the weights are missing or not conformable")
+        }
+        if (min(w0) <= 0) {
+            _error("dwlsmv_acov: a weight is not positive")
+        }
+        if (max(abs(Gamma - Gamma') :* sqrt(w0 * w0')) > 4 * rows(Gamma) * epsilon(1)) {
+            _error("dwlsmv_acov: Gamma is not symmetric")
+        }
+        return(dwlsmv_acov_w(Delta, Gamma, w0))
+    }
+
     g = diagonal(Gamma)
     if (min(g) <= 0) {
         errprintf("dwlsmv_acov: diag(Gamma) has a zero or negative entry, so W_D = diag(Gamma)^-1 does not exist.\n")
@@ -124,7 +140,13 @@ real matrix dwlsmv_acov(real matrix Delta, real matrix Gamma)
         errprintf("  result is symmetrized, which would hide the asymmetry. See derivation @sec-gamma-sym.\n")
         _error("dwlsmv_acov: Gamma is not symmetric")
     }
-    w = 1 :/ g
+    return(dwlsmv_acov_w(Delta, Gamma, 1 :/ g))
+}
+
+// The sandwich itself; the inputs are checked by dwlsmv_acov().
+real matrix dwlsmv_acov_w(real matrix Delta, real matrix Gamma, real colvector w)
+{
+    real matrix Bi, At, V
 
     Bi = cholinv(quadcross(Delta, w, Delta))
     if (missing(Bi)) {

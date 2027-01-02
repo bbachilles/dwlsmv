@@ -1,6 +1,8 @@
 *! dwlsmv -- D13d: EFA/ESEM timings and the scale check, Stata side (E-089)
 *!
 *! Executed 2026-12-22 and 23: every mode. A diagnostic, not a test: no pass/fail, and the runner ignores tools/.
+*! Executed 2026-12-26 on 0.10.0: match, time and smoke, after te_part() and te_cell() were changed to give an efa() fit
+*! the 0.10.0 start and no retry, as dwlsmv_m11_estimate() does. Needs 0.10.0's src/.
 *!
 *! MODES (from the root of a repo copy; idle machine for time, scale and mem):
 *!   population  writes esem_pop.csv: each efa() block's population loadings and correlation matrix in the
@@ -338,12 +340,23 @@ void te_part(real scalar k, real matrix Y, real colvector K, string scalar canon
              string scalar epsl, struct dwlsmv_stage1 scalar st, struct dwlsmv_parmap scalar par,
              struct dwlsmv_fit scalar fit, real scalar sest)
 {
+    real colvector sta
     if (k == 1) {
         st = dwls_sample_stats(Y, K, 0)
     }
     else if (k == 2) {
         par = dwls_identify(subinstr(canon, ";", char(10)), st.map)
-        fit = dwls_fit(st, par)
+        if (efa != "") {
+            // as dwlsmv_m11_estimate(): the block's own start, and no retry
+            sta = J(0, 1, .)
+            if (dwlsmv_efa_start(st, par, canon, efa, sta)) {
+                _error(3498, "te_part: no usable start")
+            }
+            fit = dwlsmv_fit_noretry(st, par)
+        }
+        else {
+            fit = dwls_fit(st, par)
+        }
         dwls_inference(fit)
     }
     else if (k == 3) {
@@ -675,7 +688,7 @@ program te_cell
     tempvar touse
     quietly generate byte `touse' = 1
     mata: dwlsmv_m11_stage1("`touse'", "`ind'", 0)
-    mata: dwlsmv_m11_fit(`"`canon'"', "`ind'", "`semnames'", "TE_b", "TE_V", "TE_C", "TE_bnd", "unitvariance", 0)
+    mata: dwlsmv_m11_fit(`"`canon'"', "`ind'", "`semnames'", "TE_b", "TE_V", "TE_C", "TE_bnd", "unitvariance", 0, `"`efalist'"')
     if "`what'" == "time" mata: te_time(`"`canon'"', `"`efalist'"', "`epslist'", `reps', "`label'_N`N'|`model'")
     else mata: te_match(`"`canon'"', `"`efalist'"', "`epslist'", "`label'_N`N'", "`model'")
     mata: dwlsmv_m11_clear()

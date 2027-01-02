@@ -353,13 +353,19 @@ if r(rc) != 0 | !r(found) {
 generate long cid = ceil(_n / 5)
 local r11 ""
 local b11 0
-foreach o in "vce(cluster cid)" "vce(robust)" "method(adf)" "iterate(3)" "technique(nr)" "from(b0)" "difficult" {
+foreach o in "vce(robust)" "vce(bootstrap)" "method(adf)" "iterate(3)" "technique(nr)" "from(b0)" "difficult" {
     tdw_run "is not available with dwlsmv" dwlsmv `mE', `o'
     local r11 "`r11' `=r(rc)'"
     if r(rc) != 198 | !r(found) local b11 1
 }
-tdw_run "clustering and sampling weights are planned" dwlsmv `mE', vce(cluster cid)
+tdw_run "Sampling weights are planned for a later version" dwlsmv `mE', vce(robust)
 local f11 = r(found)
+* vce(cluster id) is dwlsmv's own since its build (2026-12-30; test_cluster.do): it changes e(V) and says so
+quietly dwlsmv `mE'
+tempname v11
+matrix `v11' = e(V)
+capture quietly dwlsmv `mE', vce(cluster cid)
+if _rc | "`e(vce)'" != "cluster" | mreldif(`v11', e(V)) < 1e-6 local b11 1
 drop cid
 capture quietly dwlsmv `mE', nolog
 local n11 = _rc
@@ -578,6 +584,25 @@ quietly difftest g17c g17s
 local ok17 = (`"`r(levels)'"' == "") & missing(r(r)) & r(N) == 1000 & rowsof(r(steps)) == 1
 display as text " G17. r() holds no levelsof leftovers: `ok17'"
 if !`ok17' {
+    local ++nfail
+}
+
+* G17b: met(unit) with invariance() (0.11.0; spec D2): its check for unit variance reads the full name; met(mark) is refused
+quietly estimates restore g17s
+tempname b17
+matrix `b17' = e(b)
+quietly regress v1 v2
+capture noisily quietly dwlsmv (F1 -> v1-v5), group(g) inv(scalar) met(unit)
+local rc17 = _rc
+local ok17b 0
+if `rc17' == 0 local ok17b = "`e(metric)'" == "unitvariance" & mreldif(e(b), `b17') == 0
+tdw_logged dwlsmv (F1 -> v1-v5), group(g) invariance(scalar) met(mark)
+local rc17m = s(rc)
+local f = s(txt)
+tdw_has `"`f'"' "invariance() requires metric(unitvariance)"
+local ms17m = r(has)
+display as text " G17b. met(unit): rc `rc17', same fit `ok17b'; met(mark): rc `rc17m', message `ms17m'"
+if !`ok17b' | `rc17m' != 198 | !`ms17m' {
     local ++nfail
 }
 

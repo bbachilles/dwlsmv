@@ -75,6 +75,7 @@ the models, in any of these cases:
 {phang2}o  the models have different indicators, or the same indicators in a different order;{p_end}
 {phang2}o  {cmd:keepbound} was specified for only one of them;{p_end}
 {phang2}o  the models use different metrics;{p_end}
+{phang2}o  {cmd:vce(cluster} {it:id}{cmd:)} was used for only one of them, or with different variables, or the jackknife for only one of them;{p_end}
 {phang2}o  one model is a multiple-group fit and the other is not, or they use different group variables;{p_end}
 {phang2}o  a refit does not reproduce the stored fit, or did not converge;{p_end}
 {phang2}o  the models are not nested;{p_end}
@@ -124,6 +125,12 @@ fit to the precision the fits are computed to is shown as "within eps; not
 tested". Differences in CFI or RMSEA are descriptive, not a
 test; see {help dwlsmv##fitindices:Fit indices}.
 
+{p 4 4 2}
+{bf:With {cmd:vce(cluster} {it:id}{cmd:)}} the table shows F with its two degrees of freedom in place of the
+chi-squared statistic, because a chi-squared test rejects too often with few clusters. F is not
+divided by d, and both degrees of freedom can be fractional. The test uses the jackknife when the models do. With few clusters it is usually
+cautious; see {help dwlsmv##cluster:Clustered data}.
+
 
 {marker results}{...}
 {title:Stored results}
@@ -139,7 +146,8 @@ test; see {help dwlsmv##fitindices:Fit indices}.
 {synopt:{cmd:r(models)}}one row per model, most restricted first: npar, T3,
 df, rmsea, cfi, tli{p_end}
 {synopt:{cmd:r(steps)}}one row per tested pair (H0:H1): d, T_d3, p, dCFI,
-dRMSEA (each H0 minus H1), status (1 tested, 2 within eps, 0 skipped){p_end}
+dRMSEA (each H0 minus H1), status (1 tested, 2 within eps, 0 skipped); with {cmd:vce(cluster)} T_d3 is missing and there
+are four more columns: F, df1, df2, and nu, the smallest degrees of freedom between clusters of any group{p_end}
 
 {p 4 4 2}
 The models are ordered by their number of free parameters, not in the order

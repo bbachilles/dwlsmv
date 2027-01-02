@@ -1,0 +1,10 @@
+{
+    "generated_utc": "2026-12-29 20:32:16 UTC",
+    "r_version": "R version 4.3.3 (2024-02-29)",
+    "platform": "x86_64-pc-linux-gnu",
+    "seeds": "no random numbers",
+    "files": {
+      "fixtures/expected/rel_ref.csv": "e7e96f5589c256a04a4c358ab6bd7547"
+    },
+    "packages": ["base R only (no lavaan)", "R version 4.3.3 (2024-02-29)", "qmd md5 spec/derivations/reliability.qmd 93c62da24e1ea6f37a47484a15a8937d chunks rel-core, rel-quad, rel-groups, definitions only", "values: integration over the factors; comparator: RL1; deciding 1e-9 absolute"]
+  }

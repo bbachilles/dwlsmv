@@ -1,0 +1,10 @@
+{
+    "generated_utc": "2026-12-31 17:10:08 UTC",
+    "r_version": "R version 4.3.3 (2024-02-29)",
+    "platform": "x86_64-pc-linux-gnu",
+    "seeds": "12",
+    "files": {
+      "fixtures/data/itemscreen_example.csv": "42f2d1e036d19b2b85b428c90faf9bdd"
+    },
+    "packages": "none (base R only)"
+  }

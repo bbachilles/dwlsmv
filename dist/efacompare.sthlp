@@ -1,11 +1,12 @@
 {smcl}
-{* Every Stata example in this file run 2026-12-26 on the 0.10.0 release tree (ea983560 plus the version bump), source build, StataMP 18,}{...}
-{* linesize 80, on build/dwlsmv_example.dta: rc 0 throughout, the screeplot example included (also on 16.1, same day). The Scree plot remark was checked}{...}
+{* Every Stata example in this file run 2027-01-01 at commit c056303c (0.11.0), source build, StataMP 18, linesize 80, on}{...}
+{* build/dwlsmv_example.dta: rc 0 throughout, the screeplot and graph() examples included. The Scree plot remark was checked}{...}
 {* 2026-11-21 on StataMP 18 (r(301) and the stale e(Ev) as stated). The EGAnet statement (a matrix that is not}{...}
-{* positive definite is used as it is) was checked 2026-12-26 with EGAnet 2.4.1 (CRAN) and 2.5.0 (GitHub, bce5f9a2), R 4.6.0; the R lines}{...}
-{* ran 2026-12-26 with both. Recheck them at each release.}{...}
-{* *! version 0.10.0  26dec2026}{...}
+{* positive definite is used as it is) was checked 2026-12-30 with EGAnet 2.4.1 (CRAN) and 2.5.0 (GitHub, bce5f9a2), R 4.6.0; the R lines}{...}
+{* ran 2026-12-30 with both. Recheck them at each release.}{...}
+{* *! version 0.11.0  30dec2026}{...}
 {vieweralsosee "dwlsmv" "help dwlsmv"}{...}
+{vieweralsosee "itemscreen" "help itemscreen"}{...}
 {vieweralsosee "[MV] screeplot" "help screeplot"}{...}
 {viewerjumpto "Syntax" "efacompare##syntax"}{...}
 {viewerjumpto "Description" "efacompare##description"}{...}
@@ -37,8 +38,18 @@
 {synopt:{opt max:factors(#)}}largest number of factors to fit; the default is the largest
 with at least one degree of freedom{p_end}
 {synopt:{opt eps:ilon(#)}}geomin epsilon, the same for every number of factors{p_end}
-{synopt:{opt rstarts(#)}}number of geomin starts{p_end}
-{synopt:{opt keepbound}}as for {helpb dwlsmv}{p_end}
+{synopt:{opt rst:arts(#)}}number of geomin starts{p_end}
+{synopt:{opt keep:bound}}as for {helpb dwlsmv}{p_end}
+
+{syntab:Graph}
+{synopt:{opth gr:aph(numlist)}}draw the network of the items, colored by the EFA solution with each of these
+numbers of factors; this is not EGA{p_end}
+{synopt:{opt cut:off(#)}}smallest loading, in absolute value, that gives an item a factor's color;
+default is {cmd:cutoff(.3)}{p_end}
+{synopt:{opt label:s(string)}}labels for the items in the graph, one word or quoted phrase per item{p_end}
+{synopt:{opt labs:ize(#)}}size of the labels in points{p_end}
+{synopt:{opt note(string)}}your own text under the graph{p_end}
+{synopt:{opt name(name)}, {opt saving(filename)}}as for {helpb twoway}, with {cmd:replace} if wanted{p_end}
 {synoptline}
 {p2colreset}{...}
 
@@ -142,6 +153,30 @@ a geomin epsilon that depends on m; see {help efacompare##remarks:Remarks}.
 {phang}
 {opt keepbound} is passed to every fit; see {helpb dwlsmv}.
 
+{phang}
+{opt graph(numlist)} draws one panel for each number of factors listed, for example {cmd:graph(2 3)}, side by
+side and with the items in the same places. You name the numbers; none is chosen for you. The largest may not be
+above the largest m fitted. If only one is drawn, the graph without colors stands beside it. {bf:The colors are}
+{bf:the factors of the EFA, not clusters found in the network:} this is not exploratory graph analysis (EGA). See
+{help efacompare##graph:The colored graph}. The options below need {opt graph()}.
+
+{phang}
+{opt cutoff(#)} is the loading, in absolute value, from which an item gets a factor's color. It must be above 0
+and below 1; the default is .30. It affects the graph only.
+
+{phang}
+{opt labels(string)} replaces the variable names in the graph, in the order of the items. Items that are left out
+of the graph need a label too.
+
+{phang}
+{opt labsize(#)} sets the size of the labels in points. By default it depends on the number of items and panels and
+on the length of the labels.
+
+{phang}
+{opt note(string)}, {opt name(name)}, and {opt saving(filename)} are those of {helpb twoway}. A name or file that
+exists is refused before anything is fitted, unless you add {cmd:replace}. If the graph cannot be drawn or saved for another
+reason, a message says so and the table and stored results are kept.
+
 {p 4 4 2}
 {cmd:group()}, {cmd:invariance()}, {cmd:metric()}, {cmd:standardized}, and the options for
 standard errors, intervals and thresholds are not options of {cmd:efacompare}: they belong to one
@@ -229,6 +264,45 @@ not available. Residuals near zero mean the model reproduces the correlations ex
 ones mean the model does not reproduce them, as happens when no exact solution exists, which T3
 and the fit indices cannot show. No cutoff separates the two, and a footnote says so.
 
+{marker graph}{...}
+{p 4 4 2}
+{bf:The colored graph.} It puts two things in one picture. The lines are links between items, from a network: the same
+one that {helpb itemscreen} draws for the same items and sample, in the same places. Its help says how the network is
+computed and how to read a line. The colors are the factors on which each item loads in the EFA. The graph shows which
+links lie behind a factor solution, for example two items worded alike that form a factor of their own.
+
+{p 4 4 2}
+{bf:This is not exploratory graph analysis (EGA).} In EGA the colors are clusters found in the network; here no
+clusters are computed, so the graph does not show whether EFA and EGA agree. Colors that fit the links are not independent
+support for the factors, since both start from the same correlations. The network does not depend on the number of factors,
+so only the colors change from panel to panel. {bf:The graph does not choose the number of factors,}
+and no panel is marked as best.
+
+{p 4 4 2}
+An item has the color and letter of each factor on which its loading is at least {opt cutoff()} in absolute
+value. With two or more such factors its circle is divided in proportion to the absolute loadings on them: with
+loadings of .7 and .3, 70% of the circle has the color of the first factor and 30% that of the second. {bf:The split shows the balance}
+{bf:between factors, not how large the loadings are:} .6 and .6 look the same as .4 and .4. Loadings below the cutoff have no part
+in it, so with .7 and .29 the whole circle has one color. {bf:The graph does not show the sign of a loading:} .7 and -.3 look the
+same as .7 and .3. To see the signs after {cmd:graph(2)}, type {cmd:matrix list r(loadings_2)}; {cmd:dwlsmv} with {opt efa()} shows
+the same loadings in its table. An item below the cutoff on every
+factor is gray and has no letter. An item near the cutoff can change color with little change in its
+loading, so look at the loadings too: they are in {cmd:r(loadings_2)}, {cmd:r(loadings_3)}, and so on. They are the rotated
+(pattern) loadings of the standalone fit, and the colors are conditional on the selected minimum of geomin, as
+above. There are eight colors; from a ninth factor on they repeat, and the letters tell the factors apart.
+
+{p 4 4 2}
+A letter follows a factor from panel to panel. {cmd:dwlsmv} numbers the factors anew at each m, so
+its {cmd:F1} with two factors need not resemble its {cmd:F1} with three. The factors of each panel are therefore
+matched to those of the panel before by the congruence of their loadings (Tucker's coefficient, sign ignored), the most similar
+two first; a factor left over gets the next letter. The output lists which factor each letter is. A shared letter
+means the closest match, not that the two factors are the same.
+
+{p 4 4 2}
+An item without links is left out of every panel, and a warning names it. A number of factors whose
+fit or rotation failed has no panel, and the output says why. The graph has no text but the labels, the letters
+and a title over each panel, such as "EFA: 2 factors".
+
 {marker correlations}{...}
 {p 4 4 2}
 {bf:The correlations.} {cmd:r(R)} holds the polychoric correlations the fits are based on, and
@@ -298,6 +372,16 @@ The table as a matrix, and the eigenvalues:
 {phang2}{cmd:. return list}{p_end}
 {phang2}{cmd:. matrix list r(table)}{p_end}
 
+{p 4 4 2}
+The network of the items, colored by the solution with two factors:
+
+{phang2}{cmd:. efacompare y1-y6, graph(2)}{p_end}
+
+{p 4 4 2}
+One and two factors side by side, with a higher cutoff:
+
+{phang2}{cmd:. efacompare y1-y6, graph(1 2) cutoff(.4)}{p_end}
+
 {marker scree}{...}
 {p 4 4 2}
 A scree plot of the eigenvalues, from {cmd:r(Ev)}:
@@ -348,6 +432,20 @@ of the fits; not returned if every row's {cmd:status} is 3 or 4{p_end}
 row converged{p_end}
 {synopt:{cmd:r(Rstatus)}}p x p, for each pair in {cmd:r(R)}: 0 ordinary, 1 one empty cell repaired,
 2 held at the bound ({opt keepbound}); not returned if no row converged{p_end}
+
+{p 4 4 2}
+With {opt graph()} it also stores
+
+{p2col 5 18 22 2: Scalars}{p_end}
+{synopt:{cmd:r(cutoff)}}the cutoff for a color{p_end}
+
+{p2col 5 18 22 2: Matrices}{p_end}
+{synopt:{cmd:r(links)}}p x p, the links of the network, as in {helpb itemscreen}{p_end}
+{synopt:{cmd:r(loadings_}{it:m}{cmd:)}}p x m rotated loadings, for each m in {opt graph()} that has a solution{p_end}
+{synopt:{cmd:r(letters)}}one row per such m (row names {cmd:m2}, {cmd:m3}, ...), one column per factor: 1 for
+letter A, 2 for B, and so on; missing beyond m. Not returned if no m in {opt graph()} has a solution{p_end}
+{synopt:{cmd:r(R_smooth)}}the smoothed correlation matrix the network was computed from; only if the matrix
+is not positive definite{p_end}
 
 
 {marker references}{...}
@@ -406,5 +504,5 @@ for any errors.
 {title:Also see}
 
 {p 4 13 2}
-Help:  {helpb dwlsmv}, {helpb screeplot}, {helpb difftest}
+Help:  {helpb dwlsmv}, {helpb itemscreen}, {helpb screeplot}, {helpb difftest}
 {p_end}

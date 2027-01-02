@@ -1,0 +1,655 @@
+---
+# SPDX-License-Identifier: CC-BY-4.0 AND GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Erik Ruzek
+# Prose and mathematics: CC BY 4.0. Code chunks: GPL-3.0-or-later.
+title: "dwlsmv: reliability of a sum score (categorical omega)"
+date: 2026-12-28
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    html-math-method: katex
+execute:
+  warning: false
+  message: false
+---
+
+## Purpose, status and what is recommended {#sec-rel-purpose}
+
+This file derives the reliability of an observed sum score from a fitted `dwlsmv` model, with its standard
+error and interval. It is separate from `dwlsmv-derivations.qmd` because several derivations are being
+written at once; it can become a section there. Notation follows that file, with one exception: the
+coefficient is written $\mathrm{rel}(S)$, because $\omega_{gj}$ already names a group's scale factor.
+
+**Status.** Every numerical statement below comes from a chunk in this file or from the committed
+simulation summaries in `docs/notes/reliability/`. No Stata code exists, and nothing here has been run in
+Stata. The choices in @sec-rel-open were the owner's and were accepted as recommended on 2026-12-29. The spec section is
+Module 12, *Reliability of a sum score*.
+
+**Recommended in one paragraph.** Report Green and Yang's (2009) coefficient for the plain sum of a stated
+set of items, counting every factor in the model as true-score variance and every residual covariance as
+error, with the model's own correlations in the denominator. It needs only `e(b)` and `e(V)`, it does not
+change when an `efa()` block is rotated, and it is the squared correlation between the sum and its
+expectation given the factors.
+
+## Definition {#sec-rel-def}
+
+Item $j$ of a set $I$ has categories $0,\dots,K_j-1$, thresholds $\tau_{j1}<\dots<\tau_{j,K_j-1}$ and a score
+$v_{j0},\dots,v_{j,K_j-1}$. Write the score's steps as $d_{jc}=v_{jc}-v_{j,c-1}$, so that
+$$Y_j=v_{j0}+\sum_{c=1}^{K_j-1}d_{jc}\,1(y^*_j>\tau_{jc}),\qquad S=\sum_{j\in I}Y_j .$$
+Consecutive integer codes, whatever the first one is, have $d_{jc}=1$. Reversing an item changes the sign of
+its steps and nothing else.
+
+The model is $y^*=\Lambda\eta+\varepsilon$, with $\Phi=(I-B)^{-1}\Psi(I-B)^{-\top}$, and
+$$C=\Lambda\Phi\Lambda^\top,\qquad P=C+\Theta,\qquad \operatorname{diag}P=1 .$$
+$C$ is the common part, with communalities on its diagonal; $P$ is the model-implied correlation matrix of
+the latent responses.
+
+### Result RL1: the coefficient
+
+Define, for correlation $r$,
+$$\gamma_{jk}(r)=\sum_{c}\sum_{c'}d_{jc}\,d_{kc'}\bigl[\Phi_2(\tau_{jc},\tau_{kc'};r)-\Phi(\tau_{jc})\Phi(\tau_{kc'})\bigr].$$
+Then
+$$\boxed{\;\mathrm{rel}(S)=\frac{N}{D}
+ =\frac{\sum_{j\in I}\sum_{k\in I}\gamma_{jk}(C_{jk})}{\sum_{j\in I}\sum_{k\in I}\gamma_{jk}(P_{jk})}\;}$$
+with $\Phi_2(a,b;1)=\Phi(\min(a,b))$ on the denominator's diagonal.
+
+*Proof.* The indicators $1(y^*_j>\tau_{jc})$ and $1(y^*_k>\tau_{kc'})$ have covariance
+$\Phi_2(\tau_{jc},\tau_{kc'};P_{jk})-\Phi(\tau_{jc})\Phi(\tau_{kc'})$, so $D=\operatorname{Var}(S)$. For the
+numerator, let $T=\operatorname{E}(S\mid\eta)$ and let $S'$ be the score on a second form with the same $\eta$
+and thresholds and a fresh, independent $\varepsilon'$. Given $\eta$, $S$ and $S'$ are independent with the same
+mean, so $\operatorname{Cov}(S,S')=\operatorname{Var}(T)$. The latent responses $y^*_j$ and $y'^*_k$ are
+bivariate normal with correlation $C_{jk}$, for $j=k$ too, where it is the communality. Hence
+$\operatorname{Var}(T)=N$. $\square$
+
+With consecutive integer scores this is formula 21 of Green and Yang (2009, p. 160), which covers several correlated
+factors. What is added here is any scores, reversed items, predicted factors, and the standard error. Three choices below
+are theirs too: the definition by parallel forms (their formula 12), correlated errors in the denominator only (p. 160), and
+model-reproduced correlations in the denominator (their appendix program). semTools implements the same formula.
+
+### Result RL2: what it means
+
+(a) $\mathrm{rel}(S)=\operatorname{Var}\{\operatorname{E}(S\mid\eta)\}/\operatorname{Var}(S)=\operatorname{Corr}(S,T)^2=\operatorname{Corr}(S,S')$.
+
+(b) If $\Phi$ and $\Theta$ are positive semidefinite, $0\le\mathrm{rel}(S)\le1$, because
+$\operatorname{Var}(S)=\operatorname{Var}(T)+\operatorname{E}\{\operatorname{Var}(S\mid\eta)\}$.
+
+(c) $T$ is a nonlinear function of $\eta$. With one factor and positive loadings it is increasing in $\eta$, but
+$\mathrm{rel}(S)$ is not the squared correlation between $S$ and $\eta$ itself; that one is smaller. Green and Yang (p. 157) give the
+extreme case: with no error at all and binary items cut at the median it is .64, while $\mathrm{rel}(S)=1$.
+
+Part (a) is a definition in terms of the score that a user computes. It does not involve scores on the latent
+responses, which nobody observes.
+
+```{r rel-core}
+# Base R only. Every name starts with rl_.
+rl_n <- 0L
+rl_check <- function(ok, what) { if (!isTRUE(ok)) stop("CHECK FAILED: ", what); rl_n <<- rl_n + 1L; invisible(TRUE) }
+# gamma for one pair of cutpoints: Plackett's integral, int_0^r phi2 dr after r = sin(t)
+rl_cov1 <- function(a, b, r) {
+  if (r == 1) return(pnorm(min(a, b)) - pnorm(a) * pnorm(b))
+  integrate(\(t) exp(-(a^2 + b^2 - 2 * a * b * sin(t)) / (2 * cos(t)^2)) / (2 * pi), 0, asin(r), rel.tol = 1e-12, abs.tol = 1e-15)$value
+}
+rl_phi2 <- function(a, b, r) exp(-(a^2 + b^2 - 2 * r * a * b) / (2 * (1 - r^2))) / (2 * pi * sqrt(1 - r^2))
+rl_gam <- function(ta, tb, da, db, r)
+  sum(outer(seq_along(ta), seq_along(tb), Vectorize(\(x, y) da[x] * db[y] * rl_cov1(ta[x], tb[y], r))))
+# mod: Lam, B, Psi, Th (off-diagonal residual covariances, diagonal ignored), tau (list), d (list of steps)
+rl_mod <- function(Lam, Phi = diag(ncol(Lam)), tau, B = 0 * diag(ncol(Lam)), Th = matrix(0, nrow(Lam), nrow(Lam)), d = lapply(tau, \(t) rep(1, length(t))))
+  list(Lam = Lam, B = B, Psi = Phi, Th = Th, tau = tau, d = d)
+rl_mats <- function(m) { A <- solve(diag(ncol(m$Lam)) - m$B); Phi <- A %*% m$Psi %*% t(A)
+  C <- m$Lam %*% Phi %*% t(m$Lam); P <- C + m$Th; diag(P) <- 1; list(A = A, Phi = Phi, C = C, P = P) }
+rl_ND <- function(tau, d, C, P, I) { N <- D <- 0
+  for (j in I) for (k in I) { N <- N + rl_gam(tau[[j]], tau[[k]], d[[j]], d[[k]], C[j, k]); D <- D + rl_gam(tau[[j]], tau[[k]], d[[j]], d[[k]], P[j, k]) }
+  c(N = N, D = D) }
+rl_rel <- function(m, I = seq_len(nrow(m$Lam))) { x <- rl_mats(m); u <- rl_ND(m$tau, m$d, x$C, x$P, I); unname(u["N"] / u["D"]) }
+rl_t5 <- c(-1.5, -.5, .5, 1.5); rl_s5 <- c(0, .6, 1.1, 1.6)
+```
+
+### Check against integration over the factors
+
+The comparator does not use $\Phi_2$ or $C$. It computes $\operatorname{E}(Y_j\mid\eta)$ and
+$\operatorname{Var}(Y_j\mid\eta)$ from the univariate normal distribution and sums over a grid of $\eta$. A
+residual covariance is represented by an extra factor that enters $\operatorname{Var}(S)$ but not $T$. It shares
+`pnorm` with the formula. For the predicted factor it builds $\Phi$ from the structural equations one factor at a time,
+not from $(I-B)^{-1}$.
+
+```{r rel-quad}
+# Lam, Phi: the factors that count as true; Nu: loadings of further orthogonal factors that do not.
+# eta = R z with z standard normal: exogenous part by Cholesky of Psi, then eta_t = sum_f B_tf eta_f + zeta_t in causal order
+rl_root_phi <- function(m) { R <- t(chol(m$Psi)); for (pass in seq_len(nrow(R))) R <- t(chol(m$Psi)) + m$B %*% R; R }
+rl_quad <- function(m, I = seq_len(nrow(m$Lam)), Nu = NULL, h = .1, lim = 8) {
+  L <- m$Lam %*% rl_root_phi(m); q <- ncol(L); L <- cbind(L, Nu); th <- 1 - rowSums(L^2); stopifnot(th[I] > 0)
+  z <- seq(-lim, lim, by = h); w <- dnorm(z) * h; Z <- as.matrix(expand.grid(rep(list(z), ncol(L)))); W <- Reduce(`*`, lapply(seq_len(ncol(L)), \(k) dnorm(Z[, k]) * h))
+  M <- V <- 0
+  for (j in I) { e <- drop(Z %*% L[j, ]); p <- sapply(m$tau[[j]], \(t) pnorm((e - t) / sqrt(th[j])))   # P(y* > tau | eta)
+    d <- m$d[[j]]; mu <- drop(p %*% d); m2 <- 0
+    for (a in seq_along(d)) for (b in seq_along(d)) m2 <- m2 + d[a] * d[b] * p[, max(a, b)]
+    M <- M + mu; V <- V + m2 - mu^2 }
+  tot <- sum(W * M^2) - sum(W * M)^2 + sum(W * V)
+  # expand.grid varies the first factors fastest, so a column holds one value of the further factors
+  if (ncol(L) > q) { n1 <- length(z)^q; wn <- rowSums(matrix(W, n1)); Mt <- rowSums(matrix(W * M, n1)) / wn } else { wn <- W; Mt <- M }
+  (sum(wn * Mt^2) - sum(wn * Mt)^2) / tot
+}
+rl_ex <- list(
+  one5   = rl_mod(cbind(c(.4, .6, .7, .8)), tau = list(rl_t5, rl_s5, rl_t5, rl_s5)),
+  one2   = rl_mod(cbind(c(.4, .6, .7, .8)), tau = list(0, 1, -.5, 1.3)),
+  mixed  = rl_mod(cbind(c(.4, -.6, .7, .8)), tau = list(0, rl_s5, c(-.5, 1), rl_t5)),
+  cross  = rl_mod(cbind(c(.7, .6, .5, .3, 0), c(0, 0, .3, .6, .8)), matrix(c(1, .4, .4, 1), 2), list(rl_t5, 0, rl_s5, c(-1, 1), rl_t5)),
+  endog  = rl_mod(cbind(c(.7, .6, .5, 0, 0), c(0, 0, 0, .5, .6)), diag(2), list(rl_t5, 0, rl_s5, c(-1, 1), rl_t5), B = matrix(c(0, .5, 0, 0), 2)))
+rl_tab <- t(sapply(rl_ex, \(m) c(formula = rl_rel(m), integration = rl_quad(m))))
+print(cbind(rl_tab, difference = rl_tab[, 1] - rl_tab[, 2]), digits = 8)
+for (i in names(rl_ex)) rl_check(abs(rl_tab[i, 1] - rl_tab[i, 2]) < 1e-9, paste("RL1", i))
+# scores 0, 1, 3 (a gap), and a residual covariance of either sign
+m <- rl_ex$one5; m$d[[2]] <- c(1, 2, 1, 1); rl_check(abs(rl_rel(m) - rl_quad(m)) < 1e-9, "RL1 unequal steps")
+for (s in c(1, -1)) { m <- rl_ex$one5; m$Th[1, 2] <- m$Th[2, 1] <- s * .25
+  u <- rl_rel(m); v <- rl_quad(m, Nu = cbind(c(.5, s * .5, 0, 0)), h = .1); rl_check(abs(u - v) < 1e-9, "RL1 residual covariance")
+  cat("residual covariance", s * .25, ": formula", u, "integration", v, "\n")
+  rl_check(abs(rl_rel(rl_ex$one5) - v) > .005, "dropping the residual covariance is detected") }
+```
+
+### Closed forms and special cases
+
+**Binary items cut at the median.** With $\tau_{j1}=0$ for all $j$, $\Phi_2(0,0;r)=\tfrac14+\arcsin(r)/2\pi$, so
+$$\mathrm{rel}(S)=\frac{\sum_{jk}\arcsin C_{jk}}{\sum_{jk}\arcsin P_{jk}} .$$
+
+**Exchangeable items.** If all items share one loading and the same thresholds, every $\gamma_{jk}(C_{jk})$ is
+the same number, the items are tau-equivalent on the observed scale, and $\mathrm{rel}(S)$ equals coefficient
+alpha of the observed scores (KR-20 for binary items). Equal loadings alone are not enough: with unequal
+thresholds the observed scores are not tau-equivalent, and alpha is smaller.
+
+```{r rel-special}
+m <- rl_mod(cbind(c(.4, .6, .7, .8)), tau = as.list(rep(0, 4))); x <- rl_mats(m)
+rl_check(abs(rl_rel(m) - sum(asin(x$C)) / sum(asin(x$P))) < 1e-12, "arcsine form")
+rl_alpha <- function(m) { P <- rl_mats(m)$P; p <- nrow(P); S <- outer(1:p, 1:p, Vectorize(\(j, k) rl_gam(m$tau[[j]], m$tau[[k]], m$d[[j]], m$d[[k]], P[j, k]))); p / (p - 1) * (1 - sum(diag(S)) / sum(S)) }
+e <- rl_mod(cbind(rep(.6, 4)), tau = rep(list(rl_s5), 4)); rl_check(abs(rl_rel(e) - rl_alpha(e)) < 1e-12, "exchangeable: alpha")
+u <- rl_mod(cbind(rep(.6, 4)), tau = list(-1.5, -.5, .5, 1.5))
+cat("equal loadings, unequal thresholds, binary: rel", rl_rel(u), " alpha", rl_alpha(u), "\n"); rl_check(rl_rel(u) - rl_alpha(u) > .01, "alpha is below rel")
+```
+
+### Check against Green and Yang's tables
+
+Tables 1 and 2 of the article give the coefficient, and alpha, for 33 populations of four items: one factor or a bifactor
+model, two or five categories, symmetric or skewed. They print three decimals. (The tables have 36 rows;
+the text says 33 conditions.) Two printed distributions sum to .99 and .999 instead of 1: bell-shaped, and the skewed one matched on
+kurtosis. The missing part was put in the second and fourth categories of the first and the lowest category of the second, a guess made
+after comparing, so those rows are held to a wider limit. In the block with loadings .8, .8, .5, .5 and
+symmetric items, the labels of the last two rows do not fit their values: .712 belongs to the bell-shaped distribution and .626 to
+the one with matched kurtosis, by the article's own description of the probabilities.
+
+```{r rel-gy}
+pr <- list(b50 = c(.5, .5), b10 = c(.1, .9), uni = rep(.2, 5), bell = c(.09, .155, .51, .155, .09), mk = c(.485, .01, .01, .01, .485), smooth = c(.011, .027, .047, .118, .797), msk = c(.087, .01, .01, .01, .883))
+gy <- function(L, p, flip = integer(0)) { t <- qnorm(cumsum(pr[[p]])[-length(pr[[p]])]); m <- rl_mod(L, tau = lapply(1:4, \(j) if (j %in% flip) -rev(t) else t)); c(rl_rel(m), rl_alpha(m)) }
+L8 <- cbind(rep(.8, 4)); L5 <- cbind(c(.8, .8, .5, .5)); Lb <- .5 * cbind(1, c(1, 1, 0, 0), c(0, 0, 1, 1)); sy <- c("b50", "uni", "bell", "mk"); sk <- c("b10", "smooth", "msk")
+got <- rbind(t(sapply(sy, \(p) gy(L8, p))), do.call(rbind, lapply(sk, \(p) rbind(gy(L8, p), gy(L8, p, c(1, 3))))),
+  t(sapply(sy, \(p) gy(L5, p))), do.call(rbind, lapply(sk, \(p) rbind(gy(L5, p), gy(L5, p, 3:4), gy(L5, p, c(1, 3))))),
+  t(sapply(sy, \(p) gy(Lb, p))), do.call(rbind, lapply(sk, \(p) rbind(gy(Lb, p), gy(Lb, p, 3:4), gy(Lb, p, c(1, 3))))))
+# printed values, in the same order: nonlinear SEM reliability, then alpha
+prt <- cbind(c(.760, .850, .840, .768, .688, .591, .786, .716, .711, .618, .617, .720, .712, .626, .518, .456, .436, .624, .570, .554, .542, .480, .461, .597, .712, .704, .606, .484, .458, .411, .599, .575, .534, .509, .483, .436),
+             c(.760, .850, .840, .768, .688, .487, .786, .607, .711, .511, .603, .705, .699, .611, .500, .391, .358, .604, .499, .467, .523, .413, .379, .528, .631, .625, .536, .418, .371, .288, .518, .471, .387, .439, .391, .306))
+cat(nrow(got), "rows; largest difference from the printed values: rel", max(abs(got[, 1] - prt[, 1])), " alpha", max(abs(got[, 2] - prt[, 2])), "\n"); gs <- c(3, 9:10, 13, 21:23, 26, 34:36)   # rows that use a distribution not summing to 1
+cat("exact distributions:", max(abs(got[-gs, ] - prt[-gs, ])), " the other two:", max(abs(got[gs, ] - prt[gs, ])), "\n")
+rl_check(nrow(got) == nrow(prt) && max(abs(got[-gs, ] - prt[-gs, ])) < .001, "Green and Yang's tables, one unit in the last place"); rl_check(max(abs(got[gs, ] - prt[gs, ])) < .0015, "Green and Yang's tables, incomplete distributions")
+# their appendix program's example: two factors, three items each, thresholds -.5, 0, .5, factor correlation .5
+ap <- rl_mod(.8 * cbind(c(1, 1, 1, 0, 0, 0), c(0, 0, 0, 1, 1, 1)), matrix(c(1, .5, .5, 1), 2), rep(list(c(-.5, 0, .5)), 6)); cat("appendix example, for a run of their SAS program:", rl_rel(ap), "\n")
+al <- rl_mod(cbind(rep(1 - 1e-12, 4)), tau = as.list(rep(0, 4))); et <- 4 * dnorm(0); cat("no error, median cuts: squared correlation of S and the factor", et^2 / 4, " rel", rl_rel(al), "\n"); rl_check(abs(et^2 / 4 - 2 / pi) < 1e-12 && rl_rel(al) > .9999, "their .64 example")
+```
+
+## Against omega on the latent responses {#sec-rel-latent}
+
+Applying the usual formula to the polychoric solution gives
+$$\mathrm{rel}(S^*)=\frac{\mathbf 1^\top C_{II}\mathbf 1}{\mathbf 1^\top P_{II}\mathbf 1},\qquad S^*=\sum_{j\in I}y^*_j ,$$
+the reliability of a sum of latent responses that nobody has. Chalmers (2018) makes this case against ordinal
+alpha, and Flora (2020) advises Green and Yang's coefficient instead.
+
+### Result RL3: how the two are related
+
+(a) For a single item, $\mathrm{rel}(Y_j)\le C_{jj}$, the communality.
+
+(b) If $C_{II}$ and $\Theta_{II}$ are positive semidefinite and $P_{II}$ is positive definite, then for any set $\mathrm{rel}(S)\le\lambda_{\max}\bigl(P_{II}^{-1/2}C_{II}P_{II}^{-1/2}\bigr)$, the reliability of
+the best weighted sum of the latent responses.
+
+(c) $\mathrm{rel}(S)\le\mathrm{rel}(S^*)$ **does not hold in general.** semTools' help calls the latent version
+an upper bound. It is one for a single item, and usually in practice, but not when weak items have few
+categories and strong items have many: the sum of codes then gives the strong items more weight than $S^*$ does.
+
+(d) With equally spaced thresholds that become dense over the whole range, $\mathrm{rel}(S)\to\mathrm{rel}(S^*)$.
+
+*Proof of (a) and (b).* Let $y^*$ and $y'^*$ be the latent responses on the two forms of RL1; their covariance is
+$P_{II}$ within a form and $C_{II}$ between forms. In coordinates $x=O^\top P_{II}^{-1/2}y^*$, with $O$ the
+eigenvectors of $P_{II}^{-1/2}C_{II}P_{II}^{-1/2}$, each form is standard normal and the forms are linked only
+pairwise, with correlations $\rho_i$, the eigenvalues; they lie in $[0,1]$ because
+$C_{II}$ and $P_{II}-C_{II}=\Theta_{II}$ are positive semidefinite. Expand a square-integrable $f$ with mean zero in
+products of normalized Hermite polynomials, $f=\sum_n a_n\prod_i h_{n_i}(x_i)$. For a standard bivariate normal
+pair with correlation $\rho$, $\operatorname{E}h_n(x)h_{n'}(x')=\rho^n1(n=n')$ (Mehler; Lancaster, 1957, uses it
+for the scalar case). So $\operatorname{Cov}(f,f')=\sum_n a_n^2\prod_i\rho_i^{n_i}\le\rho_{\max}\sum_n a_n^2$, since
+$n\neq0$. Take $f=S-\operatorname{E}S$; (a) is $|I|=1$. $\square$
+
+```{r rel-latent}
+rl_lat <- function(m, I = seq_len(nrow(m$Lam))) { x <- rl_mats(m); sum(x$C[I, I]) / sum(x$P[I, I]) }
+rl_max <- function(m, I = seq_len(nrow(m$Lam))) { x <- rl_mats(m); max(Re(eigen(solve(x$P[I, I], x$C[I, I]))$values)) }
+cx <- rl_mod(cbind(c(.85, .85, .25, .25)), tau = list(rl_t5, rl_t5, 0, 0))
+tb <- t(sapply(c(rl_ex, list(few_weak = cx)), \(m) c(observed = rl_rel(m), latent = rl_lat(m), best_weighted = rl_max(m)))); print(round(tb, 4))
+rl_check(all(tb[, 1] <= tb[, 3]), "RL3(b)"); rl_check(tb["few_weak", 1] > tb["few_weak", 2] + .02, "RL3(c): latent omega is not an upper bound")
+for (i in 1:4) rl_check(rl_rel(rl_ex$one5, i) <= rl_mats(rl_ex$one5)$C[i, i], "RL3(a)")
+# (d): the gap falls with the square of the spacing
+g <- sapply(c(1, .5), \(h) { m <- rl_mod(cbind(c(.4, .6, .7)), tau = rep(list(seq(-6, 6, by = h)), 3)); rl_lat(m) - rl_rel(m) }); cat("gap at spacing 1 and .5:", g, " ratio", g[1] / g[2], "\n")
+rl_check(g[2] < .01 && abs(g[1] / g[2] - 4) < .3, "RL3(d)")
+```
+
+## Several factors, cross-loadings and `efa()` blocks {#sec-rel-multi}
+
+RL1 needs $C$ only through $\Lambda\Phi\Lambda^\top$, so any number of factors, correlated or predicted by one
+another, and any cross-loadings are covered. The general form counts a subset $A$ of the factors as true.
+
+### Result RL4: which factors count as true
+
+Let $T_A=\operatorname{E}(S\mid\eta_A)$. Then $\operatorname{Var}(T_A)$ is RL1's numerator with $C$ replaced by
+$$C_A=\Lambda\,\Phi_{\cdot A}\,\Phi_{AA}^{-1}\,\Phi_{A\cdot}\,\Lambda^\top .$$
+*Proof.* The second form now shares only $\eta_A$; the other factors are drawn afresh given $\eta_A$. The
+covariance of the two forms' factors is $\operatorname{Var}\{\operatorname{E}(\eta\mid\eta_A)\}=\Phi_{\cdot A}\Phi_{AA}^{-1}\Phi_{A\cdot}$. $\square$
+
+* $A$ = all factors gives $C$: **omega total**, the recommended coefficient.
+* $A$ = the general factor of an orthogonal bifactor model gives $\phi_{AA}\lambda_A\lambda_A^\top$ ($\phi_{AA}=1$ under unit variance): **hierarchical omega**.
+* $A$ = a second-order factor $G$, which has no items of its own, needs no separate formula, since $\Phi$ carries it: with
+  $A=\{G\}$ the coefficient counts only what the first-order factors share.
+* With correlated factors, $C_A$ is not $\Lambda_A\Phi_{AA}\Lambda_A^\top$, which is what semTools' `true=` uses.
+  The two agree when the omitted factors are uncorrelated with $A$, or when no item in $I$ loads on them.
+
+### Result RL5: rotation
+
+For an `efa()` block, $C=\Lambda\Phi\Lambda^\top$ is unchanged by rotation (`@sec-geomin`, Result GM1). So
+$\mathrm{rel}(S)$ with all factors true is the same for every rotation and any item set $I$, and so is its
+standard error (`@sec-rot-se`, Result RS5(b); cited, not checked again here). A coefficient that counts only one rotated factor as true
+depends on the rotation, and should not be reported as a property of the score.
+
+**Which sum score.** Each value belongs to one stated item set.
+
+| Model | Natural item sets |
+|---|---|
+| One factor | all its items |
+| Several factors, each item on one | one per factor; the total only if the user adds the subscales together |
+| Cross-loadings in a CFA | no automatic assignment; the user names the items |
+| `efa()` block | the block's items; a subset only if the user names it |
+| Second-order factor | all items under it, plus each first-order factor's items |
+
+For a subscale with cross-loading items, omega total answers "how repeatable is this score?", not "how well does
+it measure this factor?". The output has to say so, because users read a subscale's omega as the second.
+
+```{r rel-multi}
+m <- rl_ex$cross; C <- rl_mats(m)$C
+A0 <- m$Lam %*% t(chol(m$Psi))                                    # an unrotated solution: A0 A0' = C
+set.seed(11); for (r in 1:4) { Tm <- matrix(rnorm(4), 2); Tm <- sweep(Tm, 2, sqrt(colSums(Tm^2)), "/")
+  mr <- m; mr$Lam <- A0 %*% solve(t(Tm)); mr$Psi <- t(Tm) %*% Tm
+  for (I in list(1:5, 1:3)) rl_check(abs(rl_rel(mr, I) - rl_rel(m, I)) < 1e-11, "RL5: rotation leaves rel(S) unchanged") }
+rl_CA <- function(m, A, naive = FALSE) { F <- rl_mats(m)$Phi; M <- if (naive) { Z <- 0 * F; Z[A, A] <- F[A, A]; Z } else F[, A, drop = FALSE] %*% solve(F[A, A], F[A, , drop = FALSE]); m$Lam %*% M %*% t(m$Lam) }
+rl_relA <- function(m, I, A, naive = FALSE) { u <- rl_ND(m$tau, m$d, rl_CA(m, A, naive), rl_mats(m)$P, I); unname(u[1] / u[2]) }
+# RL4 by integration: order the factors so that A comes first; the Cholesky factor's later columns are then the rest given A
+rl_quadA <- function(m, I, a) { o <- c(a, setdiff(1:2, a)); L <- m$Lam[, o] %*% t(chol(m$Psi[o, o])); n <- m; n$Lam <- L[, 1, drop = FALSE]; n$Psi <- diag(1); n$B <- matrix(0); rl_quad(n, I, Nu = L[, 2, drop = FALSE]) }
+for (a in 1:2) { v <- c(RL4 = rl_relA(m, 1:3, a), integration = rl_quadA(m, 1:3, a), semTools_form = rl_relA(m, 1:3, a, TRUE), all_true = rl_rel(m, 1:3))
+  cat("items 1-3, only factor", a, "true:\n"); print(v, digits = 6); rl_check(abs(v[1] - v[2]) < 1e-9, "RL4"); rl_check(abs(v[1] - v[3]) > .005, "RL4 differs from the block form") }
+# a second-order factor G (factor 4) over three first-order factors, and an orthogonal bifactor model
+so <- rl_mod(cbind(rbind(diag(3), diag(3)) * c(.8, .7, .75, .6, .65, .7), 0), diag(c(.5, .6, .4, 1)), rep(list(rl_s5), 6), B = rbind(cbind(matrix(0, 3, 3), c(.7, .6, .75)), 0))
+so1 <- so; so1$Lam <- cbind(so$Lam[, 1:3] %*% c(.7, .6, .75)); so1$Psi <- diag(1); so1$B <- matrix(0)          # T given G: loadings lambda * gamma
+bf <- rl_mod(cbind(c(.6, .7, .5, .6), c(.4, .3, 0, 0), c(0, 0, .5, .4)), tau = list(rl_t5, 0, rl_s5, 1)); bf1 <- bf; bf1$Lam <- bf$Lam[, 1, drop = FALSE]; bf1$Psi <- diag(1); bf1$B <- matrix(0)
+v2 <- c(second_order = rl_relA(so, 1:6, 4), bifactor = rl_relA(bf, 1:4, 1))
+# numerator by integration over the one true factor (rl_quad's own Var(S) is not used), denominator by RL1, already checked
+rl_vt <- function(m) { z <- seq(-8, 8, .05); mu <- 0; for (j in seq_along(m$tau)) mu <- mu + rowSums(sapply(m$tau[[j]], \(t) pnorm((m$Lam[j, 1] * z - t) / sqrt(1 - m$Lam[j, 1]^2)))); w <- dnorm(z) * .05; sum(w * mu^2) - sum(w * mu)^2 }
+v3 <- c(rl_vt(so1) / rl_ND(so$tau, so$d, rl_mats(so)$C, rl_mats(so)$P, 1:6)[["D"]], rl_vt(bf1) / rl_ND(bf$tau, bf$d, rl_mats(bf)$C, rl_mats(bf)$P, 1:4)[["D"]])
+print(rbind(RL4 = v2, integration = v3, all_true = c(rl_rel(so), rl_rel(bf))), digits = 7); rl_check(max(abs(v2 - v3)) < 1e-9, "RL4: second-order and bifactor")
+```
+
+## Residual covariances {#sec-rel-rescov}
+
+A `rescov` parameter enters $P$ and not $C$, so it moves the denominator only (checked above by integration). A
+positive one between two items scored in the same direction raises $\operatorname{Var}(S)$ and lowers $\mathrm{rel}(S)$; if one of
+the two is reversed in the score, the effect is the opposite. This treats what two items share
+beyond the factors as error: a new form would not share it. The alternative counts it as true by adding
+$\Theta$'s off-diagonal to $C$. It suits a residual covariance that stands for a lasting specific trait. No
+data can tell the two readings apart, so the choice is a definition. Green and Yang (2009a, p. 125) give an example: items with
+shared wording may correlate because people answer consistently (error) or because of narrow content (true score). semTools and Flora (2020) use the first.
+A user who wants the second can model the shared part as a factor.
+
+Leaving a real residual covariance out of the model is worse than either: the loadings absorb it. With a positive one
+between items scored in the same direction, $\mathrm{rel}(S)$ is overstated (set M in @sec-rel-ci).
+
+## Negative loadings and reversed items {#sec-rel-sign}
+
+RL1 is right for whatever sum it is given. If an item runs the other way and has not been reversed, the plain
+sum really is unreliable, and a low value is the correct answer to an unhelpful question. The fix is to
+reverse the item in the score, $d_{jc}\to-d_{jc}$. This gives the same value as recoding the item, which flips
+its loadings and reverses and negates its thresholds.
+
+### Result RL8: which items run the other way
+
+A negative loading does not mark such an item when there are several factors, and an `efa()` factor's sign is
+arbitrary. Let $M_{jk}=\gamma_{jk}(C_{jk})$ for $j,k\in I$, the covariance matrix of the items' true parts. It is
+unchanged by rotation. **With one factor and no zero loading, the signs of $M$'s leading eigenvector are the signs
+of the loadings, up to one common sign.** *Proof.* For scores that rise with the category, $\gamma_{jk}(r)$ has
+the sign of $r$, so $M_{jk}$ has the sign of $\lambda_j\lambda_k$ and
+$M=\operatorname{diag}(s)\,|M|\,\operatorname{diag}(s)$ with $s_j=\operatorname{sign}\lambda_j$. By
+Perron's theorem $|M|$'s leading eigenvector is positive. $\square$
+
+With several factors this is a screen, not a proof. Uncorrelated factors make $M$ block diagonal, and one eigenvector
+then says nothing about the other blocks. So split $I$ into the connected blocks of $M$ first, linking two items when
+$|M_{jk}|$ is above a small fraction of $\sqrt{M_{jj}M_{kk}}$, and take the leading eigenvector of each block. An item with no link is
+never named. If two factors correlate negatively, a whole subscale can be named, which is right for a total score.
+
+The more obvious rule, flagging an item whose true part covaries negatively with the rest of the sum, does not
+work: one strong reversed item makes correctly keyed items look wrong too (item 4 below).
+
+Recommended: never reverse on our own. Print a note that names the smaller sign group in each block, and the option
+that reverses it. With an even split, name the group without the block's first item, and say that either may be the reversed one.
+
+```{r rel-sign}
+m <- rl_ex$mixed; w <- m; w$d[[2]] <- -w$d[[2]]                                  # reverse item 2 in the score
+f <- m; f$Lam[2, ] <- -f$Lam[2, ]; f$tau[[2]] <- -rev(f$tau[[2]])                # recode item 2 in the data
+cat("plain sum", rl_rel(m), " item 2 reversed", rl_rel(w), " recoded", rl_rel(f), "\n"); rl_check(abs(rl_rel(w) - rl_rel(f)) < 1e-12 && rl_rel(w) - rl_rel(m) > .1, "reversal")
+rl_h <- function(m, I = seq_len(nrow(m$Lam))) { C <- rl_mats(m)$C; sapply(I, \(j) sum(sapply(setdiff(I, j), \(k) rl_gam(m$tau[[j]], m$tau[[k]], m$d[[j]], m$d[[k]], C[j, k])))) }
+rl_sgn <- function(m, I = seq_len(nrow(m$Lam)), eps = 1e-6) { C <- rl_mats(m)$C; M <- outer(I, I, Vectorize(\(j, k) rl_gam(m$tau[[j]], m$tau[[k]], m$d[[j]], m$d[[k]], C[j, k])))
+  s <- sqrt(pmax(diag(M), 0)); link <- abs(M) > eps * outer(s, s) & outer(s, s) > 0; block <- seq_along(I); for (r in seq_along(I)) for (j in seq_along(I)) block[j] <- min(block[link[j, ] | seq_along(I) == j])
+  out <- c(); for (b in unique(block)) { k <- which(block == b); if (length(k) < 2) next; v <- eigen(M[k, k], symmetric = TRUE)$vectors[, 1]; g <- k[v * v[1] < 0]; if (length(g) > length(k) / 2) g <- setdiff(k, g); out <- c(out, g) }
+  I[out] }
+print(round(rbind(rest_covariance = rl_h(m)), 4)); cat("named by RL8:", rl_sgn(m), "; after reversing item 2:", length(rl_sgn(w)), "items\n")
+rl_check(sum(rl_h(m) < 0) == 2, "the simple rule also flags a correctly keyed item"); rl_check(identical(rl_sgn(m), 2L) && length(rl_sgn(w)) == 0, "RL8")
+un <- rl_mod(cbind(c(.7, .7, .6, 0, 0, 0, 0), c(0, 0, 0, -.5, .6, .7, 0)), tau = rep(list(rl_t5), 7)); rl_check(identical(rl_sgn(un), 4L), "RL8: uncorrelated factors, and an item with zero loadings is not named")
+ev <- rl_mod(cbind(c(.6, .7, -.6, -.5)), tau = rep(list(0), 4)); rl_check(identical(rl_sgn(ev), 3:4), "RL8: even split")
+```
+
+## Standard error {#sec-rel-se}
+
+### Result RL6: the gradient
+
+Write $\mathrm{rel}=N/D$. Differentiate each term of RL1, with
+$\partial\Phi_2(a,b;r)/\partial r=\phi_2(a,b;r)$ and
+$\partial\Phi_2(a,b;r)/\partial a=\phi(a)\,\Phi\{(b-ra)/\sqrt{1-r^2}\}$.
+
+*Correlations.* Let $\dot\gamma_{jk}(r)=\sum_{cc'}d_{jc}d_{kc'}\phi_2(\tau_{jc},\tau_{kc'};r)$ and define the
+symmetric matrices, zero outside $I$,
+$$G^N_{jk}=\frac{\dot\gamma_{jk}(C_{jk})}{D}\ (\text{diagonal included}),\qquad
+G^D_{jk}=\frac{\mathrm{rel}\;\dot\gamma_{jk}(P_{jk})}{D}\ (j\ne k),\quad G^D_{jj}=0,\qquad G=G^N-G^D .$$
+Then $d\,\mathrm{rel}=\operatorname{tr}(G\,dC)-\operatorname{tr}(G^D\,d\Theta)$ from the correlations, and with
+$A=(I-B)^{-1}$ and $H=\Lambda^\top G\Lambda$:
+
+| Parameter | Derivative of $\mathrm{rel}(S)$ |
+|---|---|
+| $\lambda_{jf}$ | $2\,(G\Lambda\Phi)_{jf}$ |
+| $\beta_{tf}$ | $2\,(A^\top H\Phi)_{tf}$ |
+| $\psi_{ff}$; $\psi_{fg}$ | $(A^\top HA)_{ff}$; $2\,(A^\top HA)_{fg}$ |
+| $\theta_{jk}$ (`rescov`) | $-2\,G^D_{jk}$ |
+
+$\Theta$'s diagonal is not a parameter, and $P$'s diagonal is fixed at 1, so $G^D_{jj}=0$.
+
+*Thresholds.* For $j\in I$, with $u_{jc,kc'}(r)=\Phi\{(\tau_{kc'}-r\tau_{jc})/\sqrt{1-r^2}\}-\Phi(\tau_{kc'})$,
+$$\frac{\partial\,\mathrm{rel}}{\partial\tau_{jc}}=\frac{2\,d_{jc}\,\phi(\tau_{jc})}{D}\sum_{k\in I}\sum_{c'}d_{kc'}
+\bigl[u_{jc,kc'}(C_{jk})-\mathrm{rel}\;u_{jc,kc'}(P_{jk})\bigr],$$
+where at $r=1$ the first term of $u$ is its limit: $1$ if $\tau_{kc'}>\tau_{jc}$, $\tfrac12$ if equal, $0$ if below.
+The factor 2 holds for $k=j$ as well, because both arguments move with $\tau_{jc}$.
+
+*Standard error.* $\operatorname{SE}^2=\nabla^\top\,\texttt{e(V)}\,\nabla$. `e(V)` already carries its divisor,
+threshold rows included, so nothing is multiplied by $N$. Equality constraints and a rotated, singular `e(V)`
+need no special handling. The threshold rows belong in it: they are estimated, and their derivatives are not zero. Match the gradient to `e(V)` by name, never by position.
+
+*Near a communality of 1.* $\phi_2(a,a;r)$ grows like $(1-r^2)^{-1/2}$, so the derivative for item $j$'s
+communality has no limit as $C_{jj}\to1$, while $\mathrm{rel}(S)$ itself stays finite. An interval next to a
+Heywood case therefore becomes wide, and the linear approximation behind it fails.
+
+```{r rel-grad}
+rl_grad <- function(m, I = seq_len(nrow(m$Lam))) {
+  x <- rl_mats(m); p <- nrow(m$Lam); u <- rl_ND(m$tau, m$d, x$C, x$P, I); D <- u[["D"]]; w <- u[["N"]] / D; GN <- GD <- matrix(0, p, p)
+  gd <- function(j, k, r) sum(outer(m$tau[[j]], m$tau[[k]], rl_phi2, r = r) * outer(m$d[[j]], m$d[[k]]))
+  for (j in I) for (k in I) { GN[j, k] <- gd(j, k, x$C[j, k]) / D; if (j != k) GD[j, k] <- w * gd(j, k, x$P[j, k]) / D }
+  cp <- function(a, b, r) if (r == 1) (b > a) + .5 * (b == a) else pnorm((b - r * a) / sqrt(1 - r^2))
+  gt <- lapply(seq_len(p), \(j) if (!(j %in% I)) 0 * m$tau[[j]] else sapply(seq_along(m$tau[[j]]), \(c) { a <- m$tau[[j]][c]; s <- 0
+    for (k in I) for (c2 in seq_along(m$tau[[k]])) { b <- m$tau[[k]][c2]; s <- s + m$d[[k]][c2] * ((cp(a, b, x$C[j, k]) - pnorm(b)) - w * (cp(a, b, x$P[j, k]) - pnorm(b))) }
+    2 * m$d[[j]][c] * dnorm(a) * s / D }))
+  G <- GN - GD; H <- t(m$Lam) %*% G %*% m$Lam
+  list(rel = w, tau = gt, Lam = 2 * G %*% m$Lam %*% x$Phi, B = 2 * t(x$A) %*% H %*% x$Phi, Psi = t(x$A) %*% H %*% x$A, Th = -GD, G = G)
+}
+# Central differences, extrapolated once (error of order h^4). set(m, e) moves one parameter by e.
+rl_num <- function(m, I, set) { f <- \(h) (rl_rel(set(m, h), I) - rl_rel(set(m, -h), I)) / (2 * h); (4 * f(1e-3) - f(2e-3)) / 3 }
+m <- rl_ex$cross; m$B <- matrix(c(0, .3, 0, 0), 2); m$Th[1, 4] <- m$Th[4, 1] <- .15; m$d[[3]] <- c(1, 2, 1, 1); m$d[[2]] <- -1
+worst <- 0; for (I in list(1:5, c(1, 3, 4))) { g <- rl_grad(m, I); dif <- c()
+  for (j in 1:5) { for (c in seq_along(m$tau[[j]])) dif <- c(dif, g$tau[[j]][c] - rl_num(m, I, \(m, e) { m$tau[[j]][c] <- m$tau[[j]][c] + e; m }))
+    for (f in 1:2) dif <- c(dif, g$Lam[j, f] - rl_num(m, I, \(m, e) { m$Lam[j, f] <- m$Lam[j, f] + e; m })) }
+  for (a in 1:2) for (b in 1:2) if (a != b) dif <- c(dif, g$B[a, b] - rl_num(m, I, \(m, e) { m$B[a, b] <- m$B[a, b] + e; m }))
+  for (a in 1:2) dif <- c(dif, g$Psi[a, a] - rl_num(m, I, \(m, e) { m$Psi[a, a] <- m$Psi[a, a] + e; m }))
+  dif <- c(dif, 2 * g$Psi[1, 2] - rl_num(m, I, \(m, e) { m$Psi[1, 2] <- m$Psi[2, 1] <- m$Psi[1, 2] + e; m }), 2 * g$Th[1, 4] - rl_num(m, I, \(m, e) { m$Th[1, 4] <- m$Th[4, 1] <- m$Th[1, 4] + e; m }))
+  worst <- max(worst, abs(dif)) }
+cat("largest difference between RL6 and central differences:", worst, "\n"); rl_check(worst < 1e-8, "RL6")
+# what the communality's own derivative does as the first loading approaches 1
+h <- t(sapply(c(.9, .99, .999, .9999), \(l) { g <- rl_grad(rl_mod(cbind(c(l, .6, .7, .8)), tau = rep(list(rl_t5), 4))); c(loading = l, rel = g$rel, G11 = g$G[1, 1], G11_scaled = g$G[1, 1] * sqrt(1 - l^4)) })); print(h, digits = 5)
+rl_check(h[4, 3] / h[3, 3] > 2.9 && h[4, 2] < 1, "near a Heywood case rel is finite and the derivative grows")
+```
+
+## The interval {#sec-rel-ci}
+
+Candidates are the plain interval $\hat{\mathrm{rel}}\pm z\,\mathrm{SE}$, the same on the scales
+$\operatorname{logit}$, $\log(1-\mathrm{rel})$ and Fisher's $z$, transformed back, and three bootstrap intervals.
+Kelley and Pornprasertmanit (2016) recommend the BCa bootstrap for categorical omega; they
+compared bootstrap intervals only, in populations with a built-in misfit. For *linear* omega,
+Padilla and Divers (2016) found the delta-method interval poor for binary items and best avoided there.
+Neither result covers a delta method built on DWLS estimates and their robust covariance matrix, so it was
+simulated here. The design, including the rule for choosing, was committed before the run
+(E-134, commit c4268b9).
+
+```{r rel-sim}
+rl_dir <- file.path(if (dir.exists("docs")) "." else "../..", "docs/notes/reliability"); S <- lapply(c(A = "A", T = "T", M = "M", B = "B"), \(s) read.csv(file.path(rl_dir, paste0("summary_", s, ".csv"))))
+a <- S$A[S$A$N >= 200 & S$A$usable >= .9, ]
+print(round(t(sapply(split(a, a$method), \(d) c(cells = nrow(d), worst = max(abs(d$cover - .95)), lowest = min(d$cover), highest = max(d$cover), too_low = mean(d$below), too_high = mean(d$above)))), 4))
+cat("\nCoverage of the log(1-rel) interval, set A, averaged over loadings and thresholds\n"); g <- S$A[S$A$method == "log1mw", ]
+print(round(tapply(g$cover, list(paste(g$p, "items,", g$K, "categories"), N = g$N), mean), 3)); cat("\nShare of fits that could be used\n"); print(round(tapply(g$usable, list(paste(g$p, "items,", g$K, "categories"), N = g$N), mean), 3))
+cat("\nSet B (4 items, low loadings, skewed): coverage\n"); print(round(tapply(S$B$cover, list(paste(S$B$K, "categories, N", S$B$N), S$B$method), mean), 3)); cat("share of bootstrap refits unusable:", round(unique(S$B$bout), 3), "\n")
+cat("\nSet M (residual correlation .3 omitted), log(1-rel)\n"); print(S$M[S$M$method == "log1mw", c("K", "N", "rel", "pseudo", "cover", "cover_pseudo")], digits = 3, row.names = FALSE)
+```
+
+**What the simulation supports.** On the cells the rule uses, every transformed interval beats the plain one, whose
+misses are mostly on one side: it lies too high. The rule picks $\log(1-\mathrm{rel})$, tied with the other two
+transformed scales. In the small cells outside the rule (four binary items with low loadings, N of 200 or less), it and
+Fisher's $z$ keep their coverage, while the logit falls two to three points short.
+
+Its one defect appears near a Heywood case, where the standard error is very large and the lower limit can fall far below 0.
+**So the recommendation adds one thing, chosen after seeing the results: a lower limit below 0 is set to 0.** This cannot
+change coverage, because $\mathrm{rel}(S)\ge0$ (RL2(b)). The interval is
+$$\max\{0,\;1-(1-\hat{\mathrm{rel}})\,e^{zs}\}\quad\text{to}\quad 1-(1-\hat{\mathrm{rel}})\,e^{-zs},\qquad s=\frac{\mathrm{SE}}{1-\hat{\mathrm{rel}}} .$$
+The upper limit is always below 1. The SE shown stays on the coefficient's own scale.
+
+A bootstrap did no better in the hardest cells and lost many refits there, so it is not worth building for this.
+At N = 100 no interval reaches its nominal level reliably. When the model omits a real residual covariance, the
+interval covers the wrong value, more surely the larger the sample.
+
+## Which correlations go in the denominator {#sec-rel-denom}
+
+| Denominator | For | Against |
+|---|---|---|
+| Model-implied $P$ (**recommended**) | needs only `e(b)` and `e(V)`; RL2(b) bounds it by 1; one gradient | wrong if the model misses a correlation |
+| Stage 1 polychorics (semTools' default, `obs.var = TRUE`) | $\operatorname{Var}(S)$ is right even if the model is not | `dwlsmv` does not store them; the standard error needs $\hat\Gamma$, $W$ and $\Delta$, not `e(V)`; the ratio can pass 1 |
+| Sample variance of $S$ | simplest to explain | needs the data; its own influence function; can pass 1 |
+
+With the second or third, a misfitting model still has the wrong numerator, so they repair half the ratio. The
+better protection is the fit itself: report $\mathrm{rel}(S)$ after the model's fit has been judged, and say so in the help.
+
+## Multiple groups {#sec-rel-groups}
+
+Reliability belongs to a score **in a population**, so each group has its own. In group $g$ the standardized
+quantities (`@sec-mg-sigma-delta`, Result MS1) are
+$$\tau^*_{gjc}=\omega_{gj}\bigl(\tau_{gjc}-\nu_{gj}-\lambda_{gj}^\top\kappa_g\bigr),\qquad
+C_g=\Omega_g\Lambda_g\Phi_g\Lambda_g^\top\Omega_g,\qquad \kappa_g=(I-B_g)^{-1}\alpha_g ,$$
+and RL1 applies with $\tau^*_g$, $C_g$ and $P_g$.
+
+### Result RL7: the gradient in group $g$
+
+Let $g_{jc}$ and $G$ be RL6's threshold derivatives and matrix, evaluated at $\tau^*_g$, $C_g$, $P_g$; let
+$g_{j\cdot}=\sum_cg_{jc}$, $H=\Lambda^\top\Omega G\Omega\Lambda$ and $q=-\Lambda^\top\Omega g_{\cdot}$. Dropping the index $g$ on parameters:
+
+| Parameter | Derivative |
+|---|---|
+| $\tau_{jc}$; $\nu_j$ | $\omega_jg_{jc}$; $-\omega_jg_{j\cdot}$ |
+| $\lambda_{jf}$ | $2(\Omega G\Omega\Lambda\Phi)_{jf}-\omega_jg_{j\cdot}\kappa_f$ |
+| $\omega_j$ | $2(G\Omega\Lambda\Phi\Lambda^\top)_{jj}+\sum_cg_{jc}\,\tau^*_{jc}/\omega_j$ |
+| $\alpha_f$ | $(A^\top q)_f$ |
+| $\beta_{tf}$ | $2(A^\top H\Phi)_{tf}+(A^\top q)_t\,\kappa_f$ |
+| $\psi$ | as in RL6, with this $H$ |
+
+`rescov` has no row here: it is refused with several groups today, and where a group's scale factor would enter is
+open in the spec. A parameter shared by several groups collects the derivative from each. The covariance of two groups' values,
+and so the standard error of a difference, comes from the same `e(V)`: $\nabla_g^\top\texttt{e(V)}\nabla_h$.
+
+*Consequences.* Under scalar invariance the values still differ between groups when factor variances or means do.
+A difference is therefore not evidence against invariance, and equal values are not evidence for it. The latent
+mean matters, which it would not for continuous items: it moves the thresholds the group sees. semTools' development
+source marks this as unresolved (`#FIXME? subtract intercept`), so it is not an oracle for groups with free means.
+
+```{r rel-groups}
+rl_std <- function(m) { n <- m; k <- drop(solve(diag(ncol(m$Lam)) - m$B, m$al)); n$tau <- lapply(seq_along(m$tau), \(j) m$om[j] * (m$tau[[j]] - m$nu[j] - sum(m$Lam[j, ] * k))); n$Lam <- m$om * m$Lam; n }
+rl_relg <- function(m, I = seq_len(nrow(m$Lam))) rl_rel(rl_std(m), I)
+rl_gradg <- function(m, I = seq_len(nrow(m$Lam))) { s <- rl_std(m); g <- rl_grad(s, I); x <- rl_mats(m); k <- drop(x$A %*% m$al); gs <- sapply(g$tau, sum); W <- diag(m$om)
+  q <- -t(m$Lam) %*% (m$om * gs); H <- t(m$Lam) %*% W %*% g$G %*% W %*% m$Lam
+  list(tau = Map(`*`, m$om, g$tau), nu = -m$om * gs, Lam = 2 * W %*% g$G %*% W %*% m$Lam %*% x$Phi - (m$om * gs) %*% t(k),
+       om = 2 * diag(g$G %*% W %*% x$C) + mapply(\(a, b) sum(a * b), g$tau, s$tau) / m$om, al = drop(t(x$A) %*% q), B = 2 * t(x$A) %*% H %*% x$Phi + (t(x$A) %*% q) %*% t(k), Psi = t(x$A) %*% H %*% x$A) }
+g1 <- rl_mod(cbind(c(.7, .6, .5, 0, 0), c(0, 0, 0, .5, .6)), matrix(c(1, .2, .2, 1), 2), list(rl_t5, 0, rl_s5, c(-1, 1), rl_t5)); g1$B <- matrix(c(0, .4, 0, 0), 2); g1$om <- rep(1, 5); g1$nu <- rep(0, 5); g1$al <- c(0, 0)
+g2 <- g1; g2$om <- c(.9, 1.1, .8, 1, .95); g2$nu <- c(0, .3, 0, 0, -.2); g2$al <- c(.8, -.3); g2$Psi <- matrix(c(1.4, .1, .1, .7), 2)
+# Integration on the unscaled latent responses y0 = nu + Lam eta + e, Var(e) = 1/om^2 - (Lam Phi Lam')_jj; no standardization
+rl_quadg <- function(m, I, h = .1) { x <- rl_mats(m); z <- seq(-8, 8, h); Z <- as.matrix(expand.grid(z, z)); W <- dnorm(Z[, 1]) * dnorm(Z[, 2]) * h^2
+  E <- sweep(Z %*% chol(x$Phi), 2, drop(x$A %*% m$al), "+"); M <- V <- 0
+  for (j in I) { p <- sapply(m$tau[[j]], \(t) pnorm((m$nu[j] + E %*% m$Lam[j, ] - t) / sqrt(1 / m$om[j]^2 - x$C[j, j]))); mu <- rowSums(p); m2 <- drop(p %*% (2 * seq_len(ncol(p)) - 1)); M <- M + mu; V <- V + m2 - mu^2 }
+  vt <- sum(W * M^2) - sum(W * M)^2; vt / (vt + sum(W * V)) }
+nomean <- g2; nomean$al <- c(0, 0); nomean$nu <- 0 * g2$nu
+v <- c(group1 = rl_relg(g1), group2 = rl_relg(g2), group2_integration = rl_quadg(g2, 1:5), group2_ignoring_means = rl_relg(nomean)); print(v, digits = 6)
+rl_check(abs(v[2] - v[3]) < 1e-9, "groups: value"); rl_check(abs(v[2] - v[4]) > .003, "ignoring intercepts and means is detected")
+ng <- \(set) { f <- \(h) (rl_relg(set(g2, h)) - rl_relg(set(g2, -h))) / (2 * h); (4 * f(1e-3) - f(2e-3)) / 3 }; g <- rl_gradg(g2); dif <- c()
+for (j in 1:5) dif <- c(dif, g$nu[j] - ng(\(m, e) { m$nu[j] <- m$nu[j] + e; m }), g$om[j] - ng(\(m, e) { m$om[j] <- m$om[j] + e; m }), sapply(seq_along(g2$tau[[j]]), \(c) g$tau[[j]][c] - ng(\(m, e) { m$tau[[j]][c] <- m$tau[[j]][c] + e; m })),
+  sapply(1:2, \(f) g$Lam[j, f] - ng(\(m, e) { m$Lam[j, f] <- m$Lam[j, f] + e; m })))
+for (f in 1:2) dif <- c(dif, g$al[f] - ng(\(m, e) { m$al[f] <- m$al[f] + e; m }), g$Psi[f, f] - ng(\(m, e) { m$Psi[f, f] <- m$Psi[f, f] + e; m }), g$B[f, 3 - f] - ng(\(m, e) { m$B[f, 3 - f] <- m$B[f, 3 - f] + e; m }))
+dif <- c(dif, 2 * g$Psi[1, 2] - ng(\(m, e) { m$Psi[1, 2] <- m$Psi[2, 1] <- m$Psi[1, 2] + e; m }))
+cat("RL7 against central differences:", max(abs(dif)), "\n"); rl_check(max(abs(dif)) < 1e-8, "RL7")
+```
+
+## Inadmissible solutions and what cannot be computed {#sec-rel-inadm}
+
+* **A communality above 1** (negative residual variance) for an item in $I$: $\Phi_2(\cdot;C_{jj})$ does not
+  exist. The value is missing. An item outside $I$ does not matter for the arithmetic.
+* **$C_{II}$ or $\Theta_{II}$ not positive semidefinite**: the sums can be computed, and may even fall between
+  0 and 1, but there is no true score or error with such a covariance, so the ratio means nothing. A value
+  in range is not evidence that it is valid; the chunk shows one.
+* **$P_{II}$ not positive definite**: $\operatorname{Var}(S)$ can be zero or negative.
+* **The fit did not converge**: refuse, as `standardized` does (owner, 2026-11-18). `e(b)` then holds the last iterate,
+  not a solution.
+* **A converged, admissible `efa()` fit whose `e(V)` was withheld** (`e(rot)`'s `nose` 3, 4 or 6): the value, without a
+  standard error. The value does not depend on the rotation.
+* **A scale factor $\omega_{gj}\le0$, or thresholds out of order**, for an item in $I$: missing. The fit is inadmissible.
+* **A covariate** (conditional mode): the parameters describe the latent responses given $x$. The reliability of
+  $S$ in the population also needs the distribution of $x$. Refuse, as `standardized` does.
+
+Decided (choice 11): test every condition on $I$'s own rows, print the value as missing with the reason, and still
+print the other item sets. The test on $C_{II}$ needs a
+tolerance relative to the largest eigenvalue: $C_{II}$ is singular whenever $I$ has more items than factors, so its smallest
+computed eigenvalue is a rounding error of either sign. The proof of RL2(b) needs exactly $C_{II}$ and $\Theta_{II}$ positive semidefinite.
+A factor correlation above 1 makes $C_{II}$ fail for the total but not for a subscale of one factor.
+
+```{r rel-inadm}
+bad <- rl_mod(cbind(c(.6, .6, 0, 0), c(0, 0, .6, .6)), matrix(c(1, 1.2, 1.2, 1), 2), rep(list(rl_t5), 4)); C <- rl_mats(bad)$C
+ev <- sapply(rl_ex, \(m) { e <- eigen(rl_mats(m)$C, symmetric = TRUE)$values; min(e) / max(e) }); cat("smallest / largest eigenvalue of C, five admissible models:", signif(ev, 2), "\n"); rl_check(all(abs(ev) < 1e-14), "C is singular in every admissible example")
+cat("factor correlation 1.2: total", rl_rel(bad), " smallest eigenvalue of C", min(eigen(C)$values), "; first subscale", rl_rel(bad, 1:2), "\n")
+rl_check(rl_rel(bad) > 0 && rl_rel(bad) < 1 && min(eigen(C)$values) < -.01 && min(eigen(C[1:2, 1:2])$values) > -1e-12, "a value in range does not prove an admissible decomposition")
+```
+
+## Comparison with semTools {#sec-rel-semtools}
+
+Data are the committed Cases D and E (for E, a two-factor model with one residual covariance); estimates come from
+lavaan. The coefficient comes from semTools' `compRelSEM()` for Case D and both subscales of Case E. For the total it comes from
+the function behind it, `omegaCat()`, because `return.total = TRUE` stops with an error in version 0.5-6. semTools has its own code and takes $\Phi_2$ from `mnormt`. It gives no standard error, so
+the standard error is checked against lavaan's `vcov()` in E-134 and against the
+simulation's standard deviation.
+
+```{r rel-semtools}
+suppressMessages({library(lavaan); library(semTools)}); cat("lavaan", as.character(packageVersion("lavaan")), " semTools", as.character(packageVersion("semTools")), "\n")
+rl_root <- if (dir.exists("fixtures")) "." else "../.."
+rl_lav <- function(f) { e <- lavInspect(f, "est"); it <- rownames(e$lambda); t <- parTable(f); t <- t[t$op == "|", ]; Th <- unclass(e$theta); diag(Th) <- 0
+  rl_mod(unclass(e$lambda), unclass(e$psi), lapply(it, \(i) t$est[t$lhs == i]), Th = Th) }
+for (cs in c("D", "E")) { d <- read.csv(file.path(rl_root, "fixtures/data", paste0("case_", cs, ".csv"))); it <- grep("^y", names(d), value = TRUE); p <- length(it); h <- ceiling(p / 2)
+  md <- if (cs == "D") paste("F1 =~", paste(it, collapse = "+")) else paste0("F1 =~ ", paste(it[1:h], collapse = "+"), "\nF2 =~ ", paste(it[(h + 1):p], collapse = "+"), "\n", it[1], " ~~ ", it[2])
+  f <- cfa(md, d[it], ordered = it, std.lv = TRUE, estimator = "WLSMV"); stopifnot(lavInspect(f, "converged")); m <- rl_lav(f)
+  sets <- if (cs == "D") list(all = 1:p) else list(F1 = 1:h, F2 = (h + 1):p, total = 1:p)
+  L <- lavInspect(f, "est")$lambda; tv <- L %*% lavInspect(f, "cov.lv") %*% t(L); den <- lavInspect(f, "fitted")$cov; t <- parTable(f)
+  s <- sapply(sets, \(I) semTools:::omegaCat(tv[I, I], lapply(it[I], \(i) t$est[t$op == "|" & t$lhs == i]), rep(1, length(I)), den[I, I]))
+  o <- sapply(sets, \(I) rl_rel(m, I)); cat("Case", cs, "\n"); print(rbind(RL1 = o, semTools = s), digits = 9); rl_check(max(abs(o - s)) < 1e-7, paste("semTools, Case", cs))
+  u <- unlist(suppressMessages(compRelSEM(f, obs.var = FALSE, ord.scale = TRUE))); k <- if (cs == "D") 1 else 2; rl_check(length(u) == k && max(abs(o[1:k] - u)) < 1e-7, paste("compRelSEM, Case", cs)) }
+```
+
+## The choices, all decided {#sec-rel-open}
+
+The owner accepted every recommendation in this table on 2026-12-29 (E-138): choices 5, 8, 9 and 13 after being asked
+about each, the others as they stood. None changes the mathematics above.
+
+| # | Choice | Decided | Why |
+|---|---|---|---|
+| 1 | Which coefficient | Green and Yang's, for the observed sum (RL1) | It is about the score people use. The latent version describes a score nobody has, and is not even a bound (RL3) |
+| 2 | Show the latent-response version beside it | No; a line in the help says why | Two numbers invite reporting the larger one |
+| 3 | What counts as true | All factors | Unchanged by rotation (RL5); semTools' default |
+| 4 | Only some factors as true (hierarchical omega) | Leave out of 0.11.0; the formula is RL4 | Needs its own syntax, a gradient and a refusal for `efa()` factors |
+| 5 | Residual covariances | Error | Matches semTools and Flora (2020) |
+| 6 | Denominator | Model-implied | Needs only `e(b)` and `e(V)` |
+| 7 | Which sums by default | One per factor when each item loads on one factor, the total only on request; the block's items for `efa()`; otherwise the user names the items | A total nobody computes should not be printed |
+| 8 | Reversed items | Never reverse silently; a note names them (RL8), and an option reverses them | The value must describe the score the user has |
+| 9 | Item codes with gaps (1, 2, 5) | Store each item's codes in `e()` and use them | The user's sum uses the real codes, and today nothing in `e()` records them. Scoring categories 0, 1, 2 instead needs no new result, but describes a different sum when codes have gaps, and the output would have to say so |
+| 10 | Interval | On the $\log(1-\mathrm{rel})$ scale, lower limit not below 0, with the SE on the original scale | @sec-rel-ci. It would be the package's first interval that is not plain |
+| 11 | Inadmissible solutions | Missing with a reason, judged on each item set | @sec-rel-inadm |
+| 12 | Several groups | One value per group; no test of the difference at first | The covariance is available, so it can be added |
+| 13 | Where it lives | `estat reliability` after `dwlsmv`, with `items()`, `total`, `reverse()` and `level()`; a separate command if `estat` cannot be hosted | Users look under `estat`. Names are proposals |
+
+The spec section settles what this table leaves open, and marks there what is still a proposal.
+
+## What a build has to run in Stata {#sec-rel-stata}
+
+Nothing here has run in Stata. On the owner's computers:
+
+1. **A handler for `estat`.** Whether the ado files can host one is unknown (noted 2026-12-01).
+   `e(estat_cmd)` is Stata's documented hook; test it first, since the name of the feature depends on it.
+2. **The value** from `e(b)`, against reference values written by a new generator in `fixtures/generate/` from
+   semTools for single-group fits, and from this file for groups, reversed items and unequal steps. A small set
+   of population models is enough, since the arithmetic is closed form.
+3. **$\Phi_2$ at a communality near 1.** `dwlsmv`'s own routine must be the one used, and its behaviour as
+   $r\to1$ with equal arguments, the diagonal case, checked. The arcsine form is an exact test there.
+4. **The gradient** against central differences in Mata, and the standard error against the R engine on a
+   committed data set.
+5. **Rotation**: the same value and standard error, which is cited above and not checked in R, before and after `rotate()`, for a block and for a subset.
+6. **Missing results**: one test for each case in @sec-rel-inadm, checking the message and not only the return code.
+7. **The standard end-of-module steps**: review, mutants, four processors, and the Stata 16 run.
+
+A comparison with Mplus is optional. Mplus's own page says that it has no instructions for this coefficient, so it
+would need `MODEL CONSTRAINT` code without $\Phi_2$, which only the arcsine case allows.
+
+## What this file does not do
+
+It gives no reliability for scores that mix ordinal and continuous items, for factor scores, for weighted sums
+beyond $\pm1$ (the formula allows them; the surface is not discussed), for clustered data, or conditional on the
+trait level. It does not say what value is high enough.
+
+```{r rel-count}
+cat("checks passed:", rl_n, "\n")
+```
+
+## References
+
+- Chalmers, R. P. (2018). On misconceptions and the limited usefulness of ordinal alpha. *Educational and
+  Psychological Measurement, 78*(6), 1056-1071. <https://pmc.ncbi.nlm.nih.gov/articles/PMC6293415>
+- Flora, D. B. (2020). Your coefficient alpha is probably wrong, but which coefficient omega is right? *Advances in
+  Methods and Practices in Psychological Science, 3*(4), 484-501. <https://journals.sagepub.com/doi/full/10.1177/2515245920951747>
+- Green, S. B., & Yang, Y. (2009a). Commentary on coefficient alpha: A cautionary tale. *Psychometrika, 74*(1), 121-135.
+  <https://doi.org/10.1007/s11336-008-9098-4> (linear models; read. Its $\omega$ is the general factor's share only, and its
+  $\rho_{SEM}$ is the coefficient that counts all common factors)
+- Green, S. B., & Yang, Y. (2009b; "Green and Yang (2009)" in the text). Reliability of summed item scores using structural equation modeling: An
+  alternative to coefficient alpha. *Psychometrika, 74*(1), 155-167. <https://doi.org/10.1007/s11336-008-9099-3>
+- Kelley, K., & Pornprasertmanit, S. (2016). Confidence intervals for population reliability coefficients.
+  *Psychological Methods, 21*(1), 69-92.
+- Lancaster, H. O. (1957). Some properties of the bivariate normal distribution considered in the form of a
+  contingency table. *Biometrika, 44*(1-2), 289-292. (cited from secondary sources)
+- Padilla, M. A., & Divers, J. (2016). A comparison of composite reliability estimators: Coefficient omega
+  confidence intervals in the current literature. *Educational and Psychological Measurement, 76*(3), 436-453.
+  <https://pmc.ncbi.nlm.nih.gov/articles/PMC5965559>
+- semTools, `compRelSEM()` help and source (0.5-6 run here; the development version read on GitHub).
+  <https://rdrr.io/cran/semTools/man/compRelSEM.html>
+- Viladrich, C., Angulo-Brunet, A., & Doval, E. (2017). A journey around alpha and omega to estimate internal consistency
+  reliability. *Anales de Psicología, 33*(3), 755-782. <https://doi.org/10.6018/analesps.33.3.268401>
+- Mplus, *Reliability: omega for categorical variables*. <https://www.statmodel.com/download/Reliability.pdf>

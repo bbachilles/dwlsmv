@@ -4,14 +4,16 @@
 *! fixes on the first run: e(canon) split on ";", C2 at every G, the driver named after the file).
 *!
 *!     void dwlsmv_m11_ctab(string scalar bn, string scalar vn, string scalar cn, real scalar showthr,
-*!                         real scalar std, real scalar level, real scalar ls, string scalar tn)
+*!                         real scalar std, real scalar level, real scalar ls, string scalar tn,
+*!                         | real scalar srt)
 *!         The driver dwlsmv.ado calls. bn, vn, cn name Stata matrices: b (1 x k, with its column
 *!         stripe), V ("" when there is no inference to show) and the fixed-value rows ("" for none).
 *!         Reads e(metric), e(canon), e(indicators), e(groupvar), e(invariance) and e(K) itself, so
 *!         that no model text passes through a Stata macro. Prints the table, writes the full
 *!         9 x k matrix r(table) into the Stata matrix tn, and sets the locals ct_nshow, ct_nomit,
 *!         ct_nthr (rows hidden as thresholds) and ct_nlev (rows omitted as metric fixings or level
-*!         conventions at G > 1).
+*!         conventions at G > 1). srt 1 prints each block of loadings by absolute size (option sort of
+*!         efa(), 0.11.0; dwlsmv_ct_sortrows()); the plan, r(table) and the locals do not change (test_efa_sort.do).
 *!
 *!     void dwlsmv_ct_plan(stp, b, V, hasv, C, hasc, metric, canon, ind, gv, gvar, showthr, std, level,
 *!                         ptxt, pnum, otxt, oidx, tab)
@@ -124,28 +126,42 @@ real scalar dwlsmv_ct_tagbefore(string scalar nm, string rowvector tags, string 
 }
 
 // r(table): b se z pvalue ll ul df crit eform for every column of b. Normal theory, as ereturn
-// display computes it (dwlsmv posts no e(df_r)): z = b/se, p = 2 normal(-|z|), b -/+ crit se.
+// display computes it without e(df_r); with a fifth argument, one df per column (vce(cluster), a
+// missing df at a fixed parameter), t in place of the normal and those df in row df: z = b/se, p = 2 normal(-|z|), b -/+ crit se.
 // se is the square root of V's diagonal at the column's own index. A zero or missing se gives
 // missing z, p, ll and ul. Without V (hasv 0) only b, df, crit and eform are filled.
-real matrix dwlsmv_ct_tab(real rowvector b, real matrix V, real scalar hasv, real scalar level)
+real matrix dwlsmv_ct_tab(real rowvector b, real matrix V, real scalar hasv, real scalar level,
+                          | real rowvector df)
 {
     real matrix T
-    real scalar nb, i, crit, se, z
+    real scalar nb, i, crit, se, z, t
 
     nb   = cols(b)
     crit = invnormal(.5 + level / 200)
     T    = J(9, nb, .)
+    t    = 0
+    if (args() >= 5) {
+        t = (cols(df) > 0)
+        if (t & cols(df) != nb) {
+            dwlsmv_ct_bad("the degrees of freedom do not fit e(b)")
+        }
+    }
     for (i = 1; i <= nb; i++) {
         T[1, i] = b[i]
         T[8, i] = crit
         T[9, i] = 0
+        if (t) {
+            crit    = invttail(df[i], (100 - level) / 200)
+            T[7, i] = df[i]
+            T[8, i] = crit
+        }
         if (hasv) {
             se      = sqrt(V[i, i])
             T[2, i] = se
             if (se > 0 & se < .) {
                 z       = b[i] / se
                 T[3, i] = z
-                T[4, i] = 2 * normal(-abs(z))
+                T[4, i] = (t ? 2 * ttail(df[i], abs(z)) : 2 * normal(-abs(z)))
                 T[5, i] = b[i] - crit * se
                 T[6, i] = b[i] + crit * se
             }
@@ -159,7 +175,7 @@ void dwlsmv_ct_plan(string matrix stp, real rowvector b, real matrix V, real sca
                     string rowvector ind, string rowvector gv, string scalar gvar,
                     real scalar showthr, real scalar std, real scalar level,
                     string matrix ptxt, real matrix pnum, string matrix otxt, real colvector oidx,
-                    real matrix tab)
+                    real matrix tab, | real rowvector df)
 {
     real scalar nb, G, i, j, k, g, f, it, nz, cj, p, nf, nsh, nom, blk, bi
     real scalar fv, isfac
@@ -247,7 +263,7 @@ void dwlsmv_ct_plan(string matrix stp, real rowvector b, real matrix V, real sca
     }
 
     // ---- the numbers, by b index -------------------------------------------
-    tab = dwlsmv_ct_tab(b, V, hasv, level)
+    tab = dwlsmv_ct_tab(b, V, hasv, level, (args() >= 20 ? df : J(1, 0, .)))
 
     // ---- factors, from the variance rows (group 1's at G > 1); an indicator's residual variance
     // var(e.y) of the standardized table is not a factor
@@ -655,10 +671,10 @@ string scalar dwlsmv_ct_cut(string scalar s, real scalar nl)
 }
 
 void dwlsmv_ct_print(string matrix ptxt, real matrix pnum, real scalar hasv, real scalar level,
-                     real scalar ls)
+                     real scalar ls, | real scalar tstat)
 {
     real scalar n, r, longest, w, nl, ng, needrule, prevgrp, prevblk, prevrk, body
-    string scalar pad, rule, line
+    string scalar pad, rule, line, zt
 
     n = rows(ptxt)
     printf("\n")
@@ -676,9 +692,13 @@ void dwlsmv_ct_print(string matrix ptxt, real matrix pnum, real scalar hasv, rea
     body = (hasv ? 61 : 12)
     rule = "{txt}{hline " + strofreal(w) + "}{c +}{hline " + strofreal(body) + "}\n"
 
-    // the column titles
+    // the column titles; t with vce(cluster)
+    zt = "z"
+    if (args() >= 6) {
+        zt = (tstat ? "t" : "z")
+    }
     if (hasv) {
-        line = sprintf("%11s%10s%8s%8s", "Estimate", "Std. err.", "z", "P>|z|") +
+        line = sprintf("%11s%10s%8s%8s", "Estimate", "Std. err.", zt, "P>|" + zt + "|") +
                sprintf("%24s", "[" + strofreal(level) + "% conf. interval]")
     }
     else {
@@ -738,14 +758,15 @@ void dwlsmv_ct_print(string matrix ptxt, real matrix pnum, real scalar hasv, rea
 }
 
 void dwlsmv_m11_ctab(string scalar bn, string scalar vn, string scalar cn, real scalar showthr,
-                    real scalar std, real scalar level, real scalar ls, string scalar tn)
+                    real scalar std, real scalar level, real scalar ls, string scalar tn,
+                    | real scalar srt)
 {
-    real rowvector b
+    real rowvector b, df
     real matrix V, C, tab, pnum, K
     string matrix stp, ptxt, otxt, K_s
     string rowvector ind, gv
     string scalar metric, canon, gvar
-    real colvector oidx
+    real colvector oidx, o
     real scalar hasv, hasc, i, nthr, nlev
 
     b      = st_matrix(bn)
@@ -773,9 +794,24 @@ void dwlsmv_m11_ctab(string scalar bn, string scalar vn, string scalar cn, real 
         K_s = st_matrixrowstripe("e(K)")
         gv  = K_s[., 2]'
     }
+    // vce(cluster): one df per row; the standardized table has other quantities and takes e(df_r) (CS-2)
+    df = J(1, 0, .)
+    if (hasv & st_global("e(vce)") == "cluster") {
+        df = (std ? J(1, cols(b), st_numscalar("e(df_r)")) : st_matrix("e(df_b)"))
+        if (cols(df) != cols(b)) {
+            dwlsmv_ct_bad("e(df_b) does not fit e(b)")
+        }
+    }
     dwlsmv_ct_plan(stp, b, V, hasv, C, hasc, metric, canon, ind, gv, gvar, showthr, std, level,
-                   ptxt, pnum, otxt, oidx, tab)
-    dwlsmv_ct_print(ptxt, pnum, hasv, level, ls)
+                   ptxt, pnum, otxt, oidx, tab, df)
+    if (args() >= 9) {
+        if (srt) {
+            o    = dwlsmv_ct_sortrows(pnum)
+            ptxt = ptxt[o, .]
+            pnum = pnum[o, .]
+        }
+    }
+    dwlsmv_ct_print(ptxt, pnum, hasv, level, ls, cols(df) > 0)
 
     nthr = 0
     nlev = 0
@@ -791,7 +827,7 @@ void dwlsmv_m11_ctab(string scalar bn, string scalar vn, string scalar cn, real 
     }
     st_matrix(tn, tab)
     st_matrixcolstripe(tn, stp)
-    st_matrixrowstripe(tn, (J(9, 1, ""), ("b" \ "se" \ "z" \ "pvalue" \ "ll" \ "ul" \ "df" \ "crit" \ "eform")))
+    st_matrixrowstripe(tn, (J(9, 1, ""), ("b" \ "se" \ (cols(df) ? "t" : "z") \ "pvalue" \ "ll" \ "ul" \ "df" \ "crit" \ "eform")))
     st_local("ct_nshow", strofreal(rows(ptxt)))
     st_local("ct_nomit", strofreal(rows(otxt)))
     st_local("ct_nthr", strofreal(nthr))

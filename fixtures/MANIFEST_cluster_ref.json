@@ -1,0 +1,12 @@
+{
+    "generated_utc": "2026-12-30 19:58:07 UTC",
+    "r_version": "R version 4.6.0 (2026-04-24)",
+    "platform": "x86_64-conda-linux-gnu",
+    "seeds": "20261230",
+    "files": {
+      "fixtures/data/cluster_one.csv": "2cf4f32cb480b189bf03be2d65069226",
+      "fixtures/data/cluster_two.csv": "abeef6a87c12bf59f8a48e2d75bcf82b",
+      "fixtures/expected/cluster_ref.csv": "b510c90cd6e950e7897350376738dc0e"
+    },
+    "packages": ["lavaan 0.7.2", "R version 4.6.0 (2026-04-24)"]
+  }

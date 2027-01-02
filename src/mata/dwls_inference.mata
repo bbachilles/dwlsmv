@@ -50,6 +50,10 @@
 *! C4). Several groups with a covariate, and several covariates, are refused at rc 3498 by
 *! dwlsmv_cx1_fit_check(). No baseline or fit index is computed here in any mode.
 *!
+*! CLUSTERED DATA (spec Module 12). A fit whose Stage 1 carries cluster sizes gets acov from Gamma_* and T3
+*! from Gamma_C; W_D stays the person-level one. shift_a and shift_b hold the corrected second trace, so
+*! D/a^2 is that trace and not Tr(M^2) for such a fit. D_stat = 0 is as above.
+*!
 *! Load order: dwlsmv_types, dwlsmv_statmap_q, dwlsmv_s2_guard, dwlsmv_cx1_fit_check, dwlsmv_acov,
 *! dwlsmv_traces, dwlsmv_scaleshift.
 *!
@@ -64,13 +68,20 @@ mata:
 // MG1). diag(Omega)^-1 is weighting (a), so dwlsmv_acov() and dwlsmv_traces()
 // fed (Delta, Omega) give MG6's E^-1 B E^-1 and MG4's traces. G = 1 returns
 // Gamma itself.
-real matrix dwlsmv_omega(struct dwlsmv_stage1 vector sts)
+// Clustered data (spec Module 12): which = 1 puts Gamma_C in every block, which = 2
+// Gamma_* (Gamma_J where the deleted estimates are present, else Gamma_C). The
+// weights always come from which = 0.
+real matrix dwlsmv_omega(struct dwlsmv_stage1 vector sts, | real scalar which)
 {
     real matrix Om
-    real scalar G, g, N, o, d
+    real scalar G, g, N, o, d, k
 
+    k = (args() < 2 ? 0 : which)
     G = length(sts)
     if (G == 1) {
+        if (k) {
+            return(dwlsmv_omega_g(sts[1], k))
+        }
         return(sts[1].Gamma)
     }
     N = 0
@@ -83,10 +94,28 @@ real matrix dwlsmv_omega(struct dwlsmv_stage1 vector sts)
     o  = 0
     for (g = 1; g <= G; g++) {
         d = rows(sts[g].Gamma)
-        Om[(o + 1)::(o + d), (o + 1)::(o + d)] = sts[g].Gamma :/ (sts[g].N / N)
+        if (k) {
+            Om[(o + 1)::(o + d), (o + 1)::(o + d)] = dwlsmv_omega_g(sts[g], k) :/ (sts[g].N / N)
+        }
+        else {
+            Om[(o + 1)::(o + d), (o + 1)::(o + d)] = sts[g].Gamma :/ (sts[g].N / N)
+        }
         o = o + d
     }
     return(Om)
+}
+
+real matrix dwlsmv_omega_g(struct dwlsmv_stage1 scalar st, real scalar k)
+{
+    if (rows(st.GammaC) != st.map.D) {
+        _error("dwlsmv_omega: Stage 1 was not computed with clusters")
+    }
+    if (k == 2) {
+        if (rows(st.sdel)) {
+            return(dwlsmv_cl_gammaj(st))
+        }
+    }
+    return(st.GammaC)
 }
 
 void dwls_inference(struct dwlsmv_fit scalar f)
@@ -128,8 +157,16 @@ void dwls_inference(struct dwlsmv_fit scalar f)
     }
 
     Om = dwlsmv_omega(f.stage1)
-    A  = dwlsmv_acov(f.Delta, Om)
-    tr = dwlsmv_traces(f.Delta, Om)
+    if (rows(f.stage1[1].nclus)) {
+        // clustered data: Gamma_* in the middle of the sandwich, the weights from
+        // Gamma; T3 from Gamma_C with the second trace corrected (CR-3, CR-5)
+        A  = dwlsmv_acov(f.Delta, dwlsmv_omega(f.stage1, 2), 1 :/ diagonal(Om))
+        tr = dwlsmv_cl_t3(f.Delta, f.stage1, f.D_stat)[(1, 3)]
+    }
+    else {
+        A  = dwlsmv_acov(f.Delta, Om)
+        tr = dwlsmv_traces(f.Delta, Om)
+    }
     ab = dwlsmv_scaleshift(tr[1], tr[2], f.D_stat)
     T3 = (f.D_stat == 0 ? f.T_raw : ab[1] * f.T_raw + ab[2])
 

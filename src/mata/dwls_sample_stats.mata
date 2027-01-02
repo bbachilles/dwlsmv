@@ -96,19 +96,156 @@ void dwlsmv_ss_readings()
     errprintf("  and this note is not a diagnosis.\n")
 }
 
+// Steps 3a to 3c of Stage 1: every pair's fit, the one-empty-cell repair, the
+// endpoint check and the sorting of the pairs. One set of rules for the two
+// callers, dwls_sample_stats() and the item screen's dwlsmv_scr_corr() (moved
+// here unchanged 2026-12-29; spec Module 12, *Item screening*). s holds the
+// thresholds; its correlations are not read. Nothing is printed and nothing is
+// refused: what is done with a pair that cannot enter stays with the caller.
+// Filled on return: cls, 0 enters, 1 included at the bound under kb, 2 cannot
+// enter; ecell, 1 for a status-2 pair with two empty cells on a diagonal; rep,
+// the one-empty-cell pairs; tabs, each pair's raw table.
+struct dwlsmv_pairfit colvector dwlsmv_ss_pairs(real matrix Y,
+    struct dwlsmv_statmap scalar map, real colvector s, real scalar kb,
+    real colvector cls, real colvector ecell, real colvector rep,
+    pointer(real matrix) colvector tabs)
+{
+    // rep: the one-empty-cell pairs, from the table (dwlsmv_emptycell_pairs.mata).
+    rep   = dwlsmv_emptycell_pairs(Y, map)
+    // tabs: each pair's RAW table, counted once for the fit and the centring
+    // diagnostic (dwlsmv_pairtabs(), spec 5.1). Every variable was validated
+    // in steps 1 and 2, so no pair is validated again. The one-empty-cell
+    // repair below works on a local copy; the shared tables stay raw.
+    tabs  = dwlsmv_pairtabs(Y, map)
+    return(dwlsmv_ss_tabs(tabs, map, s, kb, cls, ecell, rep))
+}
+
+// The same steps from the tables, with rep given: the leave-one-cluster-out
+// estimates (dwlsmv_cl_delete()) have tables and no Y of their own.
+struct dwlsmv_pairfit colvector dwlsmv_ss_tabs(pointer(real matrix) colvector tabs,
+    struct dwlsmv_statmap scalar map, real colvector s, real scalar kb,
+    real colvector cls, real colvector ecell, real colvector rep)
+{
+    struct dwlsmv_pairfit scalar f
+    struct dwlsmv_pairfit colvector pairs
+    pointer(real matrix) colvector fitted
+    pointer(real colvector) colvector tau, ta, tb
+    real matrix n, L, R, V
+    real colvector owed
+    real rowvector lo, hi
+    real scalar j, k, pos, vi, vj
+
+    pairs = dwlsmv_pairfit(map.P, 1)
+    // cls: 0 enters, 1 included at the bound under keep_bound, 2 aborts.
+    cls   = J(map.P, 1, 0)
+    ecell = J(map.P, 1, 0)
+
+    // Thresholds are sliced out of s rather than recomputed. The map makes a
+    // variable's thresholds contiguous, so this is a slice and not a gather --
+    // and re-running the estimator would be a second route to a quantity
+    // already in hand.
+    tau = J(map.p, 1, NULL)
+    for (j = 1; j <= map.p; j++) {
+        tau[j] = &(s[|map.Coff[j] + 1 \ map.Coff[j] + map.C[j]|])
+    }
+
+    // 3a. Each pair's root and information quantities. fitted, ta, tb, L and R
+    // keep what the endpoint check needs; status 0 marks the pairs that owe it.
+    fitted = tabs
+    ta = tb = J(map.P, 1, NULL)
+    L  = R  = J(map.P, 5, .)
+    for (k = 1; k <= map.P; k++) {
+        pos   = map.T + k
+        vi    = map.var_i[pos]
+        vj    = map.var_j[pos]
+        ta[k] = tau[vi]
+        tb[k] = tau[vj]
+        lo = hi = J(1, 5, .)
+        f  = dwlsmv_polychoric_root(*tabs[k], *tabs[k], *ta[k], *tb[k], lo, hi)
+
+        // The one-empty-cell repair: refit on n+, information at the RAW
+        // weights (construction (a)). The raw fit above is replaced here,
+        // before its endpoint check; it is still made, so that whatever it
+        // refuses is refused as before.
+        if (rep[k]) {
+            fitted[k] = &(dwlsmv_emptycell_repair(*tabs[k]))
+            f = dwlsmv_polychoric_root(*fitted[k], *tabs[k], *ta[k], *tb[k], lo, hi)
+        }
+
+        // The pair fit is not told which variables it was handed, which
+        // is deliberate -- a pair estimator has no business knowing its
+        // position in the model. The assembler fills them, and this is the
+        // assembler.
+        f.i = vi
+        f.j = vj
+
+        L[k, .]   = lo
+        R[k, .]   = hi
+        pairs[k]  = f
+    }
+
+    // 3b. The endpoint check, all pairs at once (dwlsmv_rf_checkall()): the
+    // same points and decisions as pair by pair, B and the cap of 54 included.
+    owed = J(map.P, 1, 0)
+    for (k = 1; k <= map.P; k++) {
+        owed[k] = (pairs[k].status == 0)
+    }
+    if (any(owed)) {
+        owed = selectindex(owed)
+        V    = dwlsmv_rf_checkall(fitted[owed], ta[owed], tb[owed], 0.999,
+                                  L[owed, .], R[owed, .], 54)
+        for (j = 1; j <= rows(owed); j++) {
+            k = owed[j]
+            pairs[k].status     = V[j, 1]
+            pairs[k].converged  = (V[j, 1] == 1)
+            pairs[k].iterations = pairs[k].iterations + V[j, 2]
+        }
+    }
+
+    // 3c. Which pairs enter.
+    for (k = 1; k <= map.P; k++) {
+        f  = pairs[k]
+        vi = f.i
+        vj = f.j
+
+        // Status 1 enters. Status 6 enters only from the endpoint check, which
+        // evaluates at least once per side, so it has at least four
+        // evaluations; the zero-probe branch returns at exactly three.
+        if (f.status == 1 | (f.status == 6 & f.iterations != 3)) {
+            continue
+        }
+        cls[k] = 2
+        if (f.status == 2 & !rep[k]) {
+            // An empty-cell 2x2 pair is read from the observed table, never inferred from
+            // "2x2 at status 2" (decided 2026-10-02). A 2x2 table reaching
+            // Module 2 has both margins positive, so any empty cell is one
+            // cell or a diagonal pair; neither has an interior maximum. The
+            // one-cell case was repaired above, so here it is the diagonal
+            // pair: the perfect-association pair, never kept.
+            if (map.K[vi] == 2 & map.K[vj] == 2) {
+                n = *tabs[k]
+                ecell[k] = any(n :== 0)
+            }
+            if (!ecell[k] & kb) {
+                cls[k] = 1
+            }
+        }
+    }
+
+    return(pairs)
+}
+
 struct dwlsmv_stage1 scalar dwls_sample_stats(real matrix Y, real colvector K,
-                                              | real scalar keep_bound)
+                                              | real scalar keep_bound,
+                                              real colvector cl)
 {
     struct dwlsmv_stage1 scalar st
     struct dwlsmv_pairfit scalar f
     struct dwlsmv_pairfit colvector pairs
     real matrix psi_tau, n
-    pointer(real matrix) colvector tabs, fitted
-    pointer(real colvector) colvector tau, ta, tb
-    real matrix L, R, V
-    real colvector tau_i, cls, ecell, rep, owed
-    real rowvector lo, hi
-    real scalar j, c, k, pos, vi, vj, kb, nbad, nkeep, nbad2, allkeepable, nrep
+    pointer(real matrix) colvector tabs
+    real colvector tau_i, cls, ecell, rep
+    real scalar j, c, k, kb, nbad, nkeep, nbad2, allkeepable, nrep
     string scalar line
 
     // keep_bound: 0 (default) aborts on every pair outside the v1 policy; 1
@@ -154,109 +291,12 @@ struct dwlsmv_stage1 scalar dwls_sample_stats(real matrix Y, real colvector K,
     psi_tau = dwlsmv_psi_tau_stack(Y, st.map)
 
     // ---- 3. the pairwise polychorics ---------------------------------------
-    pairs = dwlsmv_pairfit(st.map.P, 1)
-    // cls: 0 enters, 1 included at the bound under keep_bound, 2 aborts.
-    cls   = J(st.map.P, 1, 0)
-    ecell = J(st.map.P, 1, 0)
-    // rep: the one-empty-cell pairs, from the table (dwlsmv_emptycell_pairs.mata).
-    rep   = dwlsmv_emptycell_pairs(Y, st.map)
-    // tabs: each pair's RAW table, counted once for the fit and the centring
-    // diagnostic (dwlsmv_pairtabs(), spec 5.1). Every variable was validated
-    // in steps 1 and 2, so no pair is validated again. The one-empty-cell
-    // repair below works on a local copy; the shared tables stay raw.
-    tabs  = dwlsmv_pairtabs(Y, st.map)
-
-    // Thresholds are sliced out of s rather than recomputed. The map makes a
-    // variable's thresholds contiguous, so this is a slice and not a gather --
-    // and re-running the estimator would be a second route to a quantity
-    // already in hand.
-    tau = J(st.map.p, 1, NULL)
-    for (j = 1; j <= st.map.p; j++) {
-        tau[j] = &(st.s[|st.map.Coff[j] + 1 \ st.map.Coff[j] + st.map.C[j]|])
-    }
-
-    // 3a. Each pair's root and information quantities. fitted, ta, tb, L and R
-    // keep what the endpoint check needs; status 0 marks the pairs that owe it.
-    fitted = tabs
-    ta = tb = J(st.map.P, 1, NULL)
-    L  = R  = J(st.map.P, 5, .)
+    // Fits, repair, endpoint check and sorting: dwlsmv_ss_pairs(), above.
+    cls = ecell = rep = J(0, 1, .)
+    tabs  = J(0, 1, NULL)
+    pairs = dwlsmv_ss_pairs(Y, st.map, st.s, kb, cls, ecell, rep, tabs)
     for (k = 1; k <= st.map.P; k++) {
-        pos   = st.map.T + k
-        vi    = st.map.var_i[pos]
-        vj    = st.map.var_j[pos]
-        ta[k] = tau[vi]
-        tb[k] = tau[vj]
-        lo = hi = J(1, 5, .)
-        f  = dwlsmv_polychoric_root(*tabs[k], *tabs[k], *ta[k], *tb[k], lo, hi)
-
-        // The one-empty-cell repair: refit on n+, information at the RAW
-        // weights (construction (a)). The raw fit above is replaced here,
-        // before its endpoint check; it is still made, so that whatever it
-        // refuses is refused as before.
-        if (rep[k]) {
-            fitted[k] = &(dwlsmv_emptycell_repair(*tabs[k]))
-            f = dwlsmv_polychoric_root(*fitted[k], *tabs[k], *ta[k], *tb[k], lo, hi)
-        }
-
-        // The pair fit is not told which variables it was handed, which
-        // is deliberate -- a pair estimator has no business knowing its
-        // position in the model. The assembler fills them, and this is the
-        // assembler.
-        f.i = vi
-        f.j = vj
-
-        L[k, .]   = lo
-        R[k, .]   = hi
-        pairs[k]  = f
-        st.s[pos] = f.rho
-    }
-
-    // 3b. The endpoint check, all pairs at once (dwlsmv_rf_checkall()): the
-    // same points and decisions as pair by pair, B and the cap of 54 included.
-    owed = J(st.map.P, 1, 0)
-    for (k = 1; k <= st.map.P; k++) {
-        owed[k] = (pairs[k].status == 0)
-    }
-    if (any(owed)) {
-        owed = selectindex(owed)
-        V    = dwlsmv_rf_checkall(fitted[owed], ta[owed], tb[owed], 0.999,
-                                  L[owed, .], R[owed, .], 54)
-        for (j = 1; j <= rows(owed); j++) {
-            k = owed[j]
-            pairs[k].status     = V[j, 1]
-            pairs[k].converged  = (V[j, 1] == 1)
-            pairs[k].iterations = pairs[k].iterations + V[j, 2]
-        }
-    }
-
-    // 3c. Which pairs enter.
-    for (k = 1; k <= st.map.P; k++) {
-        f  = pairs[k]
-        vi = f.i
-        vj = f.j
-
-        // Status 1 enters. Status 6 enters only from the endpoint check, which
-        // evaluates at least once per side, so it has at least four
-        // evaluations; the zero-probe branch returns at exactly three.
-        if (f.status == 1 | (f.status == 6 & f.iterations != 3)) {
-            continue
-        }
-        cls[k] = 2
-        if (f.status == 2 & !rep[k]) {
-            // An empty-cell 2x2 pair is read from the observed table, never inferred from
-            // "2x2 at status 2" (decided 2026-10-02). A 2x2 table reaching
-            // Module 2 has both margins positive, so any empty cell is one
-            // cell or a diagonal pair; neither has an interior maximum. The
-            // one-cell case was repaired above, so here it is the diagonal
-            // pair: the perfect-association pair, never kept.
-            if (st.map.K[vi] == 2 & st.map.K[vj] == 2) {
-                n = *tabs[k]
-                ecell[k] = any(n :== 0)
-            }
-            if (!ecell[k] & kb) {
-                cls[k] = 1
-            }
-        }
+        st.s[st.map.T + k] = pairs[k].rho
     }
 
     st.bound = (cls :== 1)
@@ -336,6 +376,19 @@ struct dwlsmv_stage1 scalar dwls_sample_stats(real matrix Y, real colvector K,
     // ---- 4. Gamma, and the diagnostic --------------------------------------
     st.Gamma  = dwls_gamma(Y, st.map, pairs, psi_tau)
     st.psibar = dwlsmv_psibar(Y, st.map, pairs, psi_tau, tabs)
+
+    // ---- 5. clustered data: the cluster sizes and Gamma_C -------------------
+    // cl holds the codes 1..J. Without it the three clustered fields stay empty.
+    if (args() >= 4) {
+        if (rows(cl) != st.N) {
+            _error("dwls_sample_stats: the cluster codes and Y differ in length")
+        }
+        st.GammaC = dwlsmv_cl_gamma(dwlsmv_psi_matrix(Y, st.map, pairs, psi_tau), cl, st.psibar)
+        st.nclus  = J(max(cl), 1, 0)
+        for (k = 1; k <= st.N; k++) {
+            st.nclus[cl[k]] = st.nclus[cl[k]] + 1
+        }
+    }
 
     return(st)
 }

@@ -14,7 +14,8 @@
 *!       whose standardized value is a constant (SE exactly 0), cn; the local
 *!       nfixs holds that row count.
 *!
-*! The parameter table is rebuilt from e(b)'s stripe (D6): y:F a loading,
+*! The parameter table is rebuilt from e(b)'s stripe (D6) by dwlsmv_m11_ptab() (moved there unchanged,
+*! 0.11.0; estat reliability reads it too): y:F a loading,
 *! T:F a path, /var(F) /var(e.F) /cov(.,.) a psi entry, /y:cutk a threshold,
 *! and /cov(e.y1,e.y2) between two indicators a residual covariance (ptype 10),
 *! whose standardized row is the residual correlation (2026-11-24,
@@ -70,8 +71,7 @@ void dwlsmv_m11_std(string scalar bn, string scalar vn, string scalar cn)
     real matrix V, L, B, P, A, Bk, Phi, dL, dB, dP, dPhi, Jg, Vs, Cns, LPhi
     real colvector s, ds
     string matrix stp, out
-    string rowvector ind, fac, blk
-    string scalar eq, nm, x, y
+    string rowvector ind, fac
     real scalar n, q, nI, nf, nb, i, j, k, m, f, t, ss, dss, nfix, c, np, qt
     real rowvector pv
 
@@ -82,84 +82,8 @@ void dwlsmv_m11_std(string scalar bn, string scalar vn, string scalar cn)
     q   = cols(b)
     nI  = cols(ind)
 
-    // factors, in the order of their psi_ff entries
-    fac = J(1, 0, "")
-    for (i = 1; i <= q; i++) {
-        if (stp[i, 1] == "/" & substr(stp[i, 2], 1, 4) == "var(") {
-            x = substr(stp[i, 2], 5, strlen(stp[i, 2]) - 5)
-            if (substr(x, 1, 2) == "e.") {
-                x = substr(x, 3, .)
-            }
-            fac = fac, x
-        }
-    }
-    // an efa() block factor has no /var() column: its psi_ff is fixed at 1 and not
-    // posted (release C, Gate H; derivation @sec-esem-std ESS3(c)). It joins the
-    // factor list after the posted ones, with psi_ff = 1 set below as a constant.
-    // every block's factors, b1...bK in order (D12b)
-    blk = dwlsmv_m11_efa_allfac()
-    nb  = 0
-    for (k = 1; k <= cols(blk); k++) {
-        if (!anyof(fac, blk[k])) {
-            fac = fac, blk[k]
-            nb++
-        }
-    }
+    dwlsmv_m11_ptab(b, stp, ind, fac, nb, kind, r1, r2)
     nf = cols(fac)
-
-    // kind: 1 loading, 2 path, 3 psi, 4 threshold, 5 rescov; r1, r2 its row and column
-    kind = J(1, q, 0)
-    r1   = J(1, q, 0)
-    r2   = J(1, q, 0)
-    for (i = 1; i <= q; i++) {
-        eq = stp[i, 1]
-        nm = stp[i, 2]
-        if (eq == "/") {
-            kind[i] = 3
-            // a residual covariance among indicators, /cov(e.yc,e.yr) (ptype 10, D6):
-            // kind 5, r1 the row (later) and r2 the column (earlier) indicator
-            if (substr(nm, 1, 4) == "cov(") {
-                x = substr(nm, 5, strlen(nm) - 5)
-                y = subinstr(substr(x, strpos(x, ",") + 1, .), "e.", "")
-                x = subinstr(substr(x, 1, strpos(x, ",") - 1), "e.", "")
-                if (anyof(ind, x)) {
-                    kind[i] = 5
-                    r1[i]   = selectindex(ind :== y)
-                    r2[i]   = selectindex(ind :== x)
-                    continue
-                }
-            }
-            if (substr(nm, 1, 4) == "var(") {
-                x = subinstr(substr(nm, 5, strlen(nm) - 5), "e.", "")
-                y = x
-            }
-            else {
-                x = substr(nm, 5, strlen(nm) - 5)
-                y = substr(x, strpos(x, ",") + 1, .)
-                x = substr(x, 1, strpos(x, ",") - 1)
-                x = subinstr(x, "e.", "")
-                y = subinstr(y, "e.", "")
-            }
-            r1[i] = selectindex(fac :== x)
-            r2[i] = selectindex(fac :== y)
-        }
-        else if (substr(eq, 1, 1) == "/") {
-            kind[i] = 4
-        }
-        else if (anyof(ind, eq)) {
-            kind[i] = 1
-            r1[i] = selectindex(ind :== eq)
-            r2[i] = selectindex(fac :== nm)
-        }
-        else {
-            kind[i] = 2
-            r1[i] = selectindex(fac :== eq)
-            r2[i] = selectindex(fac :== nm)
-        }
-    }
-    if (anyof(kind, 0)) {
-        _error("dwlsmv: internal error, e(b) stripe not recognized")
-    }
 
     L = J(nI, nf, 0)
     B = J(nf, nf, 0)

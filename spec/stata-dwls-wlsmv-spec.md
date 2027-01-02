@@ -124,8 +124,8 @@ on SSC or in official Stata.
   validated on the listwise case. (Note: lavaan's own documented default for `missing` is
   listwise; pairwise presence is a WLS-specific option, not "the" default of either package —
   don't attribute it more broadly than that when this gets referenced later.)
-- Survey design corrections (clustering, weights): planned for v2 (decided by the user 2026-10-05;
-  until then `vce()` is refused, D10).
+- Survey design corrections: clustering is `vce(cluster id)`, Module 12, *Clustered data* (built 2026-12-30, in
+  0.11.0). Sampling weights and strata are planned for a later version (decided by the user 2026-10-05).
 - **Observed exogenous covariates in structural regressions** (e.g. `reg(F2 = F1 x)`) — v1
   supports structural regressions among factors only (Module 11). Estimating a path from an
   observed covariate to a factor requires that covariate's covariance with the factor's ordinal
@@ -189,7 +189,7 @@ estimator:
 | Γ construction | empirical, $\frac{1}{N}\sum_i \hat\psi_i\hat\psi_i'$ — **required**, not preferred: lavaan does the same, and an analytic plug-in would disagree at $O(N^{-1/2})$ (Section 4.5) |
 | Continuous variables | out of scope for v1 |
 | Groups | single |
-| Clustering / sampling weights | none |
+| Clustering / sampling weights | none in v1; one level of clusters by `vce(cluster id)` from 0.11.0 (Module 12, *Clustered data*); no weights |
 
 ## 4. Formal specification
 
@@ -1015,7 +1015,7 @@ block's free loadings are replaced in the parameter table:
   another point and leave other values outside the block.
 - **Check at the combined start.** rank(Δ), by `dwlsmv_numrank()`, must equal the number of free
   parameters. There is no second point here and no other start. The check is made at the vector the
-  optimizer starts from, so after Module 7's .7 for the paths of an item-anchored outside factor
+  optimizer starts from, so after Module 7's start for the paths of a one-item outside factor
   (`dwlsmv_hof_start()`) has been applied: check and fit both take it from `dwlsmv_fit_start()` (owner,
   2026-12-24, after the study, which did not apply the .7).
 - **Column order.** A block's columns are in the factor line's order, whatever the order inside `efa()`,
@@ -2226,6 +2226,9 @@ $N/(N-1)$ factor — and the expected-information bread $\Delta' W_D \Delta$ at 
 sign-canonicalized $\hat\theta$. $W_D = \operatorname{diag}(\Gamma)^{-1}$ is re-formed, never
 stored. `dwlsmv_acov(Delta, Gamma)` returns this quantity and nothing else.
 
+**With `vce(cluster)`** the Γ in the middle is $\hat\Gamma_J$ or $\hat\Gamma_C$ of Module 12, *Clustered data*, while $W_D$ still comes from
+$\hat\Gamma$: `dwlsmv_acov(Delta, Gamma, w)` takes the weights as an optional third argument. The divisor below does not change.
+
 **What e(V) is (decided 2026-09-23):**
 
 $$\boxed{e(V) = \operatorname{ACOV}(\hat\theta)/(N-1)}$$
@@ -2695,8 +2698,44 @@ along it (@sec-so-hof, Result SO7). B1's MD model fitted from the old start need
 iterations in Module 11's order, and failed in another (E-114). Evidence
 for this rule is SO7 and the start tests only; it is independent of the disturbance-variance band
 (gate B3b). Not covered: SO7.3(b) shows that the same ridge exists for ψ ≥ 0 when the factor's
-variance is fixed and its one item's loading is free. Every measured fit of that form converged,
-and extending the rule to it is not decided.
+variance is fixed and its one item's loading is free. Every measured fit of that form converged at the
+time. *This paragraph describes the code as built through 0.10.0; the next one replaces it.*
+
+**Start of a one-item outside factor's paths, from the data (owner, 2026-12-28; for 0.11.0; built 2026-12-29).**
+Derivation `spec/derivations/hof-start-sign.qmd` (HS1–HS8). It replaces the 0.7 above. A fixed +0.7 makes convergence depend on how the
+one item is coded (HS4), and with two such factors it is rank deficient (HS6).
+
+*Which factors.* A factor $G$ that, within a group, has exactly one λ row (item $y_0$) and two or more free outgoing β rows, and
+either a free ψ diagonal with that loading fixed, or a fixed ψ diagonal with that loading free (`metric(unitvariance)`, HS8).
+With both fixed, as when the item's reliability is known, the rule does not apply and Module 3's start stays (R: 1,439 of 1,440 fits converged).
+With both free, as in a later group whose loading is tied over groups under `metric(unitvariance)`, the rule applies too (owner, 2026-12-28), as 0.10.0's 0.7 did
+(`test_fit_hof_start.do`, h7).
+
+*The covariances.* $\hat c$ is the least-squares regression, without a constant, of $y_0$'s Stage 1 correlations with the other items on
+those items' loadings, one column for each other factor that has items.
+1. The loadings are those of the start, so an `efa()` block's are its factor solution's (§4.8). In a factor with a fixed nonzero loading on
+   item $m$, each free loading takes, for this regression only, the sign of its item's correlation with $m$ times the sign of $m$'s
+   loading. With several such items, $m$ is the first. No loading's own start changes.
+2. Items whose residual covariance with $y_0$ is free are left out.
+3. If the columns are linearly dependent, $\hat c_k=\sum_i\lambda_{ik}r_{0i}$.
+4. $\hat c$ is multiplied by the sign of $y_0$'s loading at the start.
+
+*One such factor.* Each free $\beta_{kG}$ starts at 0.7 with the sign of $\hat c_k$. The sign is used however small $\hat c_k$ is (owner). An exact
+0, or a factor $k$ without items, keeps +0.7.
+
+*Two or more that share two or more of the factors they predict: not covered (owner, 2026-12-28).* They keep the start of 0.10.0, 0.7 with a free ψ diagonal and
+Module 3's otherwise, so an `efa()` model of this kind with free ψ diagonals still stops with rc 3498. Even the best start tried converged in about half of the datasets
+(371 of 720, E-135).
+
+*Known limit: $y_0$ also loads on a factor that $G$ predicts (owner, 2026-12-29: left as is).* The regression then estimates $y_0$'s whole covariance with that factor, not $G$'s part of it, so
+that path's sign can be wrong. In an ad hoc R check (400 perturbed populations, ULS only) 39% had that sign wrong; 95% converged, against 59% from 0.7
+(E-135).
+
+*Several groups.* Each group uses its own correlations. A tied path takes the sign of the mean of its groups' $\hat c_k$ weighted by $N_g$. *With one 0/1 covariate,* the Stage 1 residual
+correlations take the place of the correlations. Both are tested on hand-built tables only (`test_fit_hof_start.do`, h7 and h8), with no fit; the grammar refuses a tied path today.
+
+*What does not change.* Module 3's defaults, `par.value` and its rank check. The rank check of an `efa()` block's start is still made at the vector
+the optimizer starts from. `dwlsmv_fit_start()` receives the Stage 1 result; no §5.1 signature changes.
 
 Before accepting a fitted $\hat\theta$, run an **admissibility check**: no negative residual
 variances, implied covariance matrices positive definite, factor correlations within $[-1, 1]$,
@@ -3055,6 +3094,11 @@ arrow direction), and a model ports exactly as sem reads it.
 
 **D2, the metric (decided 2026-10-04).** The option is `metric(marker | unitvariance)`, default
 `metric(marker)`.
+- **Short forms (decided 2026-12-31, owner).** The option can be shortened to `met()`, `marker` to `mark` and
+  `unitvariance` to `unit`; `met(unit)` is `metric(unitvariance)`. A value of fewer than four letters, or one that
+  is not the start of a value, is refused at rc 198 as any unknown value. The value is expanded right after parsing,
+  so the canonical text, the output and `e(metric)` carry the full name; `e(cmdline)` is what was typed. `met` cannot
+  be read as sem's `method()`, which is refused from `meth` on. The canonical form's `metric` line takes no short form.
 - **`metric(marker)` is sem's own normalisation**, the first-listed indicator (lavaan's and
   Mplus's default too). Module 11 adds nothing: it is what D1's translation emits.
 - **`metric(unitvariance)` applies only to factors the user did not normalise.** It never
@@ -3088,6 +3132,26 @@ arrow direction), and a model ports exactly as sem reads it.
   *0.10.0 (Release D, specified, not built):* the same with several blocks; a predicted block's
   factors are at unit **disturbance** variance (`var(e.F@1)`, ψ_ff = 1, O-a), and its total
   variances are derived (Module 12 *ESEM*, *Release D*).
+
+**Short forms (decided 2026-12-31, owner; for 0.11.0).** Options and some values can be typed short, as in Stata's own
+commands. The fewest letters accepted:
+
+| Where | Short forms |
+|---|---|
+| `dwlsmv` | `met()`, `gr()`, `inv()`, `eps()`, `rot()`, `rst()`, `stand`, `l()`, `thr`, `nothr`, `keep`, `mind`, `minc()`; in `vce()`: `cl`, `jack`, `nojack` |
+| values | `metric()`: `mark`, `unit`; `invariance()`: `conf`, `thr`, `met`, `scal` |
+| `efacompare` | `max()`, `eps()`, `rst()`, `keep`, `gr()`, `cut()`, `label()`, `labs()` |
+| `itemscreen` | `gr`, `label()`, `labs()` |
+| `estat reliability` | `estat rel`; `item()`, `tot`, `rev()`, `l()` |
+
+- `se`, `ci`, `sort`, `efa()`, `note()`, `name()` and `saving()` have no short form.
+- What is stored and displayed has the full name; only `e(cmdline)` is what was typed. A shorter or misspelled value is
+  refused by the option's own message.
+- `dwlsmv` passes options it does not know to sem, so a short form here takes precedence over sem's. None of these is a
+  short form of a sem option that means something else (compared with sem's help, Stata 18).
+- Allowing fewer letters later is harmless; requiring more breaks do-files. A new option must not start with a short
+  form listed here.
+- `tests/unit/test_short_options.do`; `metric()` in `test_dwlsmv.do` 3b and `test_dwlsmv_gaps.do` G17b.
 
 **D3, normalisations sem accepts (decided 2026-10-04).** Probed through translation and
 `dwls_identify()`:
@@ -3665,7 +3729,8 @@ Their display is checked with `e(converged)` set by hand (`test_dwlsmv_gaps.do` 
   `startvalues()`, `startgrouping()`, `noivstart`, `difficult`. Before this they reached
   `sem, noestimate` on the dummy data (D1) and changed nothing: probed 2026-10-05, each gave rc 0
   and the plain fit's `e(b)` and `e(V)`, so `vce(cluster id)` returned unclustered standard
-  errors without a word. `vce()`'s message says clustering and weights are planned for a later version (v2 internally). Options
+  errors without a word. **Changed 2026-12-30:** `vce(cluster id [, jackknife nojackknife])` is `dwlsmv`'s own (Module 12,
+  *Clustered data*); every other `vce()` stays refused, and the message says that sampling weights are planned for a later version. Options
   that change how sem reads the model (`covariance()`, `variance()`, `latent()`,
   `nocapslatent`, ...) still pass through; `nolog` passes and has no effect. Weights are already
   refused by Stata's `syntax` (rc 101).
@@ -4590,6 +4655,8 @@ $$M_1 = \big(P_1 - P_1 H (H'P_1H)^{-1} H' P_1\big)\, V_1$$
      `checkestimationsample` passes for every model.
   3. Identical `e(sample)` across the models.
   4. Same indicator set, same `keepbound`, same `metric`.
+     **With `vce(cluster)`** (2026-12-30): also refused when only one of the models has it, when the cluster
+     variables differ, or when only one used the jackknife (Module 12, *Clustered data*).
   5. Same indicator **order**. A difference is refused, with a message telling the user to
      write the paths in the same order; nothing is reordered.
 
@@ -5694,6 +5761,1165 @@ $$M_1 = \big(P_1 - P_1 H (H'P_1H)^{-1} H' P_1\big)\, V_1$$
     null directions are θ⁽²⁾'s, labelled a diagnostic and not a proof of nonidentification
     (owner, 2026-11-20; §4.8 *A second point before aborting*). Built 2026-11-20.
 
+#### Item screening and the network graph (0.11.0; drafted 2026-12-28, built 2026-12-29)
+
+A command run on a set of items **before any factor analysis**. It lists the pairs of items that overlap
+most and can draw the network behind the list. It names pairs to read. It gives no verdict and drops
+nothing. It is not exploratory graph analysis (EGA) and says so: it makes no groups of items and gives no
+number of dimensions.
+
+Mathematics: `@sec-screen` of the derivation (SC1 to SC11). Where the two overlap, the derivation wins.
+Reasons and evidence: E-132 and E-138 (2026-12-26 and
+2026-12-28).
+
+**How to read this section.** *Decided* marks a decision the owner made on that point. *Proposed* marks a choice made
+in drafting. The owner accepted these as a whole on 2026-12-28 (IS-5), so they hold for the build; the mark stays to
+show that they were not discussed one by one. The points put to the owner are listed at the end as IS-1 to IS-5, all
+settled.
+
+**What the study settled.** Part A was run before the build, as decided (owner, 2026-12-26 and 2026-12-28), and is
+in (2026-12-29; E-132, part A). It changes no default: by its frozen rule the overlap
+score leads the table, and the settings of the network and the levels .20, .25 and .30 stay as below. Its rule also
+called .30 usable as a cutoff, but .30 fails in short scales of strong items, so no level is called a cutoff and the
+help describes where .30 held up and where it did not *(decided, owner, 2026-12-29)*. What part B may still add is one
+column (*The table*, below).
+
+##### Syntax and scope
+
+    itemscreen varlist [if] [in] [, graph labels(string) labsize(#) note(string) name(string) saving(string)]
+
+- **Items.** At least 3 numeric variables, each observed with at least 2 categories in the sample.
+  Categories are recoded as in D9, so gaps in the codes do not matter. The limits on an item are those of
+  Module 1. *(Proposed.)*
+- **Sample.** `if` and `in`, then listwise deletion over the items, as everywhere in the package
+  (Section 3). $N$ is the listwise count, and it is the $N$ in EBIC. *(Proposed.)*
+- **Refused, rc 198, before anything is estimated:** fewer than 3 items, a duplicated item, a string
+  variable, an item with only one category in the sample (named), and a graph option without `graph`. An empty sample is rc 2000. Weights, `by`, `group()`,
+  covariates and `keepbound` are not in the syntax. *(Proposed.)*
+- **The settings of the network are fixed and are not options:** 100 penalties, smallest .1 of the
+  largest, EBIC with $\gamma=.5$. They are printed under the table and explained in the help. *(Proposed.)*
+  They were read from EGAnet 2.5.0, but they are `dwlsmv`'s own: a later change in EGAnet does not change
+  them (design note, *Review*, point 8).
+- `r()`-class. The caller's `e()`, data, sort order and random-number state are unchanged on every exit.
+
+##### What is computed
+
+| Step | Content | Source |
+|---|---|---|
+| 1 | $R$: the pairwise polychoric correlations of Stage 1, unit diagonal | Module 2 |
+| 2 | If $R$ is not positive definite: $\tilde R$, its smoothed version. Otherwise $\tilde R=R$ | SC11 |
+| 3 | The network at each of 100 penalties, from $\tilde R$ | SC1, SC4 |
+| 4 | The network with the smallest EBIC | SC5 |
+| 5 | Links $a_{jk}$ and overlap scores $\omega_{jk}$ of all pairs | Setting, SC6 |
+| 6 | For each listed pair: which item is more strongly tied to the rest | SC12 |
+
+**Step 1: correlations.**
+
+- They are the ones a `dwlsmv` fit on the same items and sample would use, equal to the correlations in Stage
+  1's `s` exactly, the one-empty-cell repair (Module 2, O6) included.
+- $\hat\Gamma$ is not needed and is not computed: its size grows with the square of the number of pairs. The
+  step therefore does not call `dwls_sample_stats()`.
+- **One set of rules for both.** The pair fit, the repair, the endpoint check and the sorting of the pairs now
+  stand inside `dwls_sample_stats()` (its steps 3a to 3c). They move, unchanged, into an internal routine
+  that both callers use, which returns each pair's correlation, status and kind. What is done with a refused
+  pair stays with the caller. They are not copied: a copy could drift from what a fit does. The signature and
+  every result of `dwls_sample_stats()` stay as they are. *(Proposed.)*
+- **Pairs without an interior estimate** *(decided, owner, 2026-12-28; IS-2)*. A model fit refuses these pairs. The screen
+  must not, because extreme near-duplicates are what it looks for.
+
+| Pair | Enters $R$ as | In the output |
+|---|---|---|
+| Estimate reaches the bound (status 2) | $\pm B$, $B=.999$ | listed first, "at the bound" |
+| Binary, two empty cells on a diagonal | $\pm B$, sign of the filled diagonal | the same |
+| Repaired, but $\lvert\hat\rho^+\rvert\ge B$ | $\pm B$, sign of $\hat\rho^+$ | the same |
+| No usable estimate (statuses 3, 4, 5, 7, 8, and 6 where Module 2 does not accept it) | cannot enter | stop, rc 3498, naming every such pair |
+
+  This holds for the screen only. What a fit accepts is unchanged.
+
+**Step 2: smoothing** *(decided 2026-12-28)*.
+
+- The rule is `Matrix::nearPD(corr = TRUE)`'s, which EGAnet uses, with its constants (SC11(c)): eigenvalues
+  up to $10^{-6}$ of the largest are cut, the loop stops at a relative change of $10^{-7}$ or after 100
+  steps, and eigenvalues are raised to at least $10^{-8}$ of the largest at the end.
+- It applies when the smallest eigenvalue of $R$ is at most $2.2\times10^{-16}$ (`epsilon(1)`).
+- It serves the screen only. Estimation never uses a smoothed matrix.
+- Reaching 100 steps is not an error: the result is positive definite in any case (SC11(d)). It is
+  returned in `r(smooth_steps)`.
+
+**Step 3: the networks.**
+
+- With $m=\max_{j\ne k}\lvert\tilde r_{jk}\rvert$, the penalties are $\lambda_i=m\,(.1)^{(i-1)/99}$, $i=1,\dots,100$.
+  $\lambda_1$ is $m$ itself and not $\exp(\log m)$ (SC5(b)). The diagonal is not penalised.
+- The routine is SC4's, started at each level from the solution of the level before. *(As built, 2026-12-29.)* A
+  column's lasso is solved exactly on its support, with a coordinate pass only when the support is not yet right.
+  After each sweep, Newton steps settle the values of the links with their signs held (SC4, *Finishing a level*).
+  Neither changes the network: the certificate below judges the result. Without the Newton steps the sweeps
+  exceeded 400 on ordinary strong scales (20 items at loadings of .95, 30 at .90), and the command would have stopped.
+- A level is accepted on its certificate, $\delta\le10^{-8}$ (SC3), never on the change between sweeps. By SC3
+  every link is then within $2.1\times10^{-8}$ of the exact one. *(Proposed.)*
+- At most 400 sweeps per level. After step 2 every level has a solution (SC2(a)), so a level that ends without a
+  certificate is a numerical failure. The command then stops, rc 3498, naming the level. It does not leave the
+  level out: the choice in step 4 would no longer be the smallest EBIC of the 100, and if many levels failed,
+  a network without links could look like a clean result. *(Proposed.)* This should be rare: in R no level failed
+  in 60 smoothed matrices with eigenvalues down to -.52 (28 sweeps at most), nor in the review's 20 (36). With the
+  Newton steps, at most 3 sweeps were needed in R on scales of 20 to 60 items with loadings up to .98.
+- $m=0$ (every correlation exactly 0): no network is fitted, all links and scores are 0, and all items are
+  without links. `r(lambda)`, `r(level)`, `r(gamma)`, `r(ebic)` and `r(delta)` are then missing.
+
+**Step 4: the choice.**
+
+- $\text{EBIC}=-N\,(\log\det\hat K-\operatorname{tr}(\tilde R\hat K))+q\log N+4\gamma q\log p$, with $q$ the number of
+  pairs with a link. The smallest value is chosen. In an exact tie the larger penalty is taken.
+- $\gamma=.5$. If an item then has no link, $\gamma=.25$, and then $\gamma=0$. If an item still has none, that
+  network is kept and a note names the item *(decided 2026-12-28)*. No refit is needed: the networks are
+  the same at every $\gamma$.
+
+**Step 5: scores.** SC6's $\omega$, with $0\le\omega<1$. Reverse-scored items need no recoding first: reversing an
+item changes no score (SC6(b), SC11(f)).
+
+**Step 6: the item more strongly tied to the rest** *(column decided, owner, 2026-12-29, after part B of the study; the
+details below are those of the rule that was tested, E-132, part B's preregistration, section 3; built 2026-12-30)*. For each listed pair $(a,b)$:
+
+1. *The rest* $T$: all items except $a$, $b$ and their companions. A companion is at the bound (`r(Rstatus)` 2) with $a$
+   or $b$, or has an unrounded overlap score of .25 or more with either.
+2. $P$: Pearson correlations of the recoded categories $0,\dots,K-1$ in the listwise sample, accumulated with
+   `quadcross()`. Not the polychoric $R$: the rule must count a skewed or coarse item for less (SC12(b)).
+3. $R_a$, $R_b$: the multiple correlation of each item with $T$. If the correlation matrix of an item with $T$ has a
+   smallest eigenvalue of at most `epsilon(1)`, that matrix is smoothed first with step 2's routine, separately for $a$ and $b$. *(As built:)* also when it has
+   no Cholesky factor. With two identical items in the rest the smallest eigenvalue is rounding and can lie just above
+   the limit without a factor (13 of 3,000 sets in R); SC12(g) asks for smoothing whenever the matrix is not positive definite.
+4. $z=\sqrt N(\operatorname{atanh}R_a-\operatorname{atanh}R_b)$. Item $a$ is named if $z>1.5$, $b$ if $z<-1.5$. Otherwise
+   the pair is "about equal". Two cases come before these comparisons: if $T$ is empty or $z$ is missing, the pair is
+   "about equal" (in Mata `z > 1.5` is true for a missing $z$); if exactly one of $R_a$, $R_b$ is 1, that item is named,
+   as in the study's routine (`atanh(1)` is missing in Mata).
+
+- The limit 1.5 and the .25 for companions are the study's and are not options. The limit is not a test (SC12(f)).
+- In a group of three or more similar items the rule is applied to each listed pair as it stands.
+- If $m=0$ no pair is listed and the step is skipped.
+
+##### The table
+
+*Decided (2026-12-26 and 2026-12-28):* the overlap score leads, with the plain correlation beside it.
+There are three levels and no verdict. Partial correlations are not shown. The neutral level names are the design
+note's *(proposed)*.
+
+| Level | Overlap score |
+|---|---|
+| High overlap | .30 or more |
+| Moderate overlap | .25 up to .30 |
+| Some overlap | .20 up to .25 |
+
+- Levels are assigned from unrounded scores; a score exactly at a limit belongs to the higher level. Scores
+  and correlations are shown with three decimals. *(Proposed.)*
+- The numbers are right-aligned with the end of their column heads. *(Decided, owner, 2026-12-29.)*
+- Every pair at .20 or more is listed, sorted by score, highest first. Ties go by the order of the items.
+  *(Proposed.)*
+- Pairs at the bound come first, under their own heading and whatever their score. Several go
+  by the order of the items. They are not repeated below. *(Decided, owner, 2026-12-28; IS-2.)*
+- Names longer than 24 characters are abbreviated with `abbrev()`; `r(items)` has them in full. *(Proposed.)*
+- If no pair reaches .20, one line says so and gives the highest score and its pair. *(Proposed.)*
+- **The correlation is always Stage 1's, also when the matrix was smoothed** *(decided 2026-12-28)*.
+- **No item of a pair is suggested for keeping or dropping.** The last column, *More strongly tied to the rest*, describes
+  the two: it names one item or says "(about equal)" *(decided, owner, 2026-12-28 and 2026-12-29)*. There is one rule, stated
+  in the output, and no option for EGAnet's *(decided 2026-12-26)*. Part B tested the rule as step 6 has it, on built-in
+  pairs within one factor. With $N$ of 500 or 2,000 and pairs that differ only in loading (.80 or .70 against .60), it named the
+  weaker item in at most 0.2%. An item that also belongs to a second factor is the exception: it was named in 81% to 92%
+  although it was the weaker one on its own scale (E-132, part B).
+- The column is left-aligned, being text. It has 20 columns, so the named item is abbreviated to 20 characters, not 24; if both items have the same short form, it says "(the first)" or "(the second)".
+  When no pair is listed, neither the column nor its paragraph is printed. *(Proposed; as built.)*
+
+Layout, with figures from the design note's example (14 items, N = 1000). The scores are the ones EGAnet
+gave there, and the steps above, run in R on the same data, gave the same three decimals and these
+correlations:
+
+    Item screening: overlap between pairs of items         Number of obs   = 1,000
+                                                           Number of items =    14
+    ------------------------------------------------------------------------------
+                                                              More strongly
+    Pair                         Overlap score   Correlation  tied to the rest
+    ------------------------------------------------------------------------------
+    High overlap (.30 or more)
+      q1 - q13                            .466          .733  q1
+    Moderate overlap (.25 up to .30)
+      q6 - q7                             .273          .625  q7
+      q6 - q11                            .261          .608  q11
+    Some overlap (.20 up to .25)
+      q7 - q11                            .240          .673  q7
+    ------------------------------------------------------------------------------
+    A high score can mean similar wording. It can also mean two very strong items,
+    a short scale, or two items that form a factor of their own. The scores cannot
+    tell these apart, so read the items before deciding. Many pairs at one level
+    point to the scale. One pair far above the rest points to its two items.
+
+    Last column: the item that the other items predict better. It often measures
+    the scale better. What the other item does not share may be content of its own
+    or noise, so read both before choosing. See the help for lists with several
+    scales.
+
+The last column was computed in R from the same data by the study's routine; the built command must give the same names.
+
+The first paragraph under the table is always printed, the second whenever a pair is listed. The second one's wording is
+*proposed* and is the owner's to settle; that it asks users to read both items and names both readings of the other item is *decided (2026-12-28)*. That the first names two-item factors is *decided (2026-12-28)*;
+the rest follows the design note, and the wording is *proposed*. A final line gives the settings: the chosen
+penalty, $\gamma$ and $N$.
+
+**Notes,** in this order, each only when it applies. The wording is *proposed*, the content of the second and
+third is *decided*:
+
+1. *Pairs at the bound:* "The correlation of these pairs is at or beyond ±.999, so it has no exact estimate.
+   ±.999 was used. A model with both items will be refused, or needs keepbound.
+   Such a pair can hide weaker ones: run the screen again without one of the two items."
+2. *Smoothing:* "The correlation matrix is not positive definite (smallest eigenvalue -.043). It was
+   smoothed for this screening. The overlap scores come from the smoothed matrix; the correlations shown are
+   the original ones."
+3. *Items without links,* shown as a warning: "q9 has no links in the network. Its overlap scores are all 0." With
+   `graph` it goes on: "It was removed from the graph." The removal and the warning are *decided (owner, 2026-12-28)*.
+4. *Repaired pairs:* named, with a pointer to the help (Module 2, O6).
+5. *Observations dropped* for missing values, as a count.
+
+In note 1 the sentence on `keepbound` depends on the pair: `keepbound` admits only a status-2 pair that is not an
+empty-cell 2×2 pair. For the others the note says that a model with both items will be refused.
+
+##### Returned results
+
+| Result | Content |
+|---|---|
+| `r(N)`, `r(p)`, `r(N_missing)` | observations used, items, observations dropped for missing values |
+| `r(n_high)`, `r(n_moderate)`, `r(n_some)`, `r(n_bound)` | pairs per level; pairs at the bound, which count in no level |
+| `r(lambda)`, `r(level)`, `r(gamma)`, `r(ebic)` | chosen penalty, its number (1 to 100), $\gamma$ used, EBIC |
+| `r(delta)` | certificate of the chosen network |
+| `r(eigmin)`, `r(smoothed)`, `r(smooth_steps)` | smallest eigenvalue of $R$ before smoothing; 0 or 1; steps, 0 if not smoothed |
+| `r(R)`, `r(Rstatus)` | the original correlations and their status, as in `efacompare`: 0 ordinary, 1 repaired, 2 at $\pm B$ |
+| `r(R_smooth)` | the smoothed matrix, only when smoothing happened *(decided 2026-12-28)* |
+| `r(links)` | the links $a_{jk}$, $p\times p$, diagonal 0 *(decided 2026-12-28)* |
+| `r(overlap)` | the overlap scores, $p\times p$, diagonal 0 |
+| `r(pairs)` | the listed pairs in the order shown: the numbers of the two items, score, correlation, level (3 high, 2 moderate, 1 some, 0 below .20), at the bound (0/1), and the number of the item more strongly tied to the rest, 0 for about equal (the seven columns `item1 item2 overlap corr level bound tied`) |
+| `r(items)`, `r(unlinked)` | item names in order; items without links |
+
+Matrices are named by the items and exactly symmetric. `r(pairs)` is absent when no pair is listed. Except
+for `r(R_smooth)`, `r(links)` and the content of `r(R)`, this list is *proposed*. `r(links)` is documented as
+"the links of the network"; the help says that they are partial correlations after shrinkage.
+
+##### The graph
+
+*Decided (2026-12-28):* the graph is an option of this command, off by default, and has no colors for
+groups. `efacompare` gets the colored graph. That needs its own section here before it is built (a list of
+$m$ to draw, the loadings behind the colors, $N$ on every graph, a rule for an $m$ that fails; design note,
+*To settle in a build*). The two commands share the network and drawing routines.
+
+- **Content.** A circle per item with its label inside, and a line per link. Thicker means stronger. Negative
+  links are dashed and in another color.
+- **Items without links are left out of the graph,** and note 3 in the output window names them *(decided, owner,
+  2026-12-28)*. This concerns the graph only: they stay in the network, the counts, `r(links)`, `r(overlap)`, `r(R)`
+  and `r(items)`, and `r(unlinked)` lists them. The graph itself carries no text about them *(decided, owner,
+  2026-12-28)*. "Without links" is judged on the unrounded links, as in
+  `r(unlinked)`. If no item has a link, no graph is drawn and a warning says so; this is not an error, and the
+  table and results are given as usual *(proposed)*.
+- **Line width** has a fixed scale, the same for every graph, stated in the output window and the help, so that graphs can be
+  compared. Eighteen steps of .05 in $\lvert a\rvert$, the widest for .85 and above *(decided, owner, 2026-12-28)*.
+  With the smallest penalty a tenth of the largest correlation, no link above .90 was found in a numerical search with
+  3, 4 and 6 items; this is not a proof, and longer scales were not searched. In an 8-item scale with loadings .70, a
+  pair correlating .80 has a link of .58 and one correlating .95 a link of .79
+  (E-132), so the draft's top of .55 would have drawn both alike. Whether the
+  widest lines look right is judged in Stata.
+- **No fixed text on the graph** *(decided, owner, 2026-12-28)*. With `graph`, the output window gives the width
+  scale and says: "A thick line can mean similar wording or two very strong items. Position is only layout." $N$ is
+  in the table's header. The help says the same and suggests the scale and $N$ for a figure caption. `note()` is
+  `twoway`'s: it puts the user's own text under the graph, and without it there is none.
+- **Labels** are the variable names. `labels()` takes one short word or quoted phrase per item, in the order of the
+  items; another number of labels is rc 198. Items left out of the graph count too, since which ones these are is not
+  known beforehand *(proposed)*. `labsize()` sets the text size in points. `name()` and
+  `saving()` are `twoway`'s.
+- **No table of links.** The design note wanted the strongest links beside the graph as a check on the eye.
+  Partial correlations are not shown (above), so the overlap table takes that place, and `r(links)` has the
+  values. *(Decided, owner, 2026-12-28; IS-4.)*
+- **Layout** *(proposed)*: that of the trial (`stata-trial/network_trial.do`, `nl_layout`), a force-directed
+  layout with 60 random starts that keeps the start whose links pass farthest from other circles, with four
+  changes:
+  1. *Orientation.* The turned layout has two free signs. Each axis is reflected so that the item with the
+     largest absolute coordinate on it, the first such item in a tie, is on the positive side.
+  2. *Rounding.* The links are rounded to 4 decimals for the layout only, so that differences in the last digits
+     between machines do not reach it.
+  3. *Clearance* counts the circle's radius. If a link still passes behind a circle, a note in the output window
+     says so and names the link and the item, up to three of them.
+  4. *Groups cut off from each other.* Items without links are gone by now, but two or more groups can remain with
+     no link between them. The trial's layout only pushes these apart, so they drift off and each is squeezed
+     together (the review saw it with an unlinked item: the 12 linked ones took .07 of a width of 2). When the
+     drawn items are not one connected group by the rounded links, every item is also pulled to the center with a
+     force of 2 times its distance from it. In R two such groups then took about .8 of 2 each. *Chosen after
+     trying 0, .1, .3, 1 and 2.* Otherwise the graph is drawn as in the trial.
+
+  The seed is fixed and the caller's random-number state is restored.
+- **Size of the circles.** By the number of items; smaller, by up to half, when two circles would overlap, as can happen when one
+  weakly linked item lies far from the rest *(decided, owner, 2026-12-30, with the colored graph)*. Other graphs are unchanged.
+- **What is promised about the layout.** The same data give the same layout on one machine at the same number
+  of processors. At another number of processors it should be the same, since rounding the links removes nearly
+  all such differences, and the tests look for it. Across machines and Stata versions the links and scores agree, but the positions may differ;
+  the help says so.
+- It must run on Stata 16. The trial did, for 13, 14 and 30 items (2026-12-26).
+
+##### Help file
+
+It must say, in plain words:
+
+- what a high score can mean, with short scales, very strong items and two-item factors each explained
+  (SC7, SC8, SC10(g)), and that no cutoff separates redundancy from strength;
+- **what a score of .30 means, with its limits** *(content and wording decided, owner, 2026-12-29)*: "The three
+  levels are labels, not cutoffs. In simulations with six or more items per factor, scores of .30 or more were rare for
+  pairs that were not built to be redundant, and nearly all pairs built to correlate .70 reached .30. About four in ten
+  pairs correlating .60 did, and pairs within a group of three similar items reached it less often. With only three or
+  four items per factor, ordinary pairs reached .30 more often, and with three very strong items per factor most of
+  them did. Two unusually strong items can reach it as well. So compare a pair with the rest of the list, and read the
+  items." Behind it (E-132, part A; deciding cells, N = 500
+  and 2000, unless stated), with six or more items per factor: at least one such ordinary pair in at most 6% of clean
+  datasets; pairs listed at .70 99%, at .60 38% (23% to 58% by cell); pairs of a group of three 66% and 17%.
+  With three items per factor loading .85, about 6 to 7 of the 9 pairs within factors. Two items of .90 among items of
+  .60: listed in 41% to 100% of clean datasets;
+- on short factors, in these words *(decided, owner, 2026-12-28; the help file only, the paragraph under the table
+  stays as it is)*: "Items on a factor with only three or four items can be listed simply because the factor is short.
+  If the factor is well established, being listed is not by itself a reason to drop an item. Read the items: very high
+  loadings can themselves be a sign of overlapping content." (Population overlap without a penalty, factors correlated
+  .5: .254 and .202 for three and four items at loadings of .70, .359 and .265 at .85; at the smallest penalty .243,
+  .194, .336 and .252. E-132, three-item factors);
+- **what the last column means** *(content decided, owner, 2026-12-28 and 2026-12-29; wording proposed)*: "The last
+  column names the item whose answers the other items on the list predict better. It describes; it does not advise. In
+  simulations of pairs within one scale, when an item was named and one of the two gave the more accurate scale, it was almost always that one. Three cautions. If your list covers several scales, the named item may
+  also belong to a second scale; running one scale at a time avoids this. If most people endorse one item of the pair but few
+  endorse the other, the column can name the weaker one, because it favors the item whose answers are distributed like the
+  rest of the list. So compare the two items' frequencies. In worked examples with two yes/no items of equal strength, the
+  endorsement rates had to be about 30 to 55 percentage points apart with 500 people, and 20 to 50 with 2,000. With five
+  categories scored 1 to 5, the means had to be about 2 to 2.7 points apart, on opposite sides of the middle. And "(about equal)" means that no difference was clear,
+  or that no other items were left to compare with, not that the items are interchangeable; it is common when the sample is not large. With very few
+  observations, fewer than about 3 for each item on the list, the column says little: a name can then be chance. Pairs of items from different scales were not tested. Keeping the named item improves the
+  scale only a little, so wording and content should decide." Behind it: E-132, part B, and
+  SC12(b) and (d);
+- that a negative link can cancel shared neighbors, so that a linked pair can have a low score (SC6(c)); such a
+  link shows in the graph and in `r(links)`;
+- that a pair at the bound can hide weaker pairs, and why: the smallest penalty is a tenth of the largest
+  correlation, so it rises for all items; and therefore to run the screen again without one of the two items
+  *(decided, owner, 2026-12-28)*;
+- that an item without links is left out of the graph, and that this says nothing against the item;
+- that a flagged pair is a reason to read the items, not to drop one; how to follow up with a residual
+  covariance in an `efa()` model; and that `difftest` refuses `efa()` fits (design note, *Proposed design*);
+- that this is not EGA, and what EGA adds;
+- **where it differs from `UVA()` in EGAnet 2.5.0** *(the point on 7 categories: decided, owner, 2026-12-28)*: level names; the .5 added to one empty cell of a binary
+  pair; listwise deletion; polychoric correlations at any number of categories, where EGAnet by default treats an
+  item with more than 7 categories as continuous (confirmed in 2.5.0 for `auto.correlate()` and `UVA()`; `EGA()` and mixed item sets not tried);
+  pairs at the bound; no suggestion of an item to drop, and a last column that is not `UVA()`'s rule: for a pair on its own `UVA()` keeps the item that overlaps less with the others, which is a different aim. And where it does not differ:
+  the smoothing, the penalties, EBIC and the score;
+- how to reproduce the network in R from `r(R_smooth)`, or `r(R)` when nothing was smoothed.
+
+##### Routines
+
+Below the locked boundary, one file each. The names are *proposed*. No struct field is added and no locked
+signature changes.
+
+| Routine | Purpose |
+|---|---|
+| `dwlsmv_scr_corr` | Step 1: $R$ and the pair statuses, from Module 2's pairwise routines |
+| `dwlsmv_nearcorr` | Step 2: SC11(b)'s one-vector form of `nearPD`, with its steps |
+| `dwlsmv_glasso` | One network at one penalty from a given start (SC4), stopped on its certificate |
+| `dwlsmv_glasso_delta` | The certificate δ of any $(K, R, \lambda)$ (SC3). Kept apart from the solver, so that a test can call it on another program's result |
+| `dwlsmv_netpath` | Steps 3 and 4: penalties, EBIC, the choice, γ |
+| `dwlsmv_overlap` | Step 5: links and scores from $K$ |
+| `dwlsmv_scr_level` | The level of a score, and `r(pairs)` in the table's order |
+| `dwlsmv_scr_run` | Steps 1 to 6 for the command, and its returned matrices |
+| `dwlsmv_ss_pairs` | The pair rules moved out of `dwls_sample_stats()` (step 1), in the same file |
+| `dwlsmv_scr_tied` | Step 6: for the listed pairs, $R_a$, $R_b$, $z$ and the item named; also the Pearson correlations |
+| `dwlsmv_netlayout`, `dwlsmv_netdraw` | The graph |
+
+##### Checks
+
+Each layer has its own deciding check. A pass at one is not evidence for another.
+
+| Layer | Comparator | Deciding check |
+|---|---|---|
+| Correlations | Stage 1's `s` | equal, exactly *(decided, owner, 2026-12-28)*. Also within $10^{-14}$ of `efacompare`'s `r(R)`, which is rebuilt from a fit and carries rounding; that is the tolerance `test_efacompare.do` already uses |
+| Smoothing | `Matrix::nearPD`, recorded values | $10^{-10}$ per element and the same number of steps. *Chosen after measuring:* the R version agreed to 5e-14 |
+| Network | base R's routine of `@sec-screen`, recorded with its certificates | every link within the sum of the two bounds $2\delta/(1-\delta)$ (SC3); no tolerance is chosen |
+| Choice | the same reference | same level and same γ, compared **before** any link (SC5(e)) |
+| Scores | the same reference | within SC6(d)'s bound |
+| More strongly tied | the study's R routine (`part-b/rules_b.R`, *observed*), recorded | $z$ within a bound from the precision of $P$ and of the scores that decide the companions, set in the build before the comparison; then the same item named. Cases on each side of 1.5 and of .25, an empty rest, a rest that holds two identical items (not an item that is an exact sum of the rest: rounding decides there), a missing $z$, a companion at the bound, a reversed item. *As built:* `gen_itemscreen_tied.R` states the bound; `test_itemscreen_tied.do` |
+| Whole command | EGAnet 2.5.0's network and `UVA()` scores from the same `r(R)`, smoothed where needed, recorded | same level, then scores within $10^{-4}$: EGAnet's solver has a loose stopping rule and gives no bound. *Chosen after measuring:* the design note's R check agreed to 3e-5 |
+
+- **Fixtures** come from one new generator with its own manifest: base R for the reference, and EGAnet 2.5.0 for
+  the last row, which needs a machine that has it. Tests call neither. The EGAnet reference stays apart from the
+  base-R one, so that a missing package never blocks the first five rows.
+- **Cases:** several correlated factors with nothing redundant; a near-duplicate pair; a three-item cluster; a
+  matrix that needs smoothing (binary, small $N$); a pair at the bound; a binary pair with two empty cells on
+  a diagonal; a one-empty-cell pair; reverse-scored items; an item without links; no pair at .20; 3 items.
+- **Contracts:** each refusal by its exact return code; $\lambda_1$ equal to $m$ exactly; reversing items changes no
+  score beyond the bounds; levels at exactly .20, .25 and .30, tested on constructed scores; a pair at the
+  bound never listed twice; `r(R_smooth)` absent when nothing was smoothed; `e()`, data, sort order and
+  random-number state unchanged, on error exits too; the stop for a level without a certificate, forced
+  through a cap on the sweeps; an item with one category; every correlation 0; `dwls_sample_stats()` unchanged by
+  the move of its pair rules, bit for bit on the existing fixtures.
+- **Graph:** the layout repeats at one and at several processors; one unlinked item and several, each absent from
+  the graph and named in the warning, with the rest drawn exactly as when the layout is given the linked items alone;
+  no item with a link, no graph and rc 0; a single linked pair; two unconnected groups, each taking at least a
+  third of the width; both reflections; the clearance note in the
+  output window on a constructed case; no text but the labels on the graph without `note()`. How the graph looks is judged by the owner.
+- **Time** is reported for 20, 40 and 60 items and is not a gate.
+- `tests/mata_allowlist.txt` and the Stata 16 milestone as for any module.
+
+##### Points put to the owner (all settled 2026-12-28)
+
+- **IS-1. Names.** *Decided (owner, 2026-12-28):* the command `itemscreen`, the options `graph`, `labels()` and
+  `labsize()`, and the result `r(R_smooth)`. **To check:** the command name against Stata's own commands
+  and SSC, on a machine with Stata. *Done (2026-12-29, Stata 18):* `which`, `net search` and `ssc describe` find no
+  `itemscreen`.
+- **IS-2. Pairs at the bound.** *Decided (owner, 2026-12-28):* the screen uses ±.999 for them and lists them first, also for two binary
+  items that agree perfectly, which `keepbound` does not admit. The choice not taken was to stop, as a fit does, and
+  name the pairs. The results on the network hold for any $R$ with a unit diagonal, but
+  the derivation does not study pairs at the bound. In a small check (80 datasets, an exact copy of a binary item)
+  the pair always came first, and the other items' scores were on average as accurate as without the copy. **It
+  can hide weaker pairs:** at N = 1000, .85 other pairs per dataset fell below .20 (6.8 listed without the copy, 6.0
+  with it), and about a third of those are at .20 or more in the population. At N = 300 there was no net change. The
+  cause is the higher penalty. Note 1 therefore asks for a second run without one of the two items
+  (E-132).
+- **IS-3. Figures for the two items of a pair.** The design note wanted them side by side in any case: links to the
+  rest, largest other overlap, share of missing answers, share in the most used category. *Decided (owner,
+  2026-12-28):* leave them out until the study has tested a rule, since the first two are the untested rule in numbers. They
+  can be added later. What part B tested instead is a description in one column, *More strongly tied to the rest*, not these
+  figures and not a suggestion of which item to keep (*The table*, above; owner, 2026-12-28). *The column is added (owner, 2026-12-29);* the figures stay out.
+- **IS-4. No table of links beside the graph,** as described above. *Decided (owner, 2026-12-28).*
+- **IS-5. The items marked *proposed*,** as a whole. *Accepted (owner, 2026-12-28).* Part A changed none of the
+  defaults (2026-12-29).
+
+- **IS-6. Two items whose answers are distributed very differently.** *Decided (owner, 2026-12-30): built as drafted, with the caution in the help.* The derivation found that the last
+  column can then name the weaker item (SC12(b)): with all other items rarely endorsed, a binary item with a loading
+  of .80 that most people endorse loses to a rarely endorsed twin with .70, although the first gives the better scale. Part B did not test such
+  pairs. How different the answers must be was then calculated, not simulated (E-132, part B): with $a$
+  and $b$ yes/no items of equal loading, 19 to 57 points apart in the cases where it happens at $N$ of 500 or 2,000, and
+  more if $a$ is the stronger item. It does not happen at those sizes when the rest is endorsed by about half, or spread from 20% to 80%. A version that
+  names no item for such pairs would be a new rule and need its own test.
+
+**Not in this section:** the colored graph of `efacompare` (next section), full EGA, groups, covariates, continuous items, and
+pairwise deletion.
+
+#### The colored graph of `efacompare` (0.11.0; accepted 2026-12-30)
+
+`efacompare` draws `itemscreen`'s network once per number of factors named by the user, with each item colored by the
+factors it loads on. It shows how the factor solutions line up with the links. It is not EGA and does not choose $m$: the
+links are the same in every panel, only the colors change. Everything in this section is decided: the owner accepted
+EG-1 to EG-7 as recommended on 2026-12-30, unless another date is given. Mockup: E-136.
+
+##### Syntax
+
+`efacompare varlist [if] [in] [, ... graph(numlist) cutoff(#) labels() labsize() note() name() saving()]`
+
+- **The user names the $m$ to draw** *(decided, owner, 2026-12-26)*: `graph(2 3)`. Panels stand side by side, lowest $m$ first,
+  items in the same place in each, none marked as best *(decided, owner, 2026-12-26)*. There is no default list. A
+  number that is repeated, not an integer, below 1 or above the largest $m$ fitted is rc 198, before anything is fitted.
+- `cutoff(#)`, above 0 and below 1, default .30. `labels()`, `labsize()`, `note()`, `name()` and
+  `saving()` are as in `itemscreen`. Each of the six without `graph()` is rc 198.
+- Without `graph()` the command's output and results are unchanged, and no network is computed.
+
+##### The network
+
+Steps 1 to 5 of *Item screening*, by the same routine on the same sample, so links and positions are those of
+`itemscreen, graph` for the same items, sample and labels. It is computed before the first fit: a network that cannot be solved then stops the
+command (rc 3498) before the slow part. If the matrix was smoothed, a note says so; the fits use the original
+correlations. Items without links are left out of every panel and named in the output window, as in `itemscreen`.
+
+##### The colors
+
+- **Which loadings.** The rotated pattern loadings of each fit, `e(Lambda_b1)`.
+- **An item takes the color of every factor on which its absolute loading is at least `cutoff()`,** compared unrounded. With two or more
+  such factors the circle is divided among them in proportion to their absolute loadings: .7 and .3 give 70% and 30% *(decided, owner,
+  2026-12-31; until then equal parts)*. Loadings below the cutoff have no part in it, so .7 and .29 give one color. The parts start at the top and go
+  counterclockwise in the order of the letters. The split shows the balance between factors, not the size of the loadings (.6 and .6 look like
+  .4 and .4), and not their signs (.7 and -.3 look like .7 and .3); the help and the output window say so and name `r(loadings_#)`, which has the signs. (The trial colored at most two.)
+- **An item below the cutoff on every factor stays gray and has no letter**. The mockup of
+  2026-12-26 gave it the color of its largest loading, which suggests that it belongs to that factor.
+- **Letters.** Each color has a letter, shown under the label (`A`, `AB`, `ABC`; no plus signs, since a plus could be read as the sign of a loading *(decided, owner, 2026-12-31)*), so that the graph can be read without
+  color. There are eight colors; from the ninth factor on they repeat and the letter tells them apart.
+- **A factor keeps its color from one panel to the next**. In the first panel drawn, `F1` is A, `F2` is B, and so
+  on. For each later panel the factors are matched to those of the panel before by the absolute congruence of
+  their loadings, $\lvert\sum_j\lambda_{jk}\lambda_{jl}\rvert / \sqrt{\sum_j\lambda_{jk}^2\sum_j\lambda_{jl}^2}$, over all items: the
+  largest value is matched first, then the largest among the factors left (a tie goes to the lower factor number of the later
+  panel, then of the earlier one). A factor left over gets the next free letter. The match is a display rule, not a claim that two factors are
+  the same. The output window prints which factor each letter is, since `dwlsmv` numbers them anew at each $m$.
+
+##### The panels
+
+- **One $m$ drawn: the graph without colors stands beside it. Several: only the colored panels**. A single colored graph
+  leads the eye. `itemscreen, graph` gives the uncolored one at any time, with the items in the same places.
+- **An $m$ that failed** (status 2, 3 or 4) has no panel, and the output window says which and why. The rule for one $m$ counts the panels that remain. If none remains, no
+  graph is drawn and a warning says so; this is not an error.
+- **A fit with a communality above 1** (`comm1` = 1) is drawn, and the output window names it.
+- **Text on the graph:** the labels, the letters, a title over each panel (`EFA: 2 factors`, `No colors`; `EFA:` *(decided, owner, 2027-01-01)*, because readers who know EGA expect the colors to be clusters of the network), and the user's `note()`. Nothing else, as decided for `itemscreen` (owner, 2026-12-28).
+- **The output window** gives the width scale as for `itemscreen`, the cutoff, what the letters stand for, and: "The
+  colors come from the loadings of each factor solution. The links are the same for every number of factors, and the network was not used to choose
+  one." $N$ is in the table's header.
+- Steps of width, dashes, layout and the note on links behind a circle are `itemscreen`'s. A panel is 6 inches wide where `itemscreen`'s graph is 9
+  (less if the whole would be over 20 inches high), and lines and text shrink with it, so a link looks the same relative to the circles. By
+  default labels are at least 5 points and letters at least 4 *(as built)*.
+- **A graph that cannot be drawn or saved** for a reason found only after the fits (a wrong option inside `note()`, say) gives its error message, and
+  the command ends normally with the table and all results *(decided, owner, 2026-12-30; the fits can take long)*. `itemscreen` stops instead.
+
+##### Stored results
+
+Only with `graph()`: `r(links)`, as in `itemscreen`; `r(loadings_#)`, $p\times m$, for each $m$ in `graph()` that has a solution, columns `F1`...; `r(letters)`, one
+row per such $m$ and one column per factor, 1 for A, 2 for B, missing beyond $m$; `r(cutoff)`; `r(R_smooth)` when smoothing happened.
+
+##### Routines
+
+`dwlsmv_netpanels` (one file): the matching, the colors of an item, their shares of the circle, the letters, and the data of the panels, made from what
+`dwlsmv_netdraw` leaves. `itemscreen`'s routines are unchanged. No struct field and no locked signature changes. A `name()` or
+`saving()` that exists without `replace` is refused before the first fit, with Stata's own code (110, 602).
+
+##### Checks
+
+| Layer | Deciding check |
+|---|---|
+| Network | `r(links)` and the positions equal `itemscreen`'s, exactly |
+| Loadings | `r(loadings_#)` equals `e(Lambda_b1)` of the standalone fit, exactly |
+| Colors | hand-written loadings: at, just above and just below the cutoff, negative, on three factors, on none |
+| Split | hand-written loadings: the shares, and the angle each part of a circle covers, on two and on three factors |
+| Matching | hand-written loadings with factors reordered, with a sign reversed, with a new factor between old ones, with a tie; an $m$ skipped |
+| Failures | one failed $m$, all failed; the table and its results are as without `graph()` |
+| Unchanged | without `graph()`: output and `r()` as before; with it, the caller's data, `e()`, sort order and random-number state are as before |
+
+How the graph looks is judged by the owner. It must run on Stata 16.
+
+##### Points put to the owner
+
+EG-1 no fixed text but the panel titles; EG-2 when the uncolored graph is drawn; EG-3 the cutoff and split circles; EG-4 gray items; EG-5
+colors kept across panels; EG-6 failed $m$; EG-7 the names and the remaining points. **All accepted as recommended (owner, 2026-12-30).**
+
+#### Reliability of a sum score: `estat reliability` (0.11.0; built 2026-12-29)
+
+After a `dwlsmv` fit, the reliability of the score a user gets by adding up items: Green and Yang's (2009)
+coefficient, often called categorical omega. It is computed from the fit and refits nothing.
+
+Mathematics: `spec/derivations/reliability.qmd` (RL1 to RL8). Where the two overlap, the derivation wins. Reasons
+and evidence: E-138 (2026-12-29) and E-134.
+
+**How to read this section.** *Decided* marks a point the owner decided on 2026-12-29. *Proposed* marks a smaller choice made in
+drafting, which was not put to the owner and which the build may adjust with a recorded reason. Built and tested in Stata 18 and 16.1.
+
+##### Syntax and scope
+
+    estat reliability [, items(varlist) total reverse(varlist) level(#)]
+
+- **Which scores by default** *(decided)*: one per factor, for the sum of the items that load on it. The total over all
+  indicators only with `total`. The rules behind "the items that load on it":
+
+| Model | Rows without options |
+|---|---|
+| Each item on one factor | one per factor with at least two items |
+| An `efa()` block | one per block, for the sum of its items; never one per rotated factor (RL5) |
+| An item on two factors, two blocks, or a factor and a block | the factors and blocks it belongs to get no row; a note names the item and points to `items()` |
+| A second-order factor without items of its own | none, and a note says so; `total` or `items()` gives the score over the items under it *(decided: that sum is the total, or part of it, and the total is shown only on request)* |
+
+  An item loads on a factor when the parameter table has that loading, free or fixed at a value other than 0. A factor
+  that predicts others and has items of its own is treated like any other: its row is for its own items. A factor with one
+  item gets no row and no note *(proposed)*. If no row is left, the notes are shown and the command ends with rc 0
+  *(proposed)*.
+- **`items()`** replaces the default rows by one row for the sum of the named items. At least two, all in
+  `e(indicators)`, none twice; otherwise rc 198. With `total` it adds the total row. *(Proposed.)*
+- **`reverse()`** *(decided)*: the named items enter every score reversed. Each must be an indicator, otherwise rc 198.
+  An item that is in no displayed score is named in a note *(proposed)*.
+- **`level()`** as in `dwlsmv`.
+- **Refused:**
+
+| When | Return code |
+|---|---|
+| The last estimates are not from `dwlsmv` | Stata's own message: `estat` never reaches this command |
+| The fit did not converge: `e(b)` is the last iterate, not a solution. As `standardized` | 198 |
+| The fit has a covariate: its parameters describe the items given $x$, and the score's reliability also needs $x$'s distribution. As `standardized` | 198 |
+
+  A residual covariance with several groups cannot arise: `dwlsmv` refuses that model.
+
+- `r()`-class. `e()`, the data, the sort order and the random-number state are unchanged on every exit. The data are not
+  read: the fit alone is enough, also after `estimates restore`.
+
+##### What is computed
+
+For item set $I$, with $C=\Lambda\Phi\Lambda^\top$ the common part and $P$ the model-implied correlations (RL1):
+$$\mathrm{rel}(S)=\frac{\sum_{j,k\in I}\gamma_{jk}(C_{jk})}{\sum_{j,k\in I}\gamma_{jk}(P_{jk})},\qquad
+\gamma_{jk}(r)=\sum_c\sum_{c'}d_{jc}\,d_{kc'}\,[\Phi_2(\tau_{jc},\tau_{kc'};r)-\Phi(\tau_{jc})\Phi(\tau_{kc'})].$$
+
+- *Decided:* every factor counts as true score; a residual covariance counts as error, so it is in $P$ and not in $C$; the
+  denominator uses the model's correlations, not Stage 1's.
+- **Item codes** *(decided)*: $d_{jc}$ is the distance between neighboring codes of item $j$, so an item coded 1, 2, 5
+  contributes 1, 2 and 5 to the score. For consecutive codes every $d_{jc}$ is 1. A reversed item has $-d_{jc}$.
+- **Parameters** come from `e(b)`'s names, as `dwlsmv_m11_std()` reads them. Fixed parameters enter with their values.
+- **Standard error:** $\sqrt{\nabla^\top\,\texttt{e(V)}\,\nabla}$ with RL6's gradient, threshold rows included. `e(V)` already
+  carries its divisor. A fixed parameter has a zero row in `e(V)`, or none, and contributes nothing. The gradient is matched to `e(V)` by name (type, row, column), never by position.
+- **Interval** *(decided; the lower limit at 0 was added after the simulation's results were seen, and cannot change
+  coverage)*: with $s=\mathrm{SE}/(1-\hat{\mathrm{rel}})$ and $z$ from `level()`,
+  $$\max\{0,\;1-(1-\hat{\mathrm{rel}})\,e^{zs}\}\quad\text{to}\quad1-(1-\hat{\mathrm{rel}})\,e^{-zs}.$$
+  It is not $\hat{\mathrm{rel}}\pm z\,\mathrm{SE}$, and the output says so. No test against 0 is shown.
+- **Several groups** *(decided)*: one value per group from its own $\tau^*_g$, $C_g$ and $P_g$, gradient RL7. No test of a
+  difference between groups.
+- **$\Phi_2$** is Mata's `binormal()`, as in Module 2. At $r=1$ it is not called: the value is $\Phi(\min(a,b))$. This holds for
+  the denominator's diagonal always, and for the numerator's when a communality is 1. The sums are computed only after the
+  conditions for a missing value have been tested, so no $|r|>1$ reaches it.
+
+##### New stored results of the fit
+
+`e()` records nothing about the codes today, and they cannot be recovered from it. Two results are added to every
+`dwlsmv` fit:
+
+| Result | Content |
+|---|---|
+| `e(codes)` *(decided)* | matrix, one row per indicator in `e(indicators)`' order, columns `c1`, `c2`, ...: the distinct values in the estimation sample, ascending; missing beyond the item's last category. With `group()`, one such block of rows per group, and the group's value is the row equation, as `e(K)` names its rows |
+| `e(estat_cmd)` | the name of the handler. Stata's documented hook for `estat` |
+
+- The codes are read from the estimation sample in a pass of their own, after Stage 1 has accepted the items. They are doubles in a matrix, not text, so that they are exact. `e(K)`, which fits with groups have, counts the categories and does not
+  hold their values.
+- With `group()` under `configural`, an item may take different values in the groups. Each group's score then uses its own
+  codes, and a note names the item, because the groups' scores are not on one scale *(decided)*.
+- **`estat` works after `dwlsmv` today** through Stata's default (`estat vce`, `estat summarize`). The handler takes
+  `reliability` and passes everything else on to `estat_default`, so that nothing that works now changes.
+- A fit saved by an earlier release has neither result. `estat reliability` then ends with Stata's message for an unknown
+  subcommand. The help says to refit.
+
+##### What is missing, and when
+
+Each item set is judged on its own rows, so one bad set does not hide the others *(decided)*. The first that applies:
+
+| Status | Condition, for the set $I$ (and the group) | Shown |
+|---|---|---|
+| 1 | a threshold out of order, or a scale factor $\le0$, for an item in $I$ | value missing |
+| 2 | a communality above 1 | value missing |
+| 3 | $C_{II}$ not positive semidefinite | value missing |
+| 4 | $\Theta_{II}$ not positive semidefinite | value missing |
+| 5 | $P_{II}$ not positive definite | value missing |
+| 6 | no `e(V)`, or a communality of 1 in $I$, where the derivative does not exist | value, no SE or interval |
+| 0 | none | value, SE, interval |
+
+- Statuses 2, 4 and 5 use `dwlsmv_admissible()`'s rules, exactly and without a tolerance: residual variance $<0$, smallest
+  eigenvalue of $\Theta_{II}$ $<0$, smallest eigenvalue of $P_{II}$ $\le0$. The two outputs then cannot contradict each other.
+- Status 3 has no such rule to follow and needs a tolerance: $C_{II}$ is singular in every proper model with more items than
+  factors, so its smallest eigenvalue is a rounding error of either sign. It fires below $-10^{-8}$ times the largest
+  *(proposed)*. A factor correlation beyond 1 shows up here, for the sets that contain items of both factors.
+- "A communality of 1" is within $10^{-10}$ of it *(proposed)*.
+- $\Theta_{II}$ has $1-C_{jj}$ on its diagonal.
+- A value in range is not evidence of a proper solution (derivation, *Inadmissible solutions*), so the value is not
+  shown "for information".
+- If the fit is inadmissible elsewhere, the values that can be given are given, with a line saying that the fit is
+  inadmissible *(proposed)*.
+
+##### Output
+
+Layout, with invented numbers:
+
+    Reliability of sum scores (omega)                      Number of obs = 1,000
+    ------------------------------------------------------------------------------
+    Sum of items     |  Items       Omega   Std. err.     [95% conf. interval]
+    -----------------+------------------------------------------------------------
+    F1               |      5        .812        .011        .789         .832
+    F2               |      5        .774        .014        .745         .800
+    Total            |     10        .861        .008        .844         .876
+    ------------------------------------------------------------------------------
+    Omega is the reliability of the plain sum of the items (Green & Yang, 2009).
+    All factors in the model count as true score; residual covariances count as
+    error. It says how repeatable the sum is, not how well it measures one factor.
+    The interval is not symmetric around omega.
+
+- The first column holds the factor's name, the block as `efa(F1 F2)`, `Total`, or `items()`. With groups, a heading
+  per group. *(Proposed.)*
+- The word is "omega", with the source, because users search for it. The paragraph is always printed, because "omega" is also
+  used for the general factor's share alone (Green & Yang, 2009, p. 131 of the companion article). *(Decided.)*
+
+**Notes,** in this order, each only when it applies *(wording proposed)*:
+
+1. *Items on several factors:* "x5 loads on F1 and F2, so no score is shown for them. Name the items of the score in
+   items()."
+2. *Items that look reversed* *(decided: named, never reversed for the user)*: "q3 runs against the other items of F1. If
+   it was not recoded, add reverse(q3)." If the item is already in `reverse()`, the second sentence reads instead: "You named q3
+   in reverse(); check whether it needs reversing." (first Stata run, 2026-12-29) The items are those RL8 names, after `reverse()` has been applied, with the
+   link threshold $10^{-6}$, relative as in RL8. When the two groups are equally large: "q3 and q4 run against q1 and q2. If one pair was not
+   recoded, name it in reverse()." *(Decided.)*
+3. *Reversed on request:* "Reversed in the score: q3."
+4. *Codes that differ between groups.*
+5. *Values that are missing,* one line per set with the reason in words: "F2: not available, because q7 has a negative
+   residual variance."
+6. *No standard error,* with the reason.
+7. *Inadmissible elsewhere.*
+
+##### Returned results
+
+| Result | Content |
+|---|---|
+| `r(N)`, `r(level)` | observations of the fit; level |
+| `r(table)` | one row per score (and group, as row equation): `items`, `omega`, `se`, `ll`, `ul`, `status` |
+| `r(sets)` | 0/1/-1 matrix, scores by indicators: not in the score, in it, in it reversed |
+| `r(reversed)`, `r(against)` | items reversed on request; items note 2 names |
+
+*(Proposed.)* Rows of `r(table)` and `r(sets)` are named `F1`, `efa_b1`, `total`, `items`.
+
+##### Help
+
+A file of its own, `dwlsmv_estat.sthlp`, linked from `dwlsmv.sthlp` *(decided; the file's name is proposed)*. It says, in
+plain words:
+
+- what omega is for: scores that are added up. A construct that stays latent in the model needs no such correction; it is
+  judged by its loadings and the model's fit;
+- why ordinal omega and ordinal alpha are not shown: they describe a sum of the unobserved continuous responses, and ordinal
+  omega is not even an upper bound for this one (RL3(c));
+- that the model has to fit first, and that a real residual correlation left out makes omega too high (set M of the
+  simulation);
+- that a residual covariance counts as error, and that a user who sees it as shared content can model it as a factor;
+- that groups can differ in omega under full invariance, and that equal values show nothing about invariance (RL7);
+- how the interval behaves: in the simulation, 93% to 96% at N of 200 or more, less at N = 100;
+- how it differs from semTools' `compRelSEM()`: the denominator there is the observed polychorics unless `obs.var = FALSE`,
+  and its treatment of group means is unresolved in its own source, so the help says that groups may not agree.
+
+Its references include these two, each with a clickable link (`{browse}`) *(decided)*, in the style of `dwlsmv.sthlp`:
+
+- Green, S. B., and Y. Yang. 2009. Reliability of summed item scores using structural equation modeling: An alternative to
+  coefficient alpha. *Psychometrika* 74: 155-167. <https://doi.org/10.1007/s11336-008-9099-3>. The source of the
+  coefficient. Not their companion article in the same issue (pp. 121-135), which treats linear models.
+- Viladrich, C., A. Angulo-Brunet, and E. Doval. 2017. A journey around alpha and omega to estimate internal consistency
+  reliability. *Anales de Psicología* 33: 755-782. <https://doi.org/10.6018/analesps.33.3.268401>. A guide to choosing among
+  the coefficients, residual correlations included.
+
+##### Routines
+
+Below the locked boundary, one file each; names *proposed*. No struct field is added and no locked signature changes.
+
+| Routine | Purpose |
+|---|---|
+| `dwlsmv_estat.ado` | the handler: `reliability`, everything else to `estat_default` |
+| `dwlsmv_rel_sets` | the item sets from `e(b)`'s names and the `efa()` macros |
+| `dwlsmv_rel` | value and status for one set from $\tau^*$, $C$, $P$, $d$, $I$ (RL1) |
+| `dwlsmv_rel_grad` | the gradient by parameter type (RL6, RL7) |
+| `dwlsmv_rel_sign` | RL8's items |
+
+The step that rebuilds the parameter table from `e(b)` stands inside `dwlsmv_m11_std()` and `dwlsmv_m11_std_g()` today. It is
+moved, unchanged, into a routine both callers use, not copied. Their results stay as they are. *(Proposed.)*
+
+##### Checks
+
+Each layer has its own deciding check. A pass at one is not evidence for another.
+
+| Layer | Comparator | Deciding check |
+|---|---|---|
+| Value | reference values from population parameters, one and two groups, written by a new `fixtures/generate/` script with the derivation's integration over the factors, which does not use $\Phi_2$ | $10^{-9}$, the bound the derivation's own check uses |
+| Value, second source | Green and Yang's printed tables, for the distributions that sum to 1; binary items cut at the median (the arcsine form) | .001, one unit in their last place; $10^{-12}$ |
+| Gradient | central differences of the value in Mata, over every parameter type, more than one threshold per item, a gap in the codes, a reversed item, and group 2 | $10^{-8}$, as in the derivation |
+| Standard error | $\sqrt{\nabla^\top V\nabla}$ in R with the derivation's `rl_grad()` and `rl_gradg()`, at the `e(b)` and `e(V)` of one fit with one group and one with two, exported in full precision | relative $10^{-8}$ |
+| Whole command | lavaan's estimates and semTools' value (`obs.var = FALSE`) on Cases D and E, recorded | values: Section 7.2's row for $\hat\theta$; the SE against `vcov()`: its row for standard errors, with no factor for N, since both divide alike (measured on Case E, 2026-12-29) |
+
+Tolerances are *proposed*. If a measurement in the build shows that one cannot be met by correct code, it is changed with the
+reason recorded and labelled as chosen after measuring.
+
+Further tests:
+
+- the same value and SE under both metrics, and for an `efa()` block before and after another rotation or a rerun that
+  orders the factors differently;
+- `reverse(x)` against recoding x and refitting;
+- codes 1 to 5 against 0 to 4 (equal), and 1, 2, 5 against 1, 2, 3 (different, and equal to the reference);
+- each refusal by its exact return code, each status by its number and its note, and a valid set beside an invalid one;
+- `estat vce` and `estat summarize` before and after the change, compared;
+- `e(b)` and `e(V)` unchanged by the two new stored results; `estimates store`, `restore` and `save`;
+- $\Phi_2$ with equal arguments and a communality of .9, .99, ..., $1-10^{-9}$, against the integration to $10^{-9}$; and a
+  communality of exactly 1, which must give a value, status 6 and no SE.
+
+Green and Yang's SAS program was not run. For its example our R gives .8463686, which is a number to compare with if someone
+runs it, not a published result.
+
+**First, before any of this:** a ten-line probe in Stata 16.1 and 18 of whether an ado program can host an `estat` handler
+through `e(estat_cmd)`, whether `estat vce` still works through it, and whether `ereturn matrix` accepts the name `codes`. If not, the feature becomes a command of its own, and
+the owner chooses its name.
+
+##### Not in this section
+
+Omega for one factor's share only (RL4, hierarchical omega), ordinal omega, coefficient H, a test between groups, weighted
+sums, fits with a covariate, and scores that mix in items outside the model.
+
+##### Points settled on the draft (owner, 2026-12-29)
+
+All five accepted as drafted: `e(codes)` and the note when groups use different codes; no row for a second-order factor
+without items unless `total` or `items()` asks for that sum; the reversed-items note naming both halves of an even split; the help
+as a file of its own; the wording of the output. The owner added the two references under *Help*.
+
+#### Sorted loadings: option `sort` with `efa()` (0.11.0; drafted and accepted 2026-12-30)
+
+A user asked to see the loadings ordered by size instead of in the order the items were typed, and named `sortl` (SSC).
+The option changes only what is printed.
+
+Everything in this section is decided: the owner accepted it as drafted on 2026-12-30 ("build it").
+
+##### Syntax and scope
+
+`sort`, at estimation and on replay (`dwlsmv, sort`), so a fit need not be repeated to see it sorted.
+
+- **For `efa()` fits** *(decided, owner, 2026-12-30: "efa() makes the most sense to me")*, with one block or several,
+  and with or without factors outside the blocks. Without `efa()` it is rc 198 before anything is fitted, as for `se` and `ci`.
+- Without `sort` nothing changes: the items stay in the order of `e(indicators)`.
+
+##### The order (`sortl`'s rule)
+
+1. An item belongs to the factor on which its absolute loading is largest. If two are exactly equal, to the first of them in column order.
+2. The items of the first factor come first, then those of the second, and so on. The factors stay in their posted order.
+3. Within a factor, the largest absolute loading comes first. Signs are printed as they are. Exactly equal loadings keep the order of the items.
+
+Loadings are compared unrounded, so two items that print the same number may not be in item order. Two loadings that differ by less than
+the variation between machines (up to 2e-8, *Sign and column order* above) can change places between machines.
+
+`sortl` 1.1.0 (Enzmann, 21nov2009) has no options, no cutoff and no blanks. It differs in two ways that are not copied: an item
+whose largest loading is shared exactly by two factors is listed twice, and it writes its sorted matrices into `e()`.
+`rotatesort` 1.0.0 (Linden, SSC, 18oct2025) sorts by the signed loading on the first factor, and the later factors only break ties, so
+without its `blanks()` the items of the later factors are not grouped; it is not followed. Both were read as code, not run.
+
+##### What is sorted
+
+| Output | With `sort` |
+|---|---|
+| Rotated loadings, each block | the rows, block by block; an item shared by two blocks is placed separately in each |
+| Standard errors of the loadings (`se`) | the same row order as the loadings above them |
+| Intervals (`ci`), factors side by side | the same row order |
+| Intervals (`ci`), one list per factor (narrow window) | each list by the absolute loading on its own factor; with `se` too, the matrix of standard errors keeps the grouped order |
+| `standardized` | each section `Loadings on F` by the absolute standardized loading on that factor, outside factors included |
+| Last iterate of a fit that did not converge | sorted like a solution |
+| Correlations, thresholds, *Parameters outside the blocks* | not sorted; outside loadings share that table with paths and covariances |
+
+The title of a sorted table says ", sorted"; with `standardized`, a line above the table says so.
+
+##### What does not change
+
+`e(b)`, `e(V)`, `e(Lambda_bk)`, `e(indicators)` and `r(table)` keep their order, so `lincom`, `test`, `estat reliability`,
+`efacompare` and `itemscreen` are untouched, and no sorted matrix is stored. The factor names, their order and the tie note are those of the unsorted output.
+
+##### Example
+
+The loadings are those of the lavaan reference, Case F (`lavaan_efa_geomin.csv`), with the items listed in a mixed order. The layout
+is a mock-up, not Stata output.
+
+```text
+Rotated loadings (today: the order typed)
+-------------------------------------------
+             |       F1        F2        F3
+-------------+-----------------------------
+          y2 |    0.701     0.010     0.004
+          y5 |    0.006     0.694    -0.011
+          y1 |    0.714    -0.025     0.003
+          y8 |    0.018    -0.020     0.705
+          y4 |    0.001     0.675     0.007
+          y3 |    0.626     0.286    -0.001
+          y7 |   -0.006     0.011     0.683
+          y6 |   -0.001     0.604     0.313
+          y9 |   -0.006     0.011     0.614
+-------------------------------------------
+
+Rotated loadings, sorted
+-------------------------------------------
+             |       F1        F2        F3
+-------------+-----------------------------
+          y1 |    0.714    -0.025     0.003
+          y2 |    0.701     0.010     0.004
+          y3 |    0.626     0.286    -0.001
+          y5 |    0.006     0.694    -0.011
+          y4 |    0.001     0.675     0.007
+          y6 |   -0.001     0.604     0.313
+          y8 |    0.018    -0.020     0.705
+          y7 |   -0.006     0.011     0.683
+          y9 |   -0.006     0.011     0.614
+-------------------------------------------
+```
+
+##### Routines
+
+One new Mata file, `dwlsmv_loadorder.mata`: a loading matrix in, the row order out. `_dwlsmv_efatable` applies it to the
+loadings and, after they are computed by name, to their standard errors. For `standardized`, the rows of `dwlsmv_ct_plan()`'s plan
+are reordered before printing; each row carries its own numbers, so an estimate cannot lose its standard error. The planner's
+arguments do not change. No struct field and no locked signature changes. `sort()` and `order()` are on the Stata 16 list already.
+
+##### Checks
+
+| Layer | Deciding check |
+|---|---|
+| Order | hand-written matrices: negative loadings, an exact tie between factors (listed once), an exact tie between items, a factor that is no item's largest, one factor |
+| Pairing | every printed row of the loadings, `se` and `ci` equals the row of that name in the unsorted output |
+| Several blocks | a shared item is placed by each block's own loadings; also a predicted block and a block with one factor |
+| `standardized` | each section is in order; `r(table)` is identical with and without `sort` |
+| Unchanged | without `sort`, the output is the same text as before; with it, `e()` is identical before and after |
+| Refusal | without `efa()`: rc 198 exactly, at estimation and on replay, with nothing fitted |
+
+##### Points put to the owner
+
+SL-1 the order (`sortl`'s rule); SL-2 `standardized` and the list-per-factor intervals sort each factor's list by itself. **Both accepted (owner, 2026-12-30).**
+
+#### Clustered data: `vce(cluster id)` (0.11.0; specified and built 2026-12-30)
+
+For persons sampled in clusters, such as students in schools. Estimates stay as they are; standard errors, tests and
+intervals take the clustering into account. This is the aggregated analysis: one set of parameters, no separate models within
+and between clusters. Sampling weights are not part of it.
+
+Mathematics: `spec/derivations/cluster-robust.qmd` (CL1 to CL18). Where the two overlap, the derivation wins. Reasons and
+evidence: E-138 (2026-12-28 and 2026-12-30) and E-133.
+
+**How to read this section.** *Decided* marks a point the owner decided (CR-1 to CR-10, 2026-12-28; CR-4, CR-5 and CR-7 as
+settled on 2026-12-30; CS-1 to CS-8, 2026-12-30). No choice of the owner's is open. The
+table at the end has all eight. *Proposed* marks a smaller choice made in drafting, built as written unless *As built* says otherwise.
+
+##### Syntax and scope
+
+    dwlsmv (paths) [if] [in], vce(cluster id [, jackknife nojackknife]) [other options]
+
+- `id` is one variable, numeric or string. Any other `vce()` stays refused, rc 198. A person with a missing `id` (for a string, an empty one) leaves the
+  sample before Stage 1 (CL13), so $N$, the thresholds and the correlations all refer to the same persons.
+- **First release** *(decided, CR-10)*: one group; several groups when no cluster has members in more than one of them; and
+  `efa()` with one group. Groups that share clusters come next (CR-6).
+- **Refused**, before anything is estimated:
+
+| When | Return code |
+|---|---|
+| A cluster has members in more than one group *(decided)*. The message counts such clusters, names one, and says that this case is not available yet. It adds that ids reused in each group for different clusters must first be made unique, for example with `egen group()` | 459 *(code proposed)* |
+| Fewer than 2 clusters, in the sample or in a group *(decided, CR-7)* | 459 *(code proposed)* |
+| `keepbound`: a pair at the bound has no usable derivative or deletion *(proposed)* | 198 |
+| `mindices`, with or without the jackknife *(decided, CS-4)* | 198 |
+| A covariate, with or without the jackknife *(decided, CS-5)* | 198 |
+| `jackknife` and `nojackknife` together | 198 |
+
+- `efacompare`, `itemscreen` and `estat reliability`'s value do not change. `efacompare` gets no `vce()` in this release
+  *(proposed)*.
+
+##### What is computed
+
+Notation: $\psi_i$ is the influence vector of Section 4.5, $\Psi_c$ its sum over cluster $c$, $J_g$ the clusters and $N_g$ the
+persons of group $g$, $\pi_g=N_g/N$. With one group, $J_1=J$ and $\pi_1=1$. **Three matrices, three jobs.** Mixing them up raises no
+error, so each has its own name in the code.
+
+| Matrix | Formula | Used for |
+|---|---|---|
+| $\hat\Gamma$, person level | Section 4.4, unchanged | the weights $W_D$, always *(decided, CR-1)*, and the design effects below |
+| $\hat\Gamma_C$, cluster sums | $\frac{\kappa_g}{N_g}\sum_c(\Psi_c-n_c\bar\psi)(\Psi_c-n_c\bar\psi)'+\bar\psi\bar\psi'$, with $\kappa_g=\frac{J_g}{J_g-1}\frac{N_g-1}{N_g}$ *(decided, CR-2, CR-8; CL2 to CL4)* | $T_3$ as the test of fit, its baseline, RMSEA, CFI and TLI; without the jackknife, also standard errors, intervals and `difftest` |
+| $\hat\Gamma_J$, one cluster left out at a time | $N_g\frac{J_g-1}{J_g}\sum_c(\hat s_{(c)}-\bar s_{(\cdot)})(\hat s_{(c)}-\bar s_{(\cdot)})'+\bar\psi\bar\psi'$ (CL17) *(decided; last term CS-8)* | standard errors, intervals and `difftest`, when the jackknife is used |
+
+$\hat\Gamma_J$ is not used for the test of fit: in the pilot, $T_3$ with it rejected true models only 0 to 3.8% of the time.
+$\hat s_{(c)}$ is Stage 1's $\hat s$ from all persons outside cluster $c$. **Only Stage 1 is repeated; the model is never refitted.**
+
+**Standard errors** *(decided, CR-5)*. Let $\hat\Gamma_*$ be $\hat\Gamma_J$ with the jackknife and $\hat\Gamma_C$ without it, for all groups. With $E=\Delta'W_D\Delta$,
+$$e(V)=\frac{1}{N-G}\,E^{-1}\Delta'W_D\,\hat\Omega_*\,W_D\Delta\,E^{-1},\qquad \hat\Omega_*=\operatorname{blockdiag}_g(\hat\Gamma_{*,g}/\pi_g).$$
+$W_D$ comes from $\hat\Gamma$, never from the matrix in the middle (CL6's trap). For `efa()`, the rotated covariance is the
+present formula with this $e(V)$ in it (CL12).
+
+**The effective number of clusters** (CL15). For a group with cluster sizes $n_c$ and a quantity whose design effect is
+$\delta$:
+$$r=\min\Big\{1,\max\Big\{0,\ \frac{(\delta-1)\,N_g}{\sum_cn_c(n_c-1)}\Big\}\Big\},\quad h_c=n_c\{1+(n_c-1)r\},\quad
+\nu=\frac{(\operatorname{Tr}B)^2}{\operatorname{Tr}(B^2)},$$
+with $B=C'C$ and $C=(I-p\mathbf 1')\operatorname{diag}(\sqrt h)$, $p_c=n_c/N_g$. Equal sizes give $\nu=J_g-1$. When every
+cluster has one person, $r$ is $0/0$ and is set to 0. $B$ is not formed: both traces need only sums over clusters, because $CC'=\operatorname{diag}(h)-ph'-hp'+(\sum_ch_c)\,pp'$ has the same ones *(proposed)*. The formula needs $J_g\ge2$ and also applies when $\nu$ is between 1 and 2, as with sizes 500, 5 and 5.
+
+- For a parameter, $\delta$ is its variance from $\hat\Gamma_{*,g}$ over its variance from $\hat\Gamma_g$. With $\hat\Gamma_C$ the ratio is divided by $\kappa_g$; with $\hat\Gamma_J$ it is not.
+- A group that contributes nothing to a parameter or a test has $0/0$ there. It is left out of the sums, by a stated relative bound and never by relying on how `sum()` treats missing values. A parameter with no variance from any group is fixed: its $\nu$ is
+  missing and does not enter `e(df_r)`.
+- For a difference test, $\delta$ is the ratio of the two traces $r_g$ below, in the same way.
+- A parameter that draws on several groups, such as a loading held equal, combines them by Satterthwaite's rule, with $v_g$ group $g$'s part of
+  its variance: $\nu=(\sum_gv_g)^2/\sum_g(v_g^2/\nu_g)$ (CL18; intervals covered 93.3 to 97.5% in a simulation) *(proposed)*.
+
+**Intervals and tests of one parameter** *(decided, CR-5)*: $t$ with the parameter's own $\nu$.
+
+**Test of fit** *(decided, CR-3, provisional)*. $T_{\text{raw}}=(N-G)F$ as today. $t_1=\operatorname{Tr}(U\hat\Omega_C)$ and
+$t_2=\operatorname{Tr}((U\hat\Omega_C)^2)$ by CL6. $T_3$'s formulas (Section 4.9) take $t_1$ and
+$$\tilde t_2=\max\Big\{t_2-\sum_g(q_g-\tilde q_g),\ \frac{t_1^2}{D}\Big\},\qquad
+\tilde q_g=\frac{\nu_g^2}{(\nu_g-1)(\nu_g+2)}\Big(q_g-\frac{r_g^2}{\nu_g}\Big),$$
+with $r_g$, $q_g$ the traces of group $g$'s own block and its square, and **$\nu_g=J_g-1$ here, not the effective number**: the simulation was worse with it.
+With $J_g=2$, or $\nu_g\le1+10^{-8}$, in any group, $\tilde q_g$ is $0/0$ and is not computed: $\tilde t_2=t_1^2/D$, and that group's term in $f$ below is $r_g^2/d$. With $D=0$ nothing is corrected: Section 4.9's rule stays, and `e(T3_unc)` equals
+$T_{\text{raw}}$ with a missing p-value. The baseline follows the same rule. The same correction applies to the baseline, whose trace is no longer
+$D_B$ (CL11). $T_3$ without the correction is also stored.
+
+**Difference test** *(decided, CR-4)*. $T_d=(N-G)(F_0-F_1)$ as today, for $d$ restrictions. $t_1$, $q_g$, $r_g$ and $\tilde t_2$ are formed
+as above with $\hat\Omega_*$ and $d$ for $D$. CL9's $M_1$ has no block per group; the group's part is
+$$r_g=\operatorname{Tr}(E_1A_g),\quad q_g=\operatorname{Tr}\big((E_1A_g)^2\big),\quad E_1=P_1^{-1}-\hat h(\hat h'P_1\hat h)^{-1}\hat h',\quad A_g=(W_D\Delta_1)_g'\,\hat\Omega_{*,g}\,(W_D\Delta_1)_g,$$
+with $t_1=\sum_gr_g$ and $t_2=\operatorname{Tr}((E_1\sum_gA_g)^2)$. With the jackknife $\nu_g$ is the effective number, its $\delta$ the ratio of $r_g$ to the same trace with $\hat\Gamma_g$; without it $\nu_g=J_g-1$. Then (CL16)
+$$F=\frac{T_d}{t_1}\ \sim\ F(e,f),\qquad e=\frac{t_1^2}{\tilde t_2},\qquad f=\frac{t_1^2}{\sum_g\max\{\tilde q_g,\,r_g^2/d\}/\nu_g}.$$
+$F$ here is not divided by a number of restrictions; $t_1$ already does that work. At $d=1$ in one group it is $F(1,\nu_1)$. Both $e$ and
+$f$ are fractional.
+
+##### With and without the jackknife
+
+- **Which one is used** *(decided, CS-7)*. Let the **effective number of clusters from sizes** be $\nu$ of the formula above at $r=1$, plus 1, the smallest over the groups. Below 20 the jackknife is used for all
+  groups; from 20 on it is not. The number depends on the cluster sizes in the estimation sample only. It is known before any fit and is the same for every model with the same estimation sample; other indicators can change the sample through missing values.
+  With equal sizes and one group it is the number of clusters. **The comparison allows for rounding:** below 20 means below $20-10^{-8}$, because 20 equal clusters give exactly 20 and rounding would
+  otherwise pick the method. The cutoff was checked after seeing the results (E-133).
+- **`jackknife` and `nojackknife`** override it *(an option to turn it off: decided, owner, 2026-12-30; names and place proposed)*.
+- **Without the jackknife,** $\hat\Gamma_C$ takes the place of $\hat\Gamma_J$ in the standard errors and in `difftest`, and nothing is repeated, so a clustered fit should take about as long as a plain one (not measured).
+- Intervals then still use $t$ with the parameter's own $\nu$. The difference test uses $\nu_g=J_g-1$ instead of the effective number, because that
+  form had fewer false rejections in the simulations *(proposed; E-133)*.
+- **The output always says which one was used,** and `e(jackknife)` (0 or 1) records it. If the jackknife is turned off below 20, the warning says that standard errors are probably too
+  small and that `difftest` probably rejects too often *(proposed)*.
+- **Methods are never mixed.** One fit uses one method for all groups. `difftest` uses the method of its fits and refuses models that differ in it (check 4, rc 3498). Without an override that cannot happen, since the sample is the same.
+
+##### Leaving out one cluster
+
+- **What is repeated:** thresholds and correlations by the same rules as Stage 1, the one-empty-cell repair included, from the pair tables minus that
+  cluster's. A pair repaired for an empty cell is repaired in each deletion too, and $\hat\Gamma_J$ adds the same $\bar\psi\bar\psi'$ as $\hat\Gamma_C$, from the group's full sample *(decided, CS-8; simulated since, `edge-result.md`: intervals behave as without such pairs)*. Without such a pair the term is zero. Counting the persons again is not needed. $\hat\Gamma$ is not repeated.
+- **Convergence:** each $\hat s_{(c)}$ must be a root by Module 2's rule. Starting at the full-sample correlation, and leaving out the
+  endpoint check, would save time. Neither is allowed until the build shows that every $\hat s_{(c)}$ stays the same *(proposed)*.
+- **A deletion can fail** although the full sample is fine: a category that only one cluster uses disappears, or a pair no longer has a usable
+  correlation. The command then stops, names the item and the cluster, and suggests combining categories *(decided, CS-3)*; rc 459 *(code proposed)*. It never happened in the simulations. The deletions run before the model is fitted, so the
+  user does not wait for a fit that is then refused *(proposed)*.
+- **Time** in Stata 18 with today's routines, one factor, four categories, scaled up from 5 deletions (all 50 were run for 20 items): 50 clusters add about 2.4, 7.4 and 28 seconds for 10, 20 and 40
+  items, where a plain fit takes 0.1, 0.5 and 2.3 (E-133). It grows with the number of clusters and hardly with $N$. The command shows its progress
+  when it expects more than 10 seconds *(proposed)*.
+
+##### Keeping the matrix
+
+$\hat\Gamma_J$ depends on the data, not on the model. So one computation can serve every model fitted to the same items, and
+every `difftest` among them. It is kept **in memory, not in `e()`** *(decided, CS-1)*. Without the jackknife nothing is kept.
+
+- After Stage 1, `dwlsmv` keeps one entry in Mata: $\hat s_{(c)}$ for all clusters, one row per cluster and one block per group, with the cluster sizes. $\hat\Gamma_J$ is formed from it
+  when needed. For 50 clusters and 40 items of four categories (900 statistics) that is 0.4 MB.
+- **Its key**, compared in full before it is used *(as built)*: the release of `dwlsmv`; the names of the indicators in order, of the cluster and of the group variable, and the group
+  values; and the data themselves, one row per person of the estimation sample (group, cluster code, item codes), sorted. Any difference means a new computation, which replaces the entry.
+  The data signature is not used: it does not change when two persons swap clusters (`tools/probe_cluster_host.do`, P5).
+- A second `dwlsmv` fit with the same key uses it, so a series of invariance models pays once. `difftest` does the same.
+- **Losing it costs time, never correctness.** `clear all`, `mata clear` or a new session removes it, and the next command computes it again.
+  Fits saved to disk therefore still work.
+- The rows are in the order of the sorted ids within each group, so re-sorting the data does not change the entry. Results from a kept entry and from a new computation are identical, bit for bit, in the same session and at the same processor count.
+- A counter in Mata says how often the deletions were computed. The tests read it; users do not see it.
+
+**Tell:** a stale entry. A changed value, a changed cluster id with the same counts, or another `if` must each lead to a new computation;
+the same holds when two persons swap clusters. An
+entry matched only on names or on $N$ passes every test that never changes the data.
+
+##### Output and stored results
+
+- **Coefficient table:** Stata's usual layout with $t$ in place of $z$, each row with its own $\nu$, and above it the line "(Std. err. adjusted for 50 clusters in school; effective number = 34.2)", on two lines
+  when it does not fit in 78 columns *(owner, 2026-12-31)*. With groups the number is the smallest over the groups, and the note below the table says so. Without standard errors the line is absent, and the note
+  names the clusters and the effective number. `dwlsmv` prints its table itself, so each row's df is its own; the threshold table of `efa()` uses
+  `_coef_table`'s option `dfmatrix()`, which works per row in Stata 18 (`tools/probe_cluster_host.do`, P1; 16.1 still to be run).
+- **Test of fit:** as today, with a note that the correction for few clusters is in it.
+- **Warning** when the effective number from sizes is below 20, the same number that decides on the jackknife and the only one shown *(decided, CR-7, CS-6)*.
+- **Joint tests:** when there are more free parameters than $\sum_g(J_g-1)$, a note says that `test` can check at most that many restrictions at once
+  (CL5) *(decided, CR-7)*.
+
+| Result | Content |
+|---|---|
+| `e(vce)`, `e(clustvar)` | `cluster`; the variable's name |
+| `e(vcetype)` | `Robust`. Not `Jackknife`: in Stata that means that the model was refitted for each cluster |
+| `e(jackknife)` | 1 or 0 |
+| `e(N_clust)` | clusters; with groups, `e(N_clust_g)` has them by group |
+| `e(N_clust_eff)` | the effective number from sizes |
+| `e(df_b)` | row vector, $\nu$ for each column of `e(b)`; missing for a fixed parameter |
+| `e(df_r)` | the smallest $\nu$ in `e(df_b)` *(decided, CS-2)* |
+| `e(T3_unc)`, `e(p_T3_unc)` | $T_3$ and its p-value without the correction |
+
+*(Names proposed.)* The data signature also covers the cluster variable. A fit that posts no `e(V)` today, such as one that did not converge, posts the counts, the variable and the method, but not `e(df_b)`, `e(df_r)` or the $T_3$ results.
+
+**Commands after the fit:**
+
+- `level()` and replay use `e(df_b)`. `standardized`, `estat reliability`, `test` and `lincom` use `e(df_r)`, because they need one df for quantities that are not in `e(b)` *(decided, CS-2)*.
+  Stata's `test` uses the fractional number as it is; `lincom` rounds it to a whole number first (7.3 to 7, 7.6 to 8; measured in Stata 18). `nlcom` keeps the normal reference.
+- Once `e(df_r)` is posted, Stata's own table would use it for every row, so each table has to take its df from `e(df_b)`. The `efa()` interval table and `estat reliability` compute a normal quantile themselves today and must change too.
+- The standardized residual correlations' $z$ takes its scale from $\hat\Gamma_*$'s diagonal and keeps the normal reference *(proposed; not studied)*.
+- RMSEA, CFI and TLI keep their formulas *(decided, CR-9)*.
+
+##### `difftest`
+
+- **Refused**, rc 3498: one model with `vce(cluster)` and one without, or two different cluster variables *(from CL9)*. This is part of check 4.
+- Stage 1 is run once, as today, and with the jackknife $\hat\Gamma_J$ comes from the kept entry or is computed. Every model is refitted as today, and check 6 compares `e(b)` and `e(T3)` as today.
+  Check 10's band does not change (CL9).
+- **Output:** the steps table shows F and both df in place of $T_{d3}$. ΔCFI and ΔRMSEA stay. `r(steps)` gets `F`, `df1`, `df2` and
+  `nu` (the smallest $\nu_g$); `T_d3` is missing. A step that is not tested today, within check 10's band or with $d=0$, has these four missing *(proposed)*.
+- `difftest` still refuses `efa()` fits. The simulated comparison of a CFA with an ESEM is therefore not available yet.
+
+##### Help
+
+In plain words *(content proposed, except where marked)*:
+
+- what clustering does to standard errors, and that estimates do not move;
+- that clusters must be the independent units: students in classes in schools need the school;
+- that the model describes persons pooled over clusters, and that a cluster size related to the answers changes what is estimated;
+- what "effective number of clusters" means, with an example of unequal sizes;
+- that the difference test is usually cautious with few clusters. With the jackknife it rejected true restrictions .7 to 8.0% of the time instead of 5%, on average 3.4%, so a
+  nonsignificant result says less when the effective number is small. From 20 on, without it, 1.9 to 7.5%;
+- that $T_3$ as test of fit is the least reliable part with few clusters: up to 12% rejections of true models in some cases and up to 18% when a group has only 10 clusters, 1% or less with 30 or more items and unequal clusters;
+- that below 10 effective clusters $T_3$, RMSEA, CFI and TLI should not be relied on ($T_3$ rejected true models .4 to 15.8% of the time), while intervals and the difference test, with the jackknife, held up better, and that fewer than 10 actual clusters in a group were never tested *(owner, 2026-12-31)*;
+- that intervals for factor correlations cover about 93% between 20 and 26 effective clusters without the jackknife;
+- that RMSEA and CFI shift with clustering, so usual cutoffs are harder to apply *(decided, CR-9)*, and that SRMR does not depend on $T_3$;
+- that results differ from lavaan and Mplus by design: by default neither goes beyond the factor $J/(J-1)$ for few clusters, and Mplus also changes the weights. Mplus's jackknife (REPSE) gives nearly our standard errors, but no test (E-133);
+- that small cross-loadings under geomin have poor coverage with and without clustering.
+
+##### Routines
+
+Below the locked boundary, one file each; names *proposed*.
+
+| Routine | Purpose |
+|---|---|
+| `dwlsmv_cl_check` | the cluster variable, the counts, clusters across groups |
+| `dwlsmv_cl_gamma` | $\hat\Gamma_C$ from $\psi$ and the cluster ids |
+| `dwlsmv_cl_delete` | $\hat s_{(c)}$ for every cluster |
+| `dwlsmv_cl_keep` | the kept entry and its key |
+| `dwlsmv_cl_nu` | $\nu$ from cluster sizes and a design effect |
+| `dwlsmv_cl_trace` | $\tilde t_2$, and $e$ and $f$ for the difference test |
+
+*As built,* two more: `dwlsmv_cl_diff` has the traces of the test of fit and the difference test, and `dwlsmv_m11_cl_jack` connects the ado-files. `dwlsmv_acov()` and `dwlsmv_fitidx_base()` form the
+weights from the matrix they are given: the first takes the weights as an optional argument, the second reads the clustered fields and forms both traces, since $\operatorname{Tr}(M_B)=D_B$ fails here (CL11).
+`dwlsmv_traces()` and `dwlsmv_difftest()` did not change: clustered fits need the traces of each group, so `dwlsmv_cl_gtraces()` and `dwlsmv_cl_diff()` compute them, and the total at the weights of its own matrix is
+checked against `dwlsmv_traces()`.
+The deletions run the same code as Stage 1 (`dwlsmv_ss_tabs()`), so each deleted estimate equals Stage 1 on the reduced data bit for bit.
+In computing $\nu$, the largest cluster's row of $CC'$ is taken from the others, since the rows sum to zero: the plain sums lose eleven digits with sizes such as 5000, 5 and 5.
+
+##### What the build changes elsewhere
+
+*(Done 2026-12-30.)* **The locked boundary (Section 5.1)**, since `struct dwlsmv_stage1` needs $\hat\Gamma_C$ and the deleted estimates beside `Gamma`, both empty without
+`vce(cluster)`; Section 3 (scope and the compatibility matrix); Section 4.10 (which matrix is in $e(V)$); D10 (`vce(cluster)` is no longer refused); D8d (stored results); and Module 12's `difftest` contract
+(check 4). `struct dwlsmv_fit` needs no new field that can be derived; the build checks each addition against that rule.
+
+##### Checks
+
+Each layer has its own deciding check. A pass at one is not evidence for another.
+
+| Layer | Comparator | Deciding check |
+|---|---|---|
+| $\hat\Gamma_C$ | lavaan 0.7-2 with `cluster=`, times $(N_g-1)/N_g$; its groups too | Section 7.2's row for $\Gamma$ |
+| $\hat s_{(c)}$ | lavaan's Stage 1 on the data without cluster $c$, for every cluster of one data set with one group and one with two | Section 7.2's rows for thresholds and correlations |
+| $\hat\Gamma_J$, $e(V)$, $\nu$ | the study's R routines from the same $\hat s_{(c)}$, recorded | relative $10^{-8}$ *(proposed)* |
+| $T_3$, baseline, indices | R from exported $\Delta$, $W_D$ and $\hat\Gamma_C$; uncorrected $T_3$ against lavaan | Section 7.2's row for $T_3$. lavaan for one group only: with several its factor and its $T$ differ by group (`@sec-cl-mplus`) |
+| $F$, $e$, $f$ | R, for $d=1$ and $d>1$, one and two groups, with the floor binding and not binding | relative $10^{-8}$ *(proposed)* |
+
+Further tests:
+
+- with no missing id, estimates, `e(b)` and $T_{\text{raw}}$ equal those without `vce()`, bit for bit; without `vce()`, everything equals the previous release;
+- one-person clusters, at least 20: no jackknife, $\hat\Gamma_C=\hat\Gamma$, and standard errors and uncorrected $T_3$ equal today's to rounding. With `jackknife` the standard errors do **not** equal today's exactly (CL17), and a test
+  asserts the size of the difference;
+- 20 equal clusters, of several sizes and in shuffled order: no jackknife, every time; 19: jackknife;
+- equal clusters: $\nu=J_g-1$ for a parameter of one group; for one held equal over two groups with equal parts, $2(J_g-1)$;
+- a table whose rows have different $\nu$; a parameter and a restriction that concern group 2 only;
+- another order of the data, other labels of the clusters and string ids give the same results;
+- the kept entry, by the counter: used when nothing changed, also by `difftest`, and not used after each single change in its key;
+- each refusal by its exact return code; two clusters per group; a failed deletion;
+- `nojackknife`, one group: standard errors against lavaan with the factor of CL3; `difftest` refuses one model with and one without;
+- the trap of CL6: a mutant that forms $W_D$ from $\hat\Gamma_C$ or $\hat\Gamma_J$ must fail; so must one that keeps $\operatorname{Tr}(M_B)=D_B$.
+
+The tests are `tests/unit/test_cluster_ref.do` (the table above; fixtures from `gen_cluster_ref.R`) and `tests/unit/test_cluster.do` (the further tests).
+**The probe** (`tools/probe_cluster_host.do`) ran in Stata 18 on 2026-12-30: one df per row works in `_coef_table`; `test` takes a fractional `e(df_r)`, `lincom` rounds it; `test` drops a restriction when `e(V)` is singular and gives no
+error; `syntax` tells `jackknife` from `nojackknife` only when the second is parsed first. **It has not run in Stata 16.1.**
+
+**Known gaps in the evidence.** The edge-case simulation (E-133, 2026-12-30) covered binary items, pairs repaired for an
+empty cell, up to 40 items, five categories, target rotation and two-group ESEM (not offered by the command). It showed no error in the formulas, but missed three of its four preset rules: the test of fit clearly (0 to 12.1% rejections of true models
+without two-group ESEM), the difference test (2 of 122 cases at 7.95%) and intervals of factor correlations (91.3 and 91.7%) narrowly. Not covered: more than 40 items, power of the difference tests, RMSEA, CFI and TLI. An earlier small run
+(E-133) covered rotated loadings and parameters held equal across groups. The second hold up. For rotated primary loadings and factor correlations it missed its preset rule: intervals cover 94.0 and 92.6% on average and 89.9%
+at worst, as without clusters (89.2%), because the rotated estimates are biased. The help must not cite the 94.4 to 97.3% of the full run for rotated estimates.
+
+##### Not in this section
+
+Clusters shared between groups (CR-6, next), sampling weights and strata, several levels of clustering at once, two-level models, and `efa()` with several groups.
+
+##### Points put to the owner
+
+**CS-1 to CS-7 are decided (owner, 2026-12-30).** CS-1 to CS-5: (a) ("approve all 6 that remain relevant after the below 20 effective decision"). CS-7: (b). CS-6: first (a), then (b) on a card of its own ("Same number for both"), because CS-7
+would have left two effective numbers with the same limit. CS-1 and CS-3 matter only when the jackknife runs. **CS-8 came out of the independent review: (b)** ("let's keep today's treatment").
+
+| | Choice | Options | Recommendation as put, and reason |
+|---|---|---|---|
+| CS-1 | Where the deleted estimates are kept | (a) in memory, computed again when absent; (b) in `e()` with each fit | **(a).** A series of models pays once, and stored fits stay small. With (b), a fit reloaded in a new session needs no new computation, but each new `dwlsmv` command would still compute it, and the matrix may exceed Stata/BE's limit of 800 rows or columns with 40 items |
+| CS-2 | The one df for `test`, `lincom`, `standardized` and `estat reliability`, which cannot use one df per parameter | (a) the smallest $\nu$ over the free parameters; (b) the number of clusters minus the number of groups; (c) none, the normal reference | **(a).** It is on the cautious side. (b) and (c) give intervals that are too narrow with unequal clusters. With (a), a loading and its standardized version can have slightly different p-values |
+| CS-3 | A deletion that fails | (a) stop, name the item and the cluster, and suggest combining categories; (b) leave that cluster out of the sum, with a note; (c) use $\hat\Gamma_C$ for the whole fit, with a note | **(a).** The threshold then rests on one cluster, so its variance cannot be estimated from the others. (b) drops the most influential cluster, and (c) brings back the standard errors that were too small |
+| CS-4 | `mindices` with `vce(cluster)` | (a) refuse in the first release; (b) allow, with $\hat\Gamma_J$ | **(a).** The indices use $\hat\Gamma$ in both roles, and nothing about them with clusters has been derived or simulated |
+| CS-5 | A covariate with `vce(cluster)` | (a) refuse in the first release; (b) allow | **(a).** CL14 shows that no new term is needed, but standard errors and coverage with few clusters were not studied |
+| CS-6 | The effective number for a whole model, for the warning and the output | (a) the smallest $\nu$ over the free parameters, plus 1; (b) from cluster sizes alone, with $r=1$, plus 1 | **(a).** The 1 makes it equal the number of clusters when sizes are equal and there is one group. (b) is the same for every model on the same data, but often too pessimistic. The limit of 20 was chosen after seeing results, on $\nu$ without the 1 |
+| CS-7 | When the jackknife is used if the user does not say | (a) always; (b) below 20 effective clusters, counted from the cluster sizes alone; (c) below 20 actual clusters | **(b).** From 20 on, both versions kept their error rates in every simulated case, and that is where the jackknife is slowest. Counted from sizes ($\nu$ with $r=1$, smallest over the groups, plus 1), the number is known before any fit, so all groups and all models on the same data get the same method. `jackknife` and `nojackknife` override it. (c) fails: with 20 to 30 very unequal clusters, difference tests without the jackknife still rejected up to 9.4%. (a) is simpler and slightly more accurate, at the cost of time. The cutoff was checked after seeing the results |
+| CS-8 | A pair repaired for an empty cell, with the jackknife. Today's $\hat\Gamma$ and $\hat\Gamma_C$ carry an extra term $\bar\psi\bar\psi'$ for it, as lavaan's does (CL4) | (a) no extra term: the repair is repeated in every deletion, so its effect on the variance is measured; (b) add the same term | **(b)** (first put as (a); changed 2026-12-30 when the owner asked why depart from today's approach). It keeps the owner's 2026-10-06 decision on repaired pairs, which lavaan and Mplus share, and the same treatment on both sides of the cutoff of 20. (a)'s reason was weak: leaving out a cluster usually leaves the cell empty, so the deletions show little of that uncertainty. Neither had been simulated then; both were later (`edge-result.md`), and (b) is slightly on the safe side |
+
 ### 5.1 API shape — **locked (Gate 6)**
 
 The signatures below are binding. Types live in `src/mata/dwlsmv_types.mata`;
@@ -5711,6 +6937,11 @@ included at $\pm B$ under `keep_bound`, else 0. It is all zeros by default, beca
 `keep_bound` such a pair aborts Stage 1. It is stored rather than derived because $|\hat\rho| = B$
 does not identify it: a status-1 root may be accepted at $\pm B$ itself. Module 11 maps the marked
 positions to variable names for `e()` and the output.
+
+`struct dwlsmv_stage1` carries three fields for clustered data (2026-12-30; Module 12, *Clustered data*), all empty without
+`vce(cluster)`: `real matrix GammaC` ($D\times D$, $\hat\Gamma_C$), `real matrix sdel` ($J\times D$, the deleted estimates $\hat s_{(c)}$, clusters in the
+order of their sorted ids; empty without the jackknife) and `real colvector nclus` ($J\times1$, the cluster sizes). `Gamma` stays the person-level matrix and the only source of
+$W_D$. $J$, the effective number, $\kappa$ and $\hat\Gamma_J$ are derived from them, not stored.
 
 ```text
 // ---- the index map (Gate 1) --------------------------------------------
@@ -5738,7 +6969,8 @@ struct dwlsmv_pairfit scalar
 // ---- Modules 1-4: Stage 1 as a whole -----------------------------------
 struct dwlsmv_stage1 scalar
     dwls_sample_stats(real matrix Y, real colvector K,
-                      | real scalar keep_bound)  // optional, default 0
+                      | real scalar keep_bound,  // optional, default 0
+                        real colvector cl)       // optional: cluster codes 1..J
 
 real matrix
     dwls_gamma(real matrix Y,
@@ -5799,6 +7031,9 @@ values, no `theta`. Any signature change that lets a structural model reach
 `dwls_sample_stats()` or `dwls_gamma()` breaks the paired validation design of
 Section 7.1, which depends on Stage 1 being checkable against lavaan with no
 structural model specified at all.
+
+*The optional `cl`* (2026-12-30, Module 12, *Clustered data*) is the cluster of each row, coded 1 to $J$. It is data, not model input, and
+changes nothing that Stage 1 returned before; it only fills the clustered fields of the struct.
 
 *In conditional mode Stage 1 takes `(Y, K, X)` and nothing else* (`dwls_sample_stats_cx()`, built
 2026-11-10). $X$ is data. There is no model specification, no start and no `theta`. `keep_bound`

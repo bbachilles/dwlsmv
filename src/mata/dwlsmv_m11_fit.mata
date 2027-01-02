@@ -57,7 +57,7 @@ void dwlsmv_m11_fit(string scalar canon, string scalar indlist, string scalar se
     real colvector endo, bvec, rho, rep, xv
     real matrix V, Ev, Cns, A, Gd, Cd, Bd, bnd, Cg
     real scalar i, k, f, nfix, P, T, N, cx
-    string scalar txt, nl, line, cvn
+    string scalar txt, nl, line, cvn, cun
     pointer() scalar p
 
     nl  = char(10)
@@ -230,6 +230,27 @@ void dwlsmv_m11_fit(string scalar canon, string scalar indlist, string scalar se
     st_local("N",          strofreal(N, "%21.0g"))
     st_local("T3",         strofreal(fit.T3, "%21.0g"))
     st_local("df",         strofreal(fit.T3_df, "%21.0g"))
+    // vce(cluster): nu per row of e(b) (cl_dfb), T3 without the correction; with efa() also the person-level
+    // covariance (cl_u), the denominator of the rotated estimates' design effects
+    if (rows(st.nclus) & fit.converged) {
+        dwlsmv_m11_cl_rows(dwlsmv_m11_cl_post(fit, st), par.free, par.fidx, stp)
+        if (efalist != "") {
+            Ev = dwlsmv_ev(dwlsmv_acov(fit.Delta, st.Gamma), N)
+            V  = J(par.nall, par.nall, 0)
+            for (i = 1; i <= par.nall; i++) {
+                for (k = 1; k <= par.nall; k++) {
+                    if (par.free[i] & par.free[k]) {
+                        V[i, k] = Ev[par.fidx[i], par.fidx[k]]
+                    }
+                }
+            }
+            cun = st_tempname()
+            st_matrix(cun, V)
+            st_matrixcolstripe(cun, stp)
+            st_matrixrowstripe(cun, stp)
+            st_local("cl_u", cun)
+        }
+    }
     dwlsmv_m11_fitidx(st, fit.T3, fit.T3_df)
     // residual diagnostics (@sec-resid-diag SR5, 2026-11-22): locals srmr, resid_m, nresid_m,
     // empty for a fit that did not converge; not reached by a conditional fit (returned above)

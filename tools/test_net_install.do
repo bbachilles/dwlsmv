@@ -10,6 +10,12 @@
 *! 0.4.0 test build fitted the older copies. Run after the change on StataMP 18 with
 *! differing copies planted in the folder: net_get_rc 0, every rc 0.
 *!
+*! 2026-12-30 (0.11.0): checks itemscreen, estat reliability, vce(cluster) and efa() with sort from the installed copy.
+*! Executed 2026-12-31 from the local folder dist/ at 20464a31 on StataMP 18 and 19: every rc 0, T3 as above.
+*! The itemscreen example data were added after that run. Executed with them 2026-12-31 from the local folder dist/ at
+*! 1ec380de on StataMP 18 and 19: every rc 0, itemscreen_example_rc included, T3 as above. The same 2027-01-02 from
+*! dist/ at edd4250f, the package of 0.11.0.
+*!
 *! Run in a FRESH session, and set the source first. For a tag vX.Y.Z:
 *!     global DWLSMV_FROM "https://raw.githubusercontent.com/bbachilles/dwlsmv/vX.Y.Z/dist/"
 *!     do tools/test_net_install.do
@@ -72,3 +78,21 @@ capture noisily dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (F2 <- F1@0)
 capture noisily estimates store h0
 capture noisily difftest h0 h1
 display "NETINST|difftest_rc|" _rc
+* from 0.11.0: the new commands, their help files and the clustered fit, all from the installed copy
+foreach f in itemscreen.ado itemscreen.sthlp dwlsmv_estat.ado dwlsmv_estat.sthlp {
+    capture noisily findfile `f'
+    display "NETINST|findfile_`f'_rc|" _rc
+}
+capture noisily dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (F2 <- F1)
+capture noisily estat reliability
+display "NETINST|reliability_rc|" _rc
+generate long netinst_id = ceil(_n / 50)
+capture noisily dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (F2 <- F1), vce(cluster netinst_id)
+display "NETINST|cluster_rc|" _rc
+capture noisily dwlsmv (F1 F2 -> y1-y6), efa(F1 F2) sort
+display "NETINST|efa_sort_rc|" _rc
+capture noisily itemscreen y1-y6
+display "NETINST|itemscreen_rc|" _rc
+capture noisily use dwlsmv_example_anxiety.dta, clear
+capture noisily itemscreen worry1-tense8
+display "NETINST|itemscreen_example_rc|" _rc

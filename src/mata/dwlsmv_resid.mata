@@ -48,7 +48,7 @@ real scalar dwlsmv_resid(struct dwlsmv_stage1 scalar st, real colvector rho,
 {
     real scalar p, P, T, N, k, pos, vi, vj
     real colvector r, gk, e, z
-    real matrix Eo, Zo
+    real matrix Eo, Zo, Gs
 
     // Stage 2 does not take a conditional Stage 1 result yet (spec 5.1).
     dwlsmv_s2_guard_st(st, "dwlsmv_resid")
@@ -107,10 +107,12 @@ real scalar dwlsmv_resid(struct dwlsmv_stage1 scalar st, real colvector rho,
     }
 
     r  = st.s[|T + 1 \ T + P|]
+    // clustered data: the scale is Gamma_*'s diagonal (spec Module 12)
+    Gs = (rows(st.nclus) ? dwlsmv_omega(st, 2) : st.Gamma)
     gk = J(P, 1, .)
     for (k = 1; k <= P; k++) {
         pos   = T + k
-        gk[k] = st.Gamma[pos, pos]
+        gk[k] = Gs[pos, pos]
     }
     // missing(): sum(), max() and min() cannot see a missing value (a project rule)
     if (missing(r) > 0) {

@@ -2,6 +2,8 @@
 *!
 *! Executed under StataMP 18 on 2026-10-04: tests/unit/test_dwlsmv.do.
 *! Each indicator's distinct observed values, sorted, become 0..K-1 (spec D9). Called under capture noisily (D8a).
+*! A fifth argument names the cluster variable (vce(cluster id); the fourth is then empty): Stage 1 gets the codes
+*! 1..J and keeps them in the external dwlsmv_m11_cl.
 *! With a fourth argument naming the covariate (a conditional fit, one binary 0/1 x, rows already
 *! marked out jointly with the indicators), Stage 1 is dwls_sample_stats_cx(Y, K, x), which has no
 *! keep_bound; keepbound is then ignored. The covariate is NOT recoded (spec 4.8, Coding): its
@@ -15,12 +17,13 @@ version 16
 mata:
 
 void dwlsmv_m11_stage1(string scalar touse, string scalar indlist, real scalar keepbound,
-                       | string scalar covar)
+                       | string scalar covar, string scalar clvar)
 {
     string rowvector ind
     real matrix X, Y, Xc
     real colvector K, u, x, r
     real scalar j, k
+    pointer(transmorphic) matrix C
     pointer() scalar pst, pY, px
 
     ind = tokens(indlist)
@@ -58,6 +61,17 @@ void dwlsmv_m11_stage1(string scalar touse, string scalar indlist, real scalar k
             *pst = dwls_sample_stats_cx(Y, K, Xc)
             return
         }
+    }
+    if (args() >= 5) {
+        // vce(cluster): the codes, in the row order of dwlsmv_m11_Y
+        C  = dwlsmv_cl_codes(touse, clvar, "", "")
+        px = crexternal("dwlsmv_m11_cl")
+        if (px == NULL) {
+            px = findexternal("dwlsmv_m11_cl")
+        }
+        *px  = C
+        *pst = dwls_sample_stats(Y, K, keepbound, *C[1, 1])
+        return
     }
     *pst = dwls_sample_stats(Y, K, keepbound)
 }

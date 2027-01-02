@@ -1,7 +1,8 @@
 *! dwlsmv -- build the help file's example datasets, build/dwlsmv_example.dta and
 *! build/dwlsmv_example_mg.dta (the invariance example, 2026-10-12) and
 *! build/dwlsmv_example_so.dta (the second-order example, 0.6.0) and
-*! build/dwlsmv_example_mb.dta (the several-blocks example, 0.10.0)
+*! build/dwlsmv_example_mb.dta (the several-blocks example, 0.10.0) and
+*! build/dwlsmv_example_anxiety.dta (the itemscreen example, 0.11.0)
 *!
 *! Decided 2026-10-05 (the user's): the help file's examples use a
 *! distributed dataset, dwlsmv_example.dta, not a test fixture. It is the
@@ -103,3 +104,41 @@ compress
 quietly save "build/dwlsmv_example_mb.dta", replace
 restore
 display "build_example: build/dwlsmv_example_mb.dta"
+
+* the itemscreen example (0.11.0; owner 2026-12-31): the data of the fixture
+* itemscreen_example.csv (fixtures/generate/gen_itemscreen_example.R, tier 1), unchanged,
+* with labels. The items and the answers are made up. fixtures/ is only read.
+preserve
+import delimited using "fixtures/data/itemscreen_example.csv", ///
+    clear varnames(1) delimiters(",") stringcols(_all)
+quietly destring worry* tense*, replace
+confirm numeric variable worry1 worry2 worry3 worry4 worry5 worry6 worry7 worry8
+confirm numeric variable tense1 tense2 tense3 tense4 tense5 tense6 tense7 tense8
+assert _N == 1000
+label define freq 0 "never" 1 "sometimes" 2 "often" 3 "almost always"
+foreach v of varlist worry1-tense8 {
+    assert inlist(`v', 0, 1, 2, 3)
+    label values `v' freq
+}
+label variable worry1 "I picture things going wrong"
+label variable worry2 "I worry about what tomorrow brings"
+label variable worry3 "Small problems grow large in my mind"
+label variable worry4 "My mind returns to unfinished matters"
+label variable worry5 "I worry about what the next day brings"
+label variable worry6 "I fear making the wrong decision"
+label variable worry7 "I ask others if things will be okay"
+label variable worry8 "Worries spoil my good moments"
+label variable tense1 "My shoulders and neck feel tight"
+label variable tense2 "My stomach is in knots"
+label variable tense3 "It takes me a long time to fall asleep"
+label variable tense4 "I clench my jaw without noticing"
+label variable tense5 "My heart beats fast even at rest"
+label variable tense6 "I wake up at night and stay awake"
+label variable tense7 "My breathing is quick and shallow"
+label variable tense8 "My hands feel cold or sweaty"
+label data "itemscreen example: 16 made-up anxiety items (simulated)"
+notes _dta: Made up: the items are not from a published scale, and no one answered them. Simulated from two factors correlated .5, worry1-worry8 (worry) and tense1-tense8 (physical tension), loadings .46 to .66; 4 categories; N = 1,000. worry2 and worry5 are worded almost alike (correlation .92); tense3 and tense6 are both about sleep (.68). The data of the dwlsmv test fixture itemscreen_example.csv.
+compress
+quietly save "build/dwlsmv_example_anxiety.dta", replace
+restore
+display "build_example: build/dwlsmv_example_anxiety.dta"

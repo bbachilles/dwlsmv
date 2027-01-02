@@ -19,6 +19,11 @@
 *!      and an endogenous (y5) factor, Phi_F2F2 written out. The 1e-6
 *!      tolerance was chosen after a smoke run showed T3 equal to the three
 *!      decimals it printed.
+*!  3b  SHORT FORMS (0.11.0; spec D2): met(unit) and its longer spellings
+*!      give the fit of metric(unitvariance), met(mark) that of metric(marker),
+*!      bit for bit; e(metric) and the replayed header have the full name.
+*!      Too short or misspelled values are rc 198 by metric()'s own message,
+*!      me() is no option, and meth() is still sem's method().
 *!   4  D8a/b/f, A STAGE 1 ABORT through the command: a duplicated item
 *!      aborts at rc 3498, with the legend (y4 = q7) and the pointer line;
 *!      under keepbound it fits, e(bound) marks exactly y1:q7, and the notes
@@ -162,6 +167,58 @@ display as text " 3. D2: T3 " %12.8f `T3m' " vs " %12.8f `T3u' "; std y2 " %9.6f
     "; std y5 " %9.6f `s5m' " vs " %9.6f `s5u'
 if abs(`T3m' - `T3u') > 1e-6 | `dfm' != e(df_T3) | abs(`s2m' - `s2u') > 1e-6 | abs(`s5m' - `s5u') > 1e-6 {
     display as error " 3. the metrics disagree"
+    local ++nfail
+}
+
+* ---- 3b. metric() shortened ----------------------------------------------------
+tempname bf
+foreach full in unitvariance marker {
+    quietly dwlsmv `mE', metric(`full')
+    matrix `bf' = e(b)
+    scalar tdw_T3f = e(T3)
+    local canonf `"`e(canon)'"'
+    if "`full'" == "unitvariance" {
+        local forms met(unit) metr(unitv) metric(unit) met(unitvariance)
+        local head "Metric: factor variances fixed at 1"
+    }
+    else {
+        local forms met(mark) metri(marke) metric(mark) met(marker)
+        local head "Metric: marker (first-listed indicator)"
+    }
+    foreach s of local forms {
+        * other results in memory first, so that a fit that is not made cannot pass
+        quietly regress y1 y2
+        capture noisily quietly dwlsmv `mE', `s'
+        local rc3b = _rc
+        local ok3b 0
+        if `rc3b' == 0 {
+            local ok3b = "`e(metric)'" == "`full'" & mreldif(e(b), `bf') == 0 & e(T3) == scalar(tdw_T3f) ///
+                & `"`e(canon)'"' == `"`canonf'"' & strpos(`"`e(cmdline)'"', "`s'") > 0
+            tdw_run "`head'" dwlsmv
+            local ok3b = `ok3b' & r(found) & r(rc) == 0
+        }
+        display as text " 3b. `s': rc `rc3b', as metric(`full') `ok3b'"
+        if !`ok3b' {
+            display as error " 3b. `s' is not metric(`full')"
+            local ++nfail
+        }
+    }
+}
+foreach s in met(uni) met(u) met(mar) met(m) met(unitvariances) met(unitx) met(variance) met(Unit) {
+    tdw_run "metric() must be marker or unitvariance" dwlsmv `mE', `s'
+    if r(rc) != 198 | !r(found) {
+        display as error " 3b. `s': rc " r(rc) ", message found " r(found)
+        local ++nfail
+    }
+}
+tdw_run "option method is not available with dwlsmv" dwlsmv `mE', meth(ml)
+if r(rc) != 198 | !r(found) {
+    display as error " 3b. meth(ml): rc " r(rc) ", message found " r(found)
+    local ++nfail
+}
+tdw_run "metric() must be" dwlsmv `mE', me(unit)
+if r(rc) != 198 | r(found) {
+    display as error " 3b. me(unit): rc " r(rc) ", read as metric() " r(found)
     local ++nfail
 }
 

@@ -173,6 +173,14 @@ struct dwlsmv_stage1 {
                               // accepted at +-B itself (spec 5.1, 2026-10-03).
                               // Conditional mode (dwls_sample_stats_cx): all
                               // zeros, since no pair is kept at the bound.
+    // Clustered data (spec Module 12). All three are empty without vce(cluster).
+    // Gamma stays the person-level matrix, the only source of the weights W_D.
+    real matrix     GammaC    // D x D, the clustered Gamma from cluster sums (CL2-CL4)
+    real matrix     sdel      // J x D, s with one cluster left out at a time, clusters
+                              // in the order of their sorted ids; empty without the
+                              // jackknife. Gamma_J is formed from it, not stored.
+    real colvector  nclus     // J x 1, the cluster sizes in the same order. J, the
+                              // effective number and kappa are derived from it.
 }
 
 // ---------------------------------------------------------------------------

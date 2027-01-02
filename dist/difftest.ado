@@ -1,4 +1,4 @@
-*! version 0.10.0  difftest -- scaled-and-shifted difference test between nested dwlsmv models
+*! version 0.11.0  difftest -- scaled-and-shifted difference test between nested dwlsmv models
 *!
 *!   difftest name1 [name2 ...]
 *!
@@ -120,6 +120,12 @@ program _difftest_run, rclass
         local kb`k'  `e(keepbound)'
         local met`k' `e(metric)'
         local grp`k' `e(groupvar)'
+        local cl`k'
+        local jk`k' .
+        if "`e(vce)'" == "cluster" {
+            local cl`k' `e(clustvar)'
+            local jk`k' = e(jackknife)
+        }
         mata: dwlsmv_dtfront_add("`nm'")
     }
 
@@ -155,6 +161,20 @@ program _difftest_run, rclass
             }
             exit 3498
         }
+        if "`cl1'" != "`cl`k''" {
+            if "`cl1'" == "" | "`cl`k''" == "" {
+                display as error "difftest check 4 (`nm1', `nmk'): one model was fitted with vce(cluster) and the other without."
+            }
+            else {
+                display as error "difftest check 4 (`nm1', `nmk'): the models use different cluster variables (`cl1', `cl`k'')."
+            }
+            exit 3498
+        }
+        if `jk1' != `jk`k'' {
+            display as error "difftest check 4 (`nm1', `nmk'): one model used the jackknife and the other did not."
+            display as error "Give both the same option, vce(cluster `cl1', jackknife) or vce(cluster `cl1', nojackknife)."
+            exit 3498
+        }
         * check 5: the same indicator order
         if "`ind1'" != "`ind`k''" {
             display as error "difftest check 5 (`nm1', `nmk'): the indicators are in a different order"
@@ -167,7 +187,8 @@ program _difftest_run, rclass
     local gvals
     if "`grp1'" != "" quietly levelsof `grp1' if `s1', local(gvals)
     mata: st_rclear()
-    mata: dwlsmv_dtfront("`s1'", "`ind1'", "`kb1'" != "", "`grp1'", "`gvals'")
+    if "`cl1'" == "" mata: dwlsmv_dtfront("`s1'", "`ind1'", "`kb1'" != "", "`grp1'", "`gvals'")
+    else mata: dwlsmv_dtfront("`s1'", "`ind1'", 0, "`grp1'", "`gvals'", "`cl1'", `jk1')
     * Mata wrote r() directly; an rclass program returns only its return list
     return add
 end

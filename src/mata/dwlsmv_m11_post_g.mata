@@ -215,6 +215,9 @@ void dwlsmv_m11_post_g(string scalar canon, string scalar indlist, string scalar
     st_local("nfix",       strofreal(nfix))
     st_local("T3",         strofreal(fit.T3, "%21.0g"))
     st_local("df",         strofreal(fit.T3_df, "%21.0g"))
+    if (rows(sts[1].nclus) & fit.converged) {
+        dwlsmv_m11_cl_rows(dwlsmv_m11_cl_post(fit, sts), P[., 5], P[., 7], stp)
+    }
     dwlsmv_m11_fitidx(sts, fit.T3, fit.T3_df)
     st_local("converged",  strofreal(fit.converged))
     st_local("iterations", strofreal(fit.iterations))

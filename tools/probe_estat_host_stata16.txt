@@ -1,0 +1,19 @@
+tools/probe_estat_host.do, laptop (milestone machine), 2026-12-29. The result lines of the log, not the whole log.
+Two passes say little: estat summarize had one row, F1, not found in the data, so no mean was compared
+(test_reliability.do part 10 repeats it on a dwlsmv fit), and "called under version 16" ran from a do-file that is
+itself under version 16.
+
+PROBE stata 16.1 born 13 Jun 2023 procs 4 Windows PC (64-bit x86-64)
+without handler: estat vce rc = 0
+without handler: estat summarize rc = 0
+without handler: estat ic rc = 321
+without handler: estat nonsense rc = 321
+without handler: estat reliability rc = 321
+bad option rc = 198
+with handler: estat vce rc = 0
+with handler: estat summarize rc = 0
+with handler: estat ic rc = 321
+with handler: estat nonsense rc = 321
+roweq [-1 -1 2 2] rownames [y1 y2 y1 y2]
+estat rel rc = 321  (information only)
+PROBE RESULT: 24 checks, 0 failed

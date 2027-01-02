@@ -44305,3 +44305,779 @@ stopifnot(st_n$n > 0, st_n$ok == st_n$n)
 ### What this section does not do
 
 It does not show that the new start is better than today's: that is the study's result, for its populations. It does not treat the DWLS stage, the frequency of ST2(f), ties between the $m$-th and the next eigenvalue (the start is then not unique), several groups or covariates (refused with `efa()`), or production code.
+
+## Item screening: the network, its penalty and the overlap score {#sec-screen}
+
+*Added 2026-12-28, for 0.11.0 (item screening and the network graph; design note E-132). It covers steps 2 to 4 of that note's table: the graphical lasso, the choice of its penalty, and the overlap score, and the smoothing before them (SC11). It precedes the spec and any code. What the owner has decided since, and what is open, is listed at the end.*
+
+*Written by the main session, not by the drafter: which statements are needed is the design question. **Executed by the main session, 2026-12-28:** this section's chunks, extracted from this file and run alone (base R only, about 50 s): **`sc-verify: 159 of 159` under R 4.3.3 and under R 4.6.0**, both on Linux (100 checks before SC10 and 134 before SC11, all the same day). SC11's routine agrees with `Matrix::nearPD` 1.6.5 to 5e-14 in 300 random matrices and, for 150 items, 3 more, two of which stop at the limit of 100 steps, each with the same number of steps (E-132). A second read-only agent reviewed SC11; its findings on overstated text and weak checks are worked in. Of 26 deliberate errors in SC11's chunk, 25 are caught by a failing check. The other divides the stopping rule by the norm of the new matrix instead of the old, and changes no step count or result here. The links also agree with CRAN's `glasso` 1.11 in 27 of 27 cases, within the sum of the two certificates (at most 7e-12; E-132). A read-only agent with fresh context reviewed the first version; one false sentence, one wrong proof step, one overstated header and several untested formulas were corrected after it. Deliberate errors were put into the formulas and routines, 35 before SC10 and 22 for it. All are caught by a failing check except three in the quick solver for the table. Those are not caught by a failing check: a looser acceptance limit changes no result, and with a wrong penalty for the linked pairs, or if it never removes a link, the solver's own certificate rejects the result and the slower routine takes over (the first round let one through, in the error bound of SC6(d), and that check was tightened). **Not run** as part of a whole-file render. Nothing here tests production code. **2026-12-29:** *Finishing a level* (SC4) and its chunk `sc-newton` were added during the build; the section run alone then gives **`sc-verify: 164 of 164`** under R 4.3.3 (about two minutes). SC12 and its chunk `sc-12` were added the same day, after part B: **`sc-verify: 180 of 180`** under R 4.3.3. A read-only agent with fresh context reviewed SC12; four statements that were false or too broad and several weak checks were corrected. Its 22 deliberate errors: 16 were caught before the correction. Of the six others, four are caught now; the last two change only the simulated case in (f), where the statement still holds.*
+
+**What this section reads.** Nothing but its own chunks, in order. $R$ is a population matrix or, where sampling error is wanted, a matrix of Pearson correlations of simulated normal vectors: the results are about what is done *to* $R$, not about Stage 1.
+
+### Setting
+
+$R$ is the $p\times p$ matrix of Stage 1 correlations, $p\ge3$, with unit diagonal. It need not be positive definite. Write $m_R=\max_{j\ne k}|r_{jk}|$, assumed positive, and $\lVert K\rVert_o=\sum_{j\ne k}|k_{jk}|$ (both triangles). For a penalty $\lambda>0$ the **network** comes from
+$$\hat K(\lambda)=\arg\min_{K\succ0}\ \ell_\lambda(K),\qquad \ell_\lambda(K)=-\log\det K+\operatorname{tr}(RK)+\lambda\lVert K\rVert_o .$$
+The diagonal is not penalised. The **links** are the partial correlations $a_{jk}=-\hat k_{jk}/\sqrt{\hat k_{jj}\hat k_{kk}}$, $a_{jj}=0$. The penalty is one of 100 values, equally spaced in the logarithm from $.1\,m_R$ to $m_R$, chosen by EBIC (SC5). The **overlap score** is
+$$\omega_{jk}=\frac{\bigl|\sum_u a_{ju}a_{uk}+a_{jk}\bigr|}{\min(s_j,s_k)+1-|a_{jk}|},\qquad s_j=\sum_u|a_{ju}| .$$
+These are the settings the design note read from EGAnet 2.5.0. They are taken as given here, not defended.
+
+**What the criterion is.** $\frac N2(\log\det K-\operatorname{tr}(RK))$ is the normal log-likelihood of $N$ *continuous* vectors with sample correlations $R$. With polychoric correlations it is a working criterion, not the likelihood of the data. Nothing below uses it as a likelihood, and no property that EBIC has under normality is claimed.
+
+### SC1: the solution, when it exists, is unique and has a two-line test
+
+(a) **Derived.** $-\log\det$ is strictly convex and the rest is convex, so there is at most one minimiser.
+
+(b) **Derived.** With $W=K^{-1}$, a matrix $K\succ0$ is the minimiser if and only if $w_{jj}=1$ and, for $j\ne k$,
+$$w_{jk}=r_{jk}+\lambda\operatorname{sign}(k_{jk})\ \text{ if }k_{jk}\ne0,\qquad |w_{jk}-r_{jk}|\le\lambda\ \text{ if }k_{jk}=0 .$$
+This is $0\in\partial\ell_\lambda(K)$, sufficient by convexity. Multiplying by $K$ and taking traces gives $\operatorname{tr}(R\hat K)=p-\lambda\lVert\hat K\rVert_o$.
+
+(c) **Derived. Reverse-scored items.** If $D$ is diagonal with entries $\pm1$, the solution for $DRD$ is $D\hat KD$. So reversing an item changes the signs of its links and nothing else.
+
+### SC2: when it exists, and what happens if $R$ is not positive definite
+
+This is the case the screen is for: near-duplicate items can make $R$ indefinite.
+
+(a) **Derived.** The minimum exists if and only if some positive definite $V$ with unit diagonal has $|v_{jk}-r_{jk}|\le\lambda$ for all $j\ne k$. *If:* for such a $V$, $\operatorname{tr}(RK)+\lambda\lVert K\rVert_o\ge\operatorname{tr}(VK)$, so $\ell_\lambda(K)\ge-\log\det K+\operatorname{tr}(VK)$, whose level sets are compact in the positive definite matrices. *Only if:* by SC1(b), $V=\hat K^{-1}$ is one. In particular a positive definite $R$ always has a solution.
+
+(b) **Derived. A sufficient condition in one eigenvalue.** Let $e$ be the smallest eigenvalue of $R$, $e\le0$. $V=(1-t)R+tI$ has unit diagonal, lies within $t\,m_R$ of $R$, and is positive definite when $t>|e|/(1+|e|)$. So the minimum exists for every
+$$\lambda>\frac{|e|}{1+|e|}\,m_R .$$
+
+(c) **Derived. The whole path exists when $e>-1/9$,** since the smallest penalty is $.1\,m_R$ and $|e|/(1+|e|)<.1$ is $|e|<1/9$. This does not depend on $p$ or on the size of the correlations.
+
+(d) **Derived. The constant cannot be improved.** Take $p=3$, $r_{12}=r_{13}=a$, $r_{23}=-a$, $a>\frac12$, so $e=1-2a$. The matrix is unchanged by the signed permutations that keep its pattern. Averaging a feasible $V$ over them gives a feasible $V$ of the same pattern with one common size $b\ge a-\lambda$, positive definite only if $b<\frac12$. So a solution exists if and only if $\lambda>a-\frac12$, which is exactly the bound in (b). Adding uncorrelated items changes none of this, so it holds for every $p\ge3$. For $\lambda<a-\frac12$ the objective is unbounded below, along $I+tvv'$ with $v=(1,-1,-1)'$.
+
+**What this means.** Mathematically, an indefinite $R$ need not be smoothed before the network is fitted (the command does smooth it, @sec-sc-open point 1), as long as its smallest eigenvalue is above $-1/9$. Below that some levels of the path *may* have no solution. The condition is sufficient, not necessary: the review's matrices reached $-.186$ and the routines still returned finite networks, whose optimality was not checked. Without a solution an iterative routine does not stop by itself, or stops at a meaningless matrix; SC3 detects this.
+
+### SC3: a certificate for any computed network
+
+A stopping rule on the change between sweeps says nothing about the distance to the solution. The following does, whatever routine produced $K$.
+
+**Derived.** Let $K\succ0$ be any computed matrix, $W=K^{-1}$, and let $E$ be the amount by which SC1(b) fails: $e_{jj}=w_{jj}-1$; $e_{jk}=w_{jk}-r_{jk}-\lambda\operatorname{sign}(k_{jk})$ where $k_{jk}\ne0$; and $e_{jk}=\operatorname{sign}(w_{jk}-r_{jk})\,(|w_{jk}-r_{jk}|-\lambda)_+$ where $k_{jk}=0$. Assume the solution $\hat K$ exists, and let
+$$\eta=\lVert K^{1/2}EK^{1/2}\rVert_F=\sqrt{\operatorname{tr}(EKEK)}<1,\qquad \delta=\frac{\eta}{1-\eta}.$$
+Then $\lVert K^{-1/2}\hat KK^{-1/2}-I\rVert_F\le\delta$, and if $\delta<1$ every link satisfies
+$$|\hat a_{jk}-a_{jk}|\le\varepsilon:=\frac{2\delta}{1-\delta}.$$
+
+*Proof.* $W=R+\lambda G+E$ and $\hat K^{-1}=R+\lambda\hat G$, with $G,\hat G$ subgradients of $\lVert\cdot\rVert_o$ at $K,\hat K$. Subgradients are monotone, $\langle\hat K-K,\hat G-G\rangle\ge0$, so $\langle\hat K-K,W-\hat K^{-1}\rangle\le\langle\hat K-K,E\rangle$. Let $\nu_i$ be the eigenvalues of $M=K^{-1/2}\hat KK^{-1/2}$. The left side is $\operatorname{tr}((M-I)(I-M^{-1}))=\sum(\nu_i-1)^2/\nu_i\ge x^2/(1+x)$ with $x=\lVert M-I\rVert_F$, since $\nu_i\le1+x$. The right side is $\operatorname{tr}((M-I)K^{1/2}EK^{1/2})\le x\eta$. So $x\le\eta(1+x)$, which is the first claim. For the links, divide $\hat k_{jk}-k_{jk}$ by $\sqrt{k_{jj}k_{kk}}$: it is at most $\delta$ in size, and $\hat k_{jj}/k_{jj}$ lies within $1\pm\delta$. Hence $|\hat a_{jk}-a_{jk}|\le(\delta+|a_{jk}|\delta)/(1-\delta)\le2\delta/(1-\delta)$. ∎
+
+- *It needs only $K$, $R$ and $\lambda$,* and is linear in the residual. A test can compare two programs' links against the **sum of their certificates**, so no tolerance has to be chosen.
+- *It assumes that a solution exists.* The rule for that is easy: $\eta<1$ shows it. $W-E=R+\lambda G$ has unit diagonal and lies within $\lambda$ of $R$, and $W-E=K^{-1/2}(I-K^{1/2}EK^{1/2})K^{-1/2}\succ0$. So SC2(a) holds. **A network with a certificate therefore exists, and no separate check of $R$ is needed.**
+- *It bounds the links, not which of them are zero.* A computed link with $|a_{jk}|>\varepsilon$ is certainly a link. A computed zero is a zero of the solution up to $\varepsilon$.
+- *It is not sharp for the links* (the checks see errors up to about a quarter of $\varepsilon$); the factor 2 rests on the proof.
+- *Rounding.* $E$ is computed from an inverse, so it cannot be trusted below about $10^{-16}$ times the condition number of $K$.
+
+### SC4: a routine that accepts any positive definite start
+
+**Derived.** Fix all of $K$ except row and column $j$. Let $A=(K_{-j,-j})^{-1}$, $\beta=K_{-j,j}$ and $c=k_{jj}-\beta'A\beta>0$. Then $\ell_\lambda=\text{const}-\log c+c+\beta'A\beta+2r_j'\beta+2\lambda\lVert\beta\rVert_1$, so $c=1$ and $\beta$ solves a lasso with the positive definite matrix $A$:
+$$\beta_i\leftarrow\frac{S\bigl(-r_{ij}-\sum_{l\ne i}a_{il}\beta_l,\ \lambda\bigr)}{a_{ii}},\qquad k_{jj}=1+\beta'A\beta,\qquad S(x,\lambda)=\operatorname{sign}(x)(|x|-\lambda)_+ .$$
+$A=W_{-j,-j}-w_jw_j'/w_{jj}$, so no inverse is computed per column. Every step lowers $\ell_\lambda$ and keeps $K\succ0$, because its Schur complement is $c=1$. This is the primal form (Mazumder and Hastie 2012). It has two uses here: the lasso stays convex when $R$ is indefinite, and any positive definite $K$ is a valid start, the solution at the previous penalty included. Convergence is not derived here; SC3 shows whether it was reached. The more common dual form updates $W$ from $W=R$, which is not a valid start when $R$ is indefinite. Which form is built is a choice for the build: SC3 judges either.
+
+**Finishing a level** *(added 2026-12-29, during the build)*. The sweeps find quickly which pairs have a link, but on long scales of very strong items they need hundreds of rounds to settle the values. Let $E$ be the pairs with a link after a sweep, $s_{jk}=\operatorname{sign}k_{jk}$ on $E$ and 0 elsewhere, and $P_E$ the map that sets every pair outside $E$ to 0 and keeps the diagonal. As long as no sign on $E$ changes and no link is added, the objective is
+$$g(K)=-\log\det K+\operatorname{tr}\{(R+\lambda s)K\},\qquad \nabla g=P_E(R+\lambda s-W),\qquad \nabla^2g[D]=P_E(WDW),\qquad W=K^{-1},$$
+smooth and strictly convex, because $\operatorname{tr}(DWDW)>0$ for symmetric $D\ne0$. The Newton step solves $P_E(WDW)=-\nabla g$ for $D=P_E(D)$; conjugate gradients do so with products of $p\times p$ matrices only. $G\mapsto P_E(KGK)$ is the preconditioner. When every pair has a link it is the exact inverse, since then $D=KGK$ solves $WDW=G$. If the full step would change the sign of a link, the step ends where the first link reaches 0, and that link leaves $E$. If $K$ would no longer be positive definite, or the certificate gets no smaller without a link leaving, the step is not taken and the next sweep follows. A minimiser of $g$ with the signs $s$ solves the whole problem exactly when also $|w_{jk}-r_{jk}|\le\lambda$ outside $E$ (SC1(b)). SC3's $\delta$ contains both conditions, so it judges the result as before. Only a sweep can add a link. That the steps with a link leaving lower the objective is not claimed; if they do not help, the sweeps remain.
+
+### SC5: the path and EBIC
+
+For each penalty let $L(\lambda)=\log\det\hat K-\operatorname{tr}(R\hat K)$ and let $q(\lambda)$ be the number of pairs with a link. EBIC is $-NL+q\log N+4\gamma q\log p$. The network is the one with the smallest EBIC at $\gamma=.5$; if some item then has no link, $\gamma$ is lowered to .25 and then to 0.
+
+(a) **Derived. Groups of items separate.** Join two items when $|r_{jk}|>\lambda$. The connected groups of this graph are exactly the connected groups of the network (Witten, Friedman and Simon 2011; Mazumder and Hastie 2012), and each group can be solved alone. *One direction:* put the groups' own solutions in blocks; between them $w_{jk}=0$ and $|r_{jk}|\le\lambda$, so SC1(b) holds, and by uniqueness this is the solution. *The other:* if the network's groups are finer, then $w_{jk}=0$ between two of them, and SC1(b) gives $|r_{jk}|\le\lambda$ there.
+
+(b) **Derived. An item has no link if and only if $\max_{k\ne j}|r_{jk}|\le\lambda$:** (a) for a group of one. So the condition that lowers $\gamma$ needs no network, only the chosen $\lambda$. At $\lambda=m_R$ no item has a link and $\hat K=I$. (In code the first level must be $m_R$ itself: $\exp(\log m_R)$ can round below it and leave a link of rounding size.) And an item whose largest correlation is at most $.1\,m_R$ has no link at any level, so lowering $\gamma$ cannot connect it.
+
+(c) **Derived. $L$ rises strictly as the penalty falls,** as long as there is a link. For $\lambda_1<\lambda_2$ with solutions $K_1,K_2$, compare each in the other's objective: $-L_1+\lambda_1\lVert K_1\rVert_o\le-L_2+\lambda_1\lVert K_2\rVert_o$, and likewise at $\lambda_2$. Adding gives $\lVert K_1\rVert_o\ge\lVert K_2\rVert_o$, and then the first gives $L_1\ge L_2$. If $L_1=L_2$, the first gives equal norms, so $K_1$ is also optimal at $\lambda_2$ and $K_1=K_2$; by SC1(b) that is possible only without links.
+
+(d) **Derived. More data does not remove the penalty.** Let all levels have a solution. The smallest is below $m_R$, so it has a link, and for fixed $R$ (c) makes $-NL$ dominate, so for $N$ large enough EBIC chooses the smallest penalty, $.1\,m_R$. The network does **not** tend to the partial correlations. In its limit the fitted correlation of every linked pair is off by $.1\,m_R$, against the sign of the link: towards zero when link and correlation agree in sign, away from it when they do not (SC1(b)).
+
+(e) **The choice is not continuous** (an argument, not checked)**.** $q$ is a count, so a small change in $R$ can move the choice to another level. Two programs with correlations that agree to eight digits can report networks that differ visibly when two levels nearly tie. A comparison should therefore first compare the chosen level.
+
+### SC6: the overlap score
+
+(a) **Derived. $0\le\omega_{jk}<1$.** For $u\ne j,k$, $|a_{ju}a_{uk}|\le\min(|a_{ju}|,|a_{uk}|)$, so the numerator is at most $(\min(s_j,s_k)-|a_{jk}|)+|a_{jk}|=\min(s_j,s_k)$. The denominator is larger by $1-|a_{jk}|>0$.
+
+(b) **Derived. Reverse scoring does not change it.** With SC1(c), $a_{jk}\to d_jd_ka_{jk}$. Each product $a_{ju}a_{uk}$ gains $d_jd_u^2d_k=d_jd_k$, as $a_{jk}$ does, and the absolute value removes it. Items can be screened before they are reversed.
+
+(c) **It can hide a link.** The absolute value is taken after the sum, so a negative link and positive shared neighbors cancel: with $a_{12}=-.09$, $a_{13}=a_{23}=.3$ the score of the pair (1, 2) is 0.
+
+(d) **Derived. Error in the links.** If every link is within $\varepsilon$, then with $n_{jk}$ the denominator,
+$$|\hat\omega_{jk}-\omega_{jk}|\le\frac{(s_j+s_k-2|a_{jk}|+1)\varepsilon+(p-2)\varepsilon^2+(p-2)\,\varepsilon\,\omega_{jk}}{n_{jk}-(p-2)\,\varepsilon}$$
+when $(p-2)\varepsilon<1$. (The numerator moves by at most $\sum_{u\ne j,k}(|a_{ju}|+|a_{uk}|+\varepsilon)\varepsilon+\varepsilon$. The denominator is 1 plus the smaller of two sums of $p-2$ links, those of $j$ and of $k$ to the other items, so it is at least 1 and moves by at most $(p-2)\varepsilon$.) With SC3 this gives a certified score, and says when a pair's level (.20, .25, .30) is certain.
+
+(e) **Derived. The score of a pair is never larger than the largest link in the network,** whatever the network. Let $c=\max_{u\ne v}|a_{uv}|$ and $T=\min(s_j,s_k)-|a_{jk}|$. The numerator is at most $\sum_{u\ne j,k}|a_{ju}||a_{uk}|+|a_{jk}|\le cT+c$, and the denominator is $T+1$. So whatever limits the links limits the scores.
+
+### SC7: equal items of one factor: the score *is* the link, and depends on the length of the scale
+
+*Several correlated factors and unequal loadings: SC10. Real items never load equally: this is the reference case.*
+
+**Derived.** Let the $p$ items of a factor correlate equally at $\rho>0$, with no correlation to items outside. For $0\le\lambda<\rho$ the solution within the factor is the inverse of the matrix with every correlation $\rho-\lambda$: its off-diagonal elements are negative, so SC1(b) holds with sign $-1$ throughout, and SC5(a) covers the outside. Hence with $x=\rho-\lambda$
+$$a=\frac{x}{1+(p-2)x},\qquad \omega=\frac{(p-2)a^2+a}{(p-1)a+1-a}=a .$$
+
+- *For equal items the overlap score adds nothing to the partial correlation.* It is the same number.
+- *It falls with the length of the scale.* It is below $1/(p-1)$ however strong the items are. So with **five or more** equal items no population score reaches .25, and with six or more none reaches .20.
+- *Short scales pass any of the three levels without redundancy.* A score of $c$ needs $x\ge c/(1-(p-2)c)$. At the smallest penalty $x=.9\rho$ when $\rho$ is the largest correlation, which by SC5(d) is the limit in large samples. The equal loading at which *every* pair of a clean factor passes:
+
+```{r sc-table, echo = FALSE}
+sc_need <- function(p, c) { d <- 1 - (p - 2) * c; x <- if (d > 1e-12) c / d / .9 else Inf; if (x < 1) sprintf("%.2f", sqrt(x)) else "never" }
+knitr::kable(data.frame(items = 3:6, `some (.20)` = sapply(3:6, sc_need, c = .20), `moderate (.25)` = sapply(3:6, sc_need, c = .25),
+  `high (.30)` = sapply(3:6, sc_need, c = .30), check.names = FALSE), align = "lccc")
+```
+
+This explains the review's finding 1. Two limits: correlated factors lower the scores somewhat (the checks reproduce the review's EGAnet values for them), and these are population values. The largest score of a *sample* lies above them: with three items at .70 and factors correlated .4 the population score is .240, and the review still found a pair above .25 in every dataset.
+
+### SC8: unequal items of one factor: no value of the score separates redundancy from strength
+
+*Several correlated factors: SC10.*
+
+Let one factor hold all items: $r_{jk}=l_jl_k$, except that items 1 and 2 may have a residual correlation $r$. Write $u_j=l_j/\sqrt{1-l_j^2}$, $l_j>0$. This part takes $\lambda=0$, the partial correlations themselves.
+
+(a) **Derived. The links.** Let $D=1+\sum_ju_jv_j$, where $v_j=u_j$ for $j>2$, $v_1=(u_1-ru_2)/(1-r^2)$ and $v_2=(u_2-ru_1)/(1-r^2)$; let $g_j=h_j-v_j^2/D$ with $h_1=h_2=1/(1-r^2)$ and $h_j=1$ otherwise. By the Sherman–Morrison formula, for a pair other than (1, 2)
+$$a_{jk}=\frac{v_jv_k}{D\sqrt{g_jg_k}},\qquad a_{12}=\frac{r/(1-r^2)+v_1v_2/D}{\sqrt{g_1g_2}} .$$
+
+(b) **Derived. Every cutoff is passed by clean items.** With $r=0$ and $u_1=u_2\to\infty$, $a_{12}\to1$ and the other links of both items go to 0, so $\omega_{12}\to1$. By continuity $\omega_{12}$ takes every value from its value at equal loadings up to 1. **At $\lambda=0$ there is, for every cutoff below 1, a one-factor population with nothing redundant in it above the cutoff.** The same holds for the link itself. At the penalties actually used the limit 1 is not reached, but the levels .20 to .30 are passed: the checks reproduce the review's EGAnet values of .27 to .46 at the smallest penalty.
+
+(c) **Derived. And every cutoff is missed by some redundant pair.** With equal loadings and $r=0$, $\omega_{12}=x/(1+(p-2)x)$ with $x=l^2$ (SC7), which goes to 0 with the loading, and $\omega_{12}$ is continuous in $r$. So for every positive cutoff there are loadings and an $r>0$ that stay below it. That $r$ may be small: this says that no cutoff is safe, not how often a pair is missed.
+
+(d) **What does separate the two is the other items.** With four or more items, $r_{12}r_{34}-r_{13}r_{24}$ is 0 for clean items and $r\sqrt{(1-l_1^2)(1-l_2^2)}\,l_3l_4$ for redundant ones. That is a residual from a factor model, which needs a model. The checks build a clean pair and a redundant pair with the *same* overlap score, one with this difference at 0 and one not.
+
+So the score can order pairs for reading. It cannot say why a pair is high. This agrees with the owner's direction (three levels, no verdict).
+
+### SC9: which item of a pair is the more connected one (one factor)
+
+*Several correlated factors: SC10.*
+
+Setting of SC8, $0<r<1$, and items 1 and 2 are the pair, $l_1>l_2$.
+
+(a) **Derived. The stronger item has the larger links to all other items,** in absolute value. $v_1-v_2=(u_1-u_2)/(1-r)>0$ and $v_1+v_2=(u_1+u_2)/(1+r)>0$, so $v_1>|v_2|$. $v^2/(h-v^2/D)$ increases in $v^2$, and $h_1=h_2$. So $|a_{1k}|>|a_{2k}|$ for every $k>2$. The same is true if each is entered without the other: with $S$ the sum of $u^2$ over the remaining items, $a_{jk}^2=u_j^2u_k^2/\{(1+S)(1+S-u_k^2+u_j^2)\}$, which increases in $u_j^2$.
+
+(b) **Derived. The weaker item's links turn negative when $r>u_2/u_1$,** although it is a good item: its twin explains more than all it shares with the others. A negative link of one item of a pair is therefore not a sign of a badly scored item.
+
+(c) **Verified, not derived.** The stronger item's *largest overlap with the other items* is also the larger one, in all of the random populations of the checks, at $\lambda=0$ and at the smallest penalty. (The reviewer found the same in 40,000 further populations at $\lambda=0$ and 1,200 at the smallest penalty, where 9 were ties.)
+
+**Consequence for the rule** (written before part B; the rule chosen since is SC12's). `UVA()` keeps the item whose largest overlap with the others is lower. By (c) that is the weaker item, which is what the design note saw in simulated data. Two rules would keep the stronger one: the reverse of `UVA()`'s, by (c), and "the item more strongly tied to the rest once its twin is set aside", the design note's direction, by (a). Only the second is derived. This is for one factor, positive loadings and no cross-loading; it does not say which rule serves the final model better.
+
+### The routines used from here on {#sec-sc-routines}
+
+*For the tables of SC10 and for all checks. Not production code.*
+
+```{r sc-core}
+# Base R only; reads no other chunk. Everything new starts with sc_.
+sc_n <- new.env(); sc_n$n <- 0; sc_n$ok <- 0; sc_n$bad <- character()
+sc_check <- function(label, cond) {
+  cond <- length(cond) > 0 && isTRUE(all(cond)); sc_n$n <- sc_n$n + 1
+  if (cond) sc_n$ok <- sc_n$ok + 1 else sc_n$bad <- c(sc_n$bad, label)
+  invisible(cond)
+}
+sc_ut <- function(M) M[upper.tri(M)]
+sc_root <- function(f, lo, hi) tryCatch(uniroot(f, c(lo, hi), tol = 1e-14)$root, error = function(e) NA_real_)   # NA fails the check that uses it
+sc_max <- function(R) max(abs(sc_ut(R)))
+sc_soft <- function(x, l) sign(x) * pmax(abs(x) - l, 0)
+sc_inv <- function(K) chol2inv(chol(K))
+sc_obj <- function(K, R, lam) -as.numeric(determinant(K)$modulus) + sum(R * K) + lam * (sum(abs(K)) - sum(abs(diag(K))))
+# SC3: the residual E, delta, and the bound on the links
+sc_E <- function(K, R, lam) { G <- sc_inv(K) - R; E <- ifelse(K != 0, G - lam * sign(K), sc_soft(G, lam)); diag(E) <- diag(G); E }
+sc_delta <- function(K, R, lam) { H <- chol(K); eta <- sqrt(sum((H %*% sc_E(K, R, lam) %*% t(H))^2)); if (eta < 1) eta / (1 - eta) else Inf }
+sc_eps <- function(d) ifelse(d < 1, 2 * d / (1 - d), Inf)
+# SC4: the primal routine. Stops on the certificate only; conv says whether it was reached
+sc_net <- function(R, lam, K = diag(nrow(R)), tol = 1e-11, cap = 400, trace = FALSE) {
+  p <- nrow(R); d <- Inf; f <- numeric()
+  for (it in seq_len(cap)) {
+    W <- sc_inv(K)
+    for (j in seq_len(p)) {
+      A <- W[-j, -j] - tcrossprod(W[-j, j]) / W[j, j]; b <- K[-j, j]; r <- R[-j, j]; g <- drop(A %*% b)
+      for (k in 1:300) { mv <- 0
+        for (i in seq_along(b)) { new <- sc_soft(-(r[i] + g[i] - A[i, i] * b[i]), lam) / A[i, i]; s <- new - b[i]; if (s != 0) { g <- g + A[, i] * s; b[i] <- new; mv <- max(mv, abs(s)) } }
+        if (mv <= 1e-15 * (1 + max(abs(b)))) break }
+      K[-j, j] <- b; K[j, -j] <- b; K[j, j] <- 1 + sum(b * g)
+      W[-j, -j] <- A + tcrossprod(g); W[-j, j] <- -g; W[j, -j] <- -g; W[j, j] <- 1
+      if (trace) f <- c(f, sc_obj(K, R, lam))
+    }
+    if (!all(is.finite(K)) || inherits(try(chol(K), silent = TRUE), "try-error")) { d <- Inf; break }
+    d <- sc_delta(K, R, lam); if (d <= tol) break
+  }
+  list(K = K, delta = d, conv = d <= tol, it = it, f = f)
+}
+# An independent routine, the design note's: the dual form, which updates W = K^-1 (docs/notes/item-screening/uva_check.R)
+sc_dual <- function(S, l, tol = 1e-12) { p <- nrow(S); W <- S; B <- matrix(0, p - 1, p)
+  for (it in 1:2000) { W0 <- W
+    for (j in 1:p) { V <- W[-j, -j]; s <- S[-j, j]; b <- B[, j]
+      for (k in 1:2000) { b0 <- b; for (i in seq_along(b)) b[i] <- sc_soft(s[i] - sum(V[i, -i] * b[-i]), l) / V[i, i]; if (max(abs(b - b0)) < tol) break }
+      B[, j] <- b; w <- drop(V %*% b); W[-j, j] <- w; W[j, -j] <- w }
+    if (max(abs(W - W0)) < tol) break }
+  K <- matrix(0, p, p); for (j in 1:p) { K[j, j] <- 1 / (W[j, j] - sum(W[-j, j] * B[, j])); K[-j, j] <- -B[, j] * K[j, j] }
+  K <- (K + t(K)) / 2; K }
+sc_link <- function(K) { A <- -K / sqrt(outer(diag(K), diag(K))); diag(A) <- 0; A }
+sc_den <- function(A) { s <- colSums(abs(A)); outer(s, s, pmin) + 1 - abs(A) }
+sc_wto <- function(A) { O <- abs(A %*% A + A) / sc_den(A); diag(O) <- 0; O }
+# Populations: k factors of m items, loadings l, factor correlation phi; res = residual correlation of items 1 and 2
+sc_pop <- function(k, m, l, phi = 0, res = 0) { f <- rep(seq_len(k), each = m); l <- rep_len(l, k * m); P <- matrix(phi, k, k); diag(P) <- 1
+  R <- outer(l, l) * P[f, f]; R[1, 2] <- R[2, 1] <- R[1, 2] + res * sqrt((1 - l[1]^2) * (1 - l[2]^2)); diag(R) <- 1; R }
+sc_draw <- function(S, N, seed) { set.seed(seed, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection"); cor(matrix(rnorm(N * ncol(S)), N) %*% chol(S)) }
+# Clean item sets, k = 3 factors correlated phi, loadings drawn from a range: highest score, at the smallest penalty.
+# sc_low: for matrices whose links are positive or 0, which is quicker than the routine. Correlations of linked pairs are lowered by the penalty (SC1(b)); the pairs
+# in Z have no link, and their fitted correlations are found by Newton steps. Accepted only with a certificate; otherwise the routine solves it
+sc_low <- function(R, tol = 1e-8) { lam <- .1 * sc_max(R); up <- which(upper.tri(R), arr.ind = TRUE); r <- R[up]; w <- r - lam; Z <- rep(FALSE, length(r))
+  W <- function(w) { V <- diag(nrow(R)); V[up] <- w; V[up[, 2:1]] <- w; V }
+  ans <- tryCatch({ for (i in 1:40) { for (n in 1:15) { K <- sc_inv(W(w)); if (!any(Z) || max(abs(K[up][Z])) < 1e-12) break; a <- up[Z, 1]; b <- up[Z, 2]
+        w[Z] <- w[Z] + solve(K[a, a] * K[b, b] + K[a, b] * K[b, a], K[up][Z]) }
+      add <- !Z & K[up] > 0; drop <- Z & w < r - lam; if (!any(add | drop)) break; Z <- (Z | add) & !drop; w[drop] <- r[drop] - lam }
+    K[up][Z] <- 0; K[up[, 2:1]][Z] <- 0; if (sc_delta(K, R, lam) <= tol) K else NULL }, error = function(e) NULL)
+  if (is.null(ans)) { ans <- sc_net(R, lam, tol = tol); ans <- if (ans$conv) ans$K else NA * R }; ans }
+sc_summ <- function(v) c(median(v), mean(v >= .20), mean(v >= .25), mean(v >= .30))
+# SC10(e): the equal case in closed form (l the loading, lam the penalty as a share of the correlation within a factor)
+sc_eq <- function(l, k, m, phi, lam = .1) { x <- (1 - lam) * l^2; ph <- max(phi - lam, 0) / (1 - lam); u2 <- x / (1 - x); e <- c(1 + (k - 1) * ph, 1 - ph); mu <- e / (1 + m * u2 * e)
+  A <- u2 * (mu[1] + (k - 1) * mu[2]) / k; B <- u2 * (mu[1] - mu[2]) / k; a <- A / (1 - A); b <- B / (1 - A); c(link = a, between = b, score = a - (k - 1) * m * b * (a - b) / ((m - 2) * a + 1 + (k - 1) * m * b)) }
+sc_unequal <- function(n, phi = .4) { set.seed(1028, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection"); out <- NULL
+  for (z in list(c(.5, .8), c(.4, .9))) for (m in c(3, 4, 5, 6, 8)) { f <- rep(1:3, each = m)
+    v <- replicate(n, { l <- runif(3 * m, z[1], z[2]); O <- sc_wto(sc_link(sc_low(sc_pop(3, m, l, phi)))); w <- which(O == max(O), arr.ind = TRUE)[1, ]; top <- all(vapply(w, function(j) sum(l[f == f[j]] > l[j]) <= 1, TRUE)) && f[w[1]] == f[w[2]]; c(max(O), top) })
+    out <- rbind(out, data.frame(loadings = sprintf("%.2f to %.2f", z[1], z[2]), items = m, equal = sc_eq(mean(z), 3, m, phi)[["score"]], t(sc_summ(v[1, ])), top = mean(v[2, ]))) }
+  names(out)[2:7] <- c("items per factor", "all loadings .65", "median highest score", "some (.20)", "moderate (.25)", "high (.30)"); out }
+sc_S <- list(short = sc_pop(3, 3, c(.7, .6, .8), .4), pair = sc_pop(2, 4, c(.7, .6, .5, .8), .3, .6), one = sc_pop(1, 7, seq(.4, .85, length.out = 7)))
+```
+
+### SC10: several correlated factors {#sec-sc-multi}
+
+*Added 2026-12-28 at the owner's request: the command will mostly be run on a complete item set from several factors. SC1 to SC6 hold for any $R$ and need no change. This part carries SC7 to SC9 over.* *Reviewed by a second read-only agent; two statements were too strong and are corrected ((c): a strongest link can join two factors; (d): the condition under a penalty can fail).*
+
+**Setting.** $k$ factors with correlation matrix $\Phi\succ0$ and loadings $L$ ($p\times k$); $\theta_j>0$ is an item's unique variance. $u_j$ is row $j$ of $L$ divided by $\sqrt{\theta_j}$. $C$ is the correlation matrix of the residuals, $C=I$ for clean items. *Simple structure* means one factor per item; $u_j$ is then a number (taken positive), $f(j)$ the item's factor and $q_f=\sum_{j\in f}u_j^2$. As in SC8, $\lambda=0$ unless a penalty is named.
+
+(a) **Derived. The links of any factor model,** cross-loadings included. With $H=C^{-1}$, $V=HU$ and $M=(\Phi^{-1}+U'HU)^{-1}$ (Woodbury), $K$ is, up to the scale of the items, $H-VMV'$. For clean items
+$$a_{jk}=\frac{u_j'Mu_k}{\sqrt{(1-u_j'Mu_j)(1-u_k'Mu_k)}},\qquad\text{with simple structure}\quad a_{jk}=\frac{u_ju_k\,m_{f(j)f(k)}}{\sqrt{(1-u_j^2m_{f(j)f(j)})(1-u_k^2m_{f(k)f(k)})}} .$$
+$M$ is the covariance matrix of the factors *given all items*. SC8(a) is $k=1$, $M=1/D$.
+
+(b) **Derived. Other factors never strengthen the links within a factor** (simple structure, clean items, any $\Phi$). $m_{ff}$ is what remains unknown about factor $f$ given all items. Given its own items only, it is $1/(1+q_f)$, and more items cannot raise it. The link within a factor increases in $m_{ff}$. So it is at most what it would be if the factor were analysed alone, and equal to it when $f$ is uncorrelated with the other factors.
+
+(c) **Unequal loadings, the case that occurs in practice.** **Derived,** for clean items $j,k$ of factor $f$, simple structure and any $\Phi$: with $S$ the sum of $u^2$ over the *other* items of that factor,
+$$a_{jk}\le\frac{u_ju_k}{\sqrt{(1+S+u_j^2)(1+S+u_k^2)}},$$
+from (b) and SC8(a) with $r=0$, with equality when $f$ is uncorrelated with the other factors. The link grows with the strength of the pair and falls with the strength of the rest of its factor. So the strongest link *within* a factor is that of its two strongest items, and it can be far stronger than in an equal scale of the same length. The strongest link of the whole set can also join two factors when these correlate highly: with loadings .95, .40, .40 on each of two factors correlated .9, the two .95 items link at .71 and score .51 (no penalty).
+
+**How often does a clean item set reach the levels?** An illustration, not a study: three factors correlated .4, loadings drawn uniformly from a range, nothing redundant, population correlations (no sampling error), the smallest penalty, 60 draws per row. The third column is the score when all loadings equal the mean of the range, .65. The last three are shares of draws in which the highest score reaches the level:
+
+```{r sc-table10u, echo = FALSE}
+sc_t <- sc_unequal(60); knitr::kable(sc_t[, 1:7], align = "lcccccc", row.names = FALSE, digits = 2)
+```
+
+In every one of these draws the highest score belonged to the **two strongest items of a factor**. In this design unequal loadings raise the highest score well above that of an equal scale with the same mean loading, and length protects less than the equal case (d) suggests. So a high score in a real item set often means two strong items. What sampling error adds is not studied here.
+
+(d) **Derived. The equal case: the limits by length carry over to complete item sets.** Real items never load equally, so this is a reference point and not a guide for practice. Let the loadings be equal within each factor (they may differ between factors), let every factor have at least $m\ge2$ items, and let $\Phi$ be any positive definite correlation matrix. Then **every link and every score, within and between factors, is below $1/(m-1)$.** *Proof.* The items of a factor are interchangeable, so all links within factor $f$ (with $m_f$ items) equal one number $a_f$, and all links between $f$ and $g$ one number $a_{fg}$. The matrix with 1 on the diagonal and minus the links elsewhere is $K$ rescaled, so it is positive definite. Applied to a vector that is constant on $f$ and on $g$ and 0 elsewhere, this gives
+$$1-(m_f-1)a_f>0,\qquad m_fm_g\,a_{fg}^2<\bigl(1-(m_f-1)a_f\bigr)\bigl(1-(m_g-1)a_g\bigr).$$
+By (a), $a_f\ge0$. So $a_f<1/(m_f-1)$ and $|a_{fg}|<1/\sqrt{m_fm_g}$; the scores follow by SC6(e). With **five or more equal items in every factor no population score reaches .25, however many factors there are and however they correlate;** with six or more none reaches .20. One shorter factor is enough to lose this.
+
+*With a penalty* the same proof holds as long as no link within a factor is negative, since the solution is unique and so has the same interchangeable items. In the equal case (e) none is. **In general one can be:** factors of 100, 2 and 5 items with loadings .303, .747 and .54, the first two correlated .998, give a link of $-.07$ within the second factor at the smallest penalty, although it is positive without a penalty (found by the reviewer, who also found a link beyond the limit in a more extreme case, but no score beyond it). It did not occur in the random populations of the checks.
+
+(e) **Derived. The equal case in closed form, penalty included.** Let $k$ factors have $m$ items each, all correlations within a factor $\rho$ and between factors $\varphi\rho$, $0\le\varphi<1$, and $0\le\lambda<\rho$. **The penalised network is the unpenalised network of the same model with**
+$$\rho'=\rho-\lambda,\qquad\varphi'=\frac{\max(\varphi\rho-\lambda,\,0)}{\rho-\lambda}\le\varphi .$$
+The inverse of that matrix has negative elements within factors and, when $\varphi'>0$, between them, so SC1(b) holds with sign $-1$; when $\varphi\rho\le\lambda$ the between-factor elements are 0 and the inequality holds. At the smallest penalty, $\rho'=.9\rho$ and $\varphi'=\max(\varphi-.1,0)/.9$. With $u^2=\rho'/(1-\rho')$, $q=mu^2$, $e_1=1+(k-1)\varphi'$, $e_2=1-\varphi'$ and $\mu_i=e_i/(1+qe_i)$, the elements of $M$ are $(\mu_1+(k-1)\mu_2)/k$ on the diagonal and $(\mu_1-\mu_2)/k$ off it. With $a$ the link within and $b$ the link between factors, the score of a pair within a factor is
+$$\omega=a-\frac{(k-1)m\,b\,(a-b)}{(m-2)a+1+(k-1)mb}\le a ,$$
+since $0\le b\le a$: $0\le\mu_1-\mu_2\le\mu_1+(k-1)\mu_2$ and both links have the same denominator. So correlated factors lower the score twice: they lower the link, and links to other factors dilute the score.
+
+The equal loading at which every pair within a factor passes, **three factors** of 3, 4 or 5 items, at the smallest penalty:
+
+```{r sc-table10, echo = FALSE}
+sc_l10 <- function(c0, k, m, phi) { f <- function(l) sc_eq(l, k, m, phi)[["score"]] - c0; if (f(1 - 1e-9) <= 1e-7) NA else sc_root(f, .05, 1 - 1e-9) }
+sc_need10 <- function(...) { l <- sc_l10(...); if (is.na(l)) "never" else sprintf("%.2f", l) }
+sc_t10 <- expand.grid(phi = c(0, .3, .5, .7, .85), m = 3:5); sc_t10 <- sc_t10[, 2:1]
+for (z in list(c("some (.20)", .20), c("moderate (.25)", .25), c("high (.30)", .30))) sc_t10[[z[1]]] <- mapply(function(m, phi) sc_need10(as.numeric(z[2]), 3, m, phi), sc_t10$m, sc_t10$phi)
+names(sc_t10)[1:2] <- c("items per factor", "factor correlation"); knitr::kable(sc_t10, align = "lcccc", row.names = FALSE)
+```
+
+Correlated factors help, but not enough to rescue short scales: with three items per factor and factors correlated .5, ordinary loadings of about .7 still bring every pair to .25. As in SC7 these are population values, and the largest score of a sample lies above them.
+
+(f) **Derived. SC8's conclusion holds with any number of factors.** Let items 1 and 2 of factor $f$ be clean with $u_1=u_2\to\infty$. Then $u_1^2m_{ff}\to\frac12$, so $a_{12}\to1$; $m_{fg}$ is of order $1/u_1^2$, so the two items' links to all others go to 0, and $\omega_{12}\to1$. **So every cutoff below 1 is passed by a clean pair, whatever the other factors are.** *Remark, not derived:* cross-loading items should be in the same position, since what counts in (a) is all that two items share, over all factors.
+
+(g) **Derived. A factor with only two items has the same $R$ as a redundant pair without that factor.** Let factor $f$ have only items 1 and 2, and write $f=\beta'\eta+\zeta$, the regression on the other factors $\eta$, with $\operatorname{Var}\zeta=1-R^2_f$. Then items 1 and 2 load $l_j\beta$ on the other factors and share $\zeta$, which reaches no other item: a residual covariance $l_1l_2(1-R_f^2)$. So neither the score nor the network nor any other function of $R$ can tell the two apart; only the wording can. *Limits.* With one other factor the second model is an ordinary redundant pair of that factor. With two or more it has proportional cross-loadings, so someone who rules those out can still separate them. And not every redundant pair can be written as a two-item factor: its loadings must be proportional, and its residual correlation at most $u_2/u_1$ (the $u$ of the redundant-pair model).
+
+(h) **Derived. The test of SC8(d) needs a third item of the same factor.** With $r_{12}r_{34}-r_{13}r_{24}$, items 1 and 2 clean and from the same factor, simple structure, the difference is 0 if item 3 or item 4 is from that factor too. If items 3 and 4 are from factors $g$ and $h$, neither of them $f$, it is $l_1l_2l_3l_4(\varphi_{gh}-\varphi_{fg}\varphi_{fh})$ with $\varphi_{gg}=1$: in general not 0 for a perfectly clean pair. And if items 3 and 4 are uncorrelated, the test is blind: a residual correlation of items 1 and 2 then does not show.
+
+(i) **Derived. SC9(a) holds with several factors** (simple structure). Let items 1 and 2 be from factor $f$ with residual correlation $r$, $0<r<1$, $l_1>l_2$. By (a) their links to an item $k$ of factor $g$ are $v_1$ and $v_2$ times the same number, divided by $\sqrt{h-v_1^2m_{ff}}$ and $\sqrt{h-v_2^2m_{ff}}$, with SC9's $v$ and $h=1/(1-r^2)$. So $|a_{1k}|>|a_{2k}|$ for every item $k$ of every factor, unless $m_{fg}=0$, where both are 0. Entered without its twin, the stronger item again has the larger links: with $M^0$ the matrix without the pair, $t=u_j^2/(1+u_j^2m^0_{ff})$ and $w=u_k^2(m^0_{fg})^2$, $a_{jk}^2=wt/(1-u_k^2m^0_{gg}+wt)$, which increases in $u_j^2$. **With cross-loadings nothing is claimed:** "the stronger item" is then no longer one number.
+
+### SC11: smoothing a matrix that is not positive definite {#sec-sc-smooth}
+
+*Added 2026-12-28, after the owner chose to smooth as EGAnet does (@sec-sc-open point 1). The target is what `Matrix::nearPD(corr = TRUE)` returns, constants included, since that is what EGAnet calls.*
+
+Let $R$ have a unit diagonal and smallest eigenvalue $e<0$. (If $e\ge0$, $R$ is its own nearest matrix.) For a symmetric $A$ with eigenvalues $d_i$ and eigenvectors $q_i$ write $A_+=\sum_{d_i>0}d_iq_iq_i'$ and $A_-=A_+-A$, so $A_\pm\succeq0$ and $A_+A_-=0$. Let $\mathcal C$ be the set of positive semidefinite matrices with unit diagonal, and
+$$X^*=\arg\min_{X\in\mathcal C}\lVert X-R\rVert_F ,$$
+the **nearest correlation matrix** (Higham 2002). $\mathcal C$ is closed, convex and contains $I$, so $X^*$ exists and is unique.
+
+(a) **Derived. A certificate.** For any $X\in\mathcal C$, any vector $y$, and $A=R+\operatorname{diag}(y)$,
+$$\lVert X-X^*\rVert_F^2\ \le\ \lVert X-A_+\rVert_F^2+2\operatorname{tr}(XA_-).$$
+*Proof.* On $\mathcal C$ the diagonal is fixed, so $\lVert Z-R\rVert_F^2$ and $\lVert Z-A\rVert_F^2$ differ by a constant that depends on $y$ only. Hence $\lVert X-R\rVert_F^2-\lVert X^*-R\rVert_F^2=\lVert X-A\rVert_F^2-\lVert X^*-A\rVert_F^2\le\lVert X-A\rVert_F^2-\lVert A_+-A\rVert_F^2$, because $A_+$ is the positive semidefinite matrix nearest to $A$. The last difference is the right side of the claim, using $\operatorname{tr}(A_+A_-)=0$. The first is at least $\lVert X-X^*\rVert_F^2$, because $X^*$ is a projection onto a convex set. ∎
+
+Both terms on the right are nonnegative, so nothing cancels when they are computed. If $A_+$ has a unit diagonal for some $y$, then $X^*=A_+$.
+
+(b) **Derived. The algorithm of `nearPD` needs one vector, not a matrix of corrections.** `nearPD` alternates between the two constraints with Dykstra's correction: from $X_0=R$ and $S_0=0$, it sets $A_k=X_k-S_k$, $P_k=(A_k)_+$, $S_{k+1}=P_k-A_k$, and $X_{k+1}=P_k$ with its diagonal set to 1. Then for every $k$
+$$A_k=R+\operatorname{diag}(y_k),\qquad y_0=0,\qquad y_{k+1}=y_k+1-\operatorname{diag}(P_k).$$
+*Proof.* $A_{k+1}=X_{k+1}-P_k+A_k$, and $X_{k+1}-P_k$ is diagonal with entries $1-(P_k)_{jj}$. ∎ The proof does not use how $P_k$ is formed, so it also holds for `nearPD`'s rule below. With the exact $P_k$, $X_k\to X^*$ is the convergence theorem for Dykstra's method (Boyle and Dykstra 1986; its use here is Higham's), cited and not derived here, and the update is a gradient step of length 1 on the dual problem. With `nearPD`'s rule for $P_k$ neither holds exactly; (c) says what is lost.
+
+(c) **The constants, as in `nearPD`.** $P_k$ keeps only the eigenvalues above $10^{-6}$ times the largest. The loop stops when $\lVert X_{k+1}-X_k\rVert\le10^{-7}\lVert X_k\rVert$ in the largest absolute row sum, or after 100 steps. A last step then makes the result positive definite: with $E=10^{-8}$ times the largest eigenvalue of $X$, every eigenvalue below $E$ is raised to $E$, and the result $Y$ is rescaled to a unit diagonal, $\tilde R=SYS$ with $S=\operatorname{diag}(Y)^{-1/2}$. If no eigenvalue is below $E$, $\tilde R=X$.
+
+**Derived. What the cut costs.** Suppose the loop settles at $A$, so that $P$ has a unit diagonal, and let $m$ positive eigenvalues be cut. Then (a) with $X=P$ gives $\lVert P-X^*\rVert_F\le\lVert A_+-P\rVert_F\le10^{-6}\sqrt m\,d_1$, with $d_1$ the largest eigenvalue of $A$. It need not settle: an eigenvalue near the cut can be dropped and kept in turn until the 100 steps are used up. The checks have such a case, harmless in size.
+
+**The certificate is for the loop, not for $\tilde R$.** The last step raises eigenvalues to $E$, so for $\tilde R$ the bound in (a) cannot fall much below $\sqrt{2E\operatorname{tr}A_-}$, up to $5\times10^{-4}$ in the checks, where the distance itself is at most $5\times10^{-7}$. To judge a program's $\tilde R$, compare it with a reference that uses the same constants. To judge a reference, run the loop on without the cut and use (a).
+
+(d) **Derived. The result is a positive definite correlation matrix, whether or not the loop converged.** Let $\tau\ge0$ be the largest amount by which an eigenvalue was raised. Then $1\le y_{jj}\le1+\tau$ for the diagonal of $Y$, so $S^2\succeq(1+\tau)^{-1}I$, and the smallest eigenvalue of $\tilde R$ is at least $E/(1+\tau)>0$. The step moves the matrix by at most $\lVert\tilde R-X\rVert_F\le\sqrt p\,\tau+\tau\lVert Y\rVert_F$. **So by SC2(a) the network exists at every penalty.**
+
+(e) **Derived. How much smoothing changes.**
+$$|e|\ \le\ \lVert X^*-R\rVert_F\ \le\ \frac{|e|}{1+|e|}\,\lVert R-I\rVert_F .$$
+*Left:* no eigenvalue moves by more than the norm of the change (Weyl), and the smallest must rise from $e$ to at least 0. *Right:* SC2(b)'s matrix $(1-t)R+tI$ with $t=|e|/(1+|e|)$ is in $\mathcal C$, and $X^*$ is nearer. No single correlation changes by more than the norm divided by $\sqrt2$. The upper bound is reached by the matrices of SC2(d). So the smallest eigenvalue says how much smoothing must change the matrix at least, and limits how much it can, which is why the note prints it. The change from $R$ to $X^*$ goes to 0 with $e$. The change to $\tilde R$ does not quite: by (c) and (d) the cut and the floor leave something of the order of $10^{-6}$, which is the size of the jump at the point where smoothing sets in.
+
+(f) **Derived. Reverse scoring.** For $D$ diagonal with entries $\pm1$, smoothing $DRD$ gives $D\tilde RD$: every step commutes with it, and $y_k$ is the same. With SC1(c) and SC6(b), the scores of smoothed items do not depend on their direction either.
+
+(g) **Derived. Two cases in closed form.** By averaging over the symmetries of $R$ and uniqueness, $X^*$ has the pattern of $R$. For $p$ items all correlated $-c$ with $c>1/(p-1)$, it has $-1/(p-1)$ throughout. For the pattern of SC2(d), $r_{12}=r_{13}=a$, $r_{23}=-a$, $a>\frac12$, it has $\frac12$ in place of $a$.
+
+**What this means for the command.**
+
+- *Everything after Stage 1 uses $\tilde R$:* $m_R$ and with it the 100 penalties, the likelihood in EBIC, and the network.
+- *$X^*$ is singular* when $e<0$ : were it positive definite, a small step from it towards $R$ would stay in $\mathcal C$ and be nearer. So $\tilde R$ is close to singular by construction. Its inverse is dominated by the eigenvalues at the floor: with a single one there, all its unpenalised partial correlations are close to $\pm1$, whatever the data (for items that take part in that eigenvector). The penalty is not optional.
+- *When it applies.* EGAnet smooths when the matrix is not positive definite, which this project's notes read as a smallest eigenvalue of at most $2.2\times10^{-16}$ (E-137). Within rounding of 0 two programs may differ on whether they smooth, but by (e) only by an amount of the order of $10^{-6}$ in $\tilde R$.
+- *Which correlation the table shows,* Stage 1's or the smoothed one, is not settled by any of this; the owner chose Stage 1's (@sec-sc-open point 7).
+
+### SC12: which item of a pair is more strongly tied to the rest {#sec-sc-rest}
+
+*Added 2026-12-29, after part B of the study found a rule that passed (E-132, part B) and the owner chose to add the column. This part says what the rule measures. How often it names the right item in a sample is the study's result, not derived here.*
+
+**Setting.** Items $a$ and $b$ are the pair. $T$, the **rest**, is every other item except the pair's companions: items that are at the Stage 1 bound with $a$ or $b$, or whose overlap score with either is .25 or more. $P$ is the Pearson correlation matrix of the answers, coded $0,\dots,K-1$, and *not* the polychoric matrix $R$. For $j=a,b$ let $c_j$ be the correlations of item $j$ with $T$, and
+$$R_j^2=c_j'P_{TT}^{-1}c_j ,\qquad d=\operatorname{atanh}R_a-\operatorname{atanh}R_b .$$
+$R_j\ge0$ is the multiple correlation of item $j$ with the rest: the largest correlation its answers have with any weighted sum of the other answers. The column names $a$ if $\sqrt N\,d>1.5$, $b$ if $\sqrt N\,d<-1.5$, and otherwise says "(about equal)".
+
+(a) **Derived. For two items of one factor it compares their loadings, exactly.** Let the answers follow a linear factor model in which $a$ and $b$ load only on factor $f$, with loadings $l_a,l_b>0$, and share nothing else with $T$. Let $P_{TT}$ be positive definite and $h=\Lambda_T\Phi_{\cdot f}\ne0$ (the rest has some relation to $f$). Then $c_j=l_jh$ with the same $h$ for both, so
+$$\frac{R_a}{R_b}=\frac{l_a}{l_b} .$$
+This holds for any number of factors, any $\Phi$, cross-loadings and residual correlations *within* the rest, and any residual correlation of $a$ with $b$, which appears nowhere. That is why the twin is left out. For clean rest items of the same single factor, $R_j=l_j\sqrt{S/(1+S)}$ with $S=\sum_Tu_k^2$.
+
+(b) **Derived. With categories, the loading is replaced by the correlation of the answers with the factor.** Let $y_j$ be the standardised answer, an increasing step function of a standard normal $y_j^*$ that loads $l_j$ on $f$. With the normalised Hermite polynomials $H_h$ and $\gamma_{jh}=E\,y_jH_h(y_j^*)$, $\sum_{h\ge1}\gamma_{jh}^2=1$ and
+$$\operatorname{corr}(y_j,y_k)=\sum_{h\ge1}\gamma_{jh}\gamma_{kh}\,r_{jk}^h,\qquad \operatorname{corr}(y_j,f)=\kappa_jl_j,\qquad\kappa_j=\gamma_{j1}\in(0,1) .$$
+The second follows from $E(f\mid y_j^*)=l_jy_j^*$. A threshold $t$ contributes $\phi(t)H_{h-1}(t)/\sqrt h$ to the unstandardised $\gamma_{jh}$. To the first term, $c_j\approx\kappa_jl_j\,h'$ with one vector $h'$, and (a) carries over with $\kappa_jl_j$ in place of $l_j$. **So the rule compares how well the *answers* reflect the factor,** which counts a skewed or coarse item for less. $\kappa_jl_j$ is also what an item contributes to the correlation of a sum score with the factor, which is $\sum_js_j\kappa_jl_j$ divided by the standard deviation of the sum, $s_j$ being the standard deviation of the answers. This is why the rule can agree with the more accurate scale where the links of the network, which come from $R$ and know nothing of $\kappa$, do not.
+
+**The higher terms can turn the order round, when the two items' answers are distributed differently.** $\gamma_{j2}$ measures skewness, and two items skewed the same way share more through the second term, for a reason that has nothing to do with the factor. So an item skewed like the rest is favored over a twin that is not. *Verified, not derived:*
+
+- One factor, all other items and $b$ binary with 16% ones (rest .70 and .60, $l_b=.70$). If $a$ has 84% ones and loads .80, $b$ has the larger multiple correlation ($R_a=.252$, $R_b=.386$) and is named in all but small samples, although $\kappa_al_a$ is larger (.530 against .464) and a sum score with $a$ in place of $b$ is the more accurate one (squared correlation with the factor .561 against .492). With 50% ones and an equal loading of .70, $R_b$ is still a little larger (.371 against .386), too little for a name below $N$ of about 6,900: a pair in which $a$ is the better item (.551 against .492) then reads "about equal".
+- With five categories the same happens when $a$ is skewed against all others (loading .80 and still behind). When $a$ is symmetric among skewed items the two are level at equal loadings, and $a$ is ahead at .80.
+- When $a$ and $b$ have the *same* distribution, and the rest are clean items of the same factor, the order followed the loadings in every one of the checks' random populations. This is not proved. The review built an exception with strong residual correlations in the rest and extreme thresholds, by a difference in the fifth decimal.
+
+**Part B did not test this.** Its kinds had skewed items in one of the pair, or in all items alike, never a pair with one item skewed like the rest and the other not. So that the named item usually measures the scale better is supported when the two items' answers are distributed alike, or when the rest is not skewed all one way. Near-copies in wording will often have similar distributions, but that is an expectation, not a result. How far apart the distributions must be is tabulated in E-132, part B (population values, base R).
+
+(c) **Derived. A near-copy in the rest would decide the answer.** For every $k\in T$, $R_b\ge|P_{bk}|$, since $T$ contains $k$. So if the rest holds an item that correlates with $b$ more than $a$ is predicted by the whole rest, $R_b>R_a$, whatever the loadings. This is why companions are set aside. The cost is that an ordinary item of a short factor can be set aside too (SC7): then less of the factor is left in $T$, but by (a), for the linear model, the order of $R_a$ and $R_b$ in the population stays the same as long as $T$ keeps some relation to the factor. With categories this holds only as far as (b) does.
+
+(d) **Derived. An item that belongs to a second factor is credited for it.** With loadings $\lambda_j$ on all factors, $R_j^2=\lambda_j'Q\lambda_j$ with $Q=\Phi\Lambda_T'P_{TT}^{-1}\Lambda_T\Phi\succeq0$, so everything an item shares with the rest counts, over all factors. Of two items that correlate equally with their own factor, the one that also loads on another factor represented in $T$ can come out ahead. "More strongly tied to the rest of the list" is then true and "measures its own scale better" is not. In a list of one scale this cannot happen; what remains is (b).
+
+(e) **Derived. Direction and spacing.** Reversing items changes $P$ to $DPD$ with $D$ diagonal, entries $\pm1$, and leaves every $R_j$ as it is, so items need not be reversed first. Adding a constant to an item's codes or multiplying them changes nothing either. Unequal spacing of the codes would, which is why the codes are $0,\dots,K-1$.
+
+(f) **The limit 1.5 is not a test.** For normal answers each $\sqrt N\operatorname{atanh}\hat R_j$ has a standard deviation near 1 in large samples when $R_j>0$ (a known result, not derived here), so $\sqrt N\,d$ has $\sqrt{2(1-c)}$ with $c$ the correlation of the two estimates, which is at most $\sqrt2$ when $c\ge0$. That gives the scale of the limit. The limit itself was set on simulated throwaway data so that at most about 20% of equal pairs get a name; the study then found 14% to 18%. No probability is attached to a name in the output.
+
+(g) **Cases without an answer.** If $T$ is empty, there is nothing to compare and the pair counts as about equal. If the correlation matrix of an item with $T$ is not positive definite, that matrix is smoothed first (SC11), each of the two on its own. If a value is still missing, or both $R_a$ and $R_b$ are 1, the pair counts as about equal. If only one is 1, $d$ is infinite and that item is named. An item that is an exact sum of the rest is on this edge: rounding then decides whether the matrix is smoothed, and the answer means nothing.
+
+**What it does not say.** It does not say that an item should be dropped or kept, nor whether what an item does *not* share with the rest is content of its own or noise: both lower $R_j$ in the same way.
+
+### Checks
+
+Floors such as "both cases occur" or "at least ten early stops" hold for the seeds used; the draws do not guarantee them.
+
+```{r sc-1}
+# SC1, SC3, SC4 on nine sample matrices, three penalties each
+sc_r1 <- NULL
+for (nm in names(sc_S)) for (r in 1:3) { R <- sc_draw(sc_S[[nm]], 400, 11000 + 100 * match(nm, names(sc_S)) + r)
+  for (fr in c(.1, .3, .7)) { lam <- fr * sc_max(R); p <- nrow(R); a <- sc_net(R, lam, trace = TRUE); b <- sc_dual(R, lam); K <- a$K
+    far <- crossprod(matrix(rnorm(p * p), p)) / p + .2 * diag(p); w <- sc_net(R, lam, K = far)                 # another start
+    rough <- sc_net(R, lam, tol = Inf, cap = 1); r2 <- sc_net(R, lam, K = far, tol = Inf, cap = 2)            # stopped early on purpose
+    set.seed(r); H <- matrix(rnorm(p * p), p); H <- H + t(H); near <- vapply(c(-1e-3, 1e-3), function(h) sc_obj(K + h * H, R, lam) - sc_obj(K, R, lam), 0)
+    e <- function(x) max(abs(sc_link(x) - sc_link(K)))
+    sc_r1 <- rbind(sc_r1, data.frame(nm, r, fr, links = sum(sc_ut(K) != 0), pairs = choose(p, 2), conv = a$conv && w$conv, delta = a$delta,
+      E = max(abs(sc_E(K, R, lam))), trace = abs(sum(R * K) - (p - lam * (sum(abs(K)) - sum(diag(K))))), up = max(diff(a$f)), near = min(near),
+      dual = e(b), dbound = sc_eps(sc_delta(b, R, lam)) + sc_eps(a$delta), start = e(w$K), sbound = sc_eps(w$delta) + sc_eps(a$delta),
+      e1 = e(rough$K), b1 = sc_eps(rough$delta), e2 = e(r2$K), b2 = sc_eps(r2$delta))) } }
+print(sc_r1[sc_r1$r == 1, c("nm", "fr", "links", "pairs", "delta", "dual", "dbound", "e1", "b1")], digits = 2, row.names = FALSE)
+sc_check("SC4 the routine reaches its certificate from two starts", sc_r1$conv)
+sc_check("SC1(b) the optimality conditions hold", sc_r1$E <= 1e-11)
+sc_check("SC1(b) not vacuous: some networks have zero links, some have all", c(any(sc_r1$links < sc_r1$pairs), any(sc_r1$links == sc_r1$pairs)))
+sc_check("SC1(b) tr(RK) = p - lambda ||K||", sc_r1$trace <= 1e-10)
+sc_check("SC1(b) nearby matrices have a larger objective", sc_r1$near > 0)
+sc_check("SC4 no column step raises the objective (rounding: 1e-13)", sc_r1$up <= 1e-13)
+sc_check("SC3 the dual routine's links agree within the two certificates", sc_r1$dual <= sc_r1$dbound)
+sc_check("SC3 and those certificates are small enough to mean something", sc_r1$dbound <= 1e-8)
+sc_check("SC1(a) two starts, one solution, within the certificates", sc_r1$start <= sc_r1$sbound)
+sc_early <- with(sc_r1, data.frame(err = c(e1, e2), bound = c(b1, b2))); sc_early <- sc_early[is.finite(sc_early$bound), ]
+sc_check("SC3 stopped early: the error is within the certificate", c(nrow(sc_early) >= 10, sc_early$err <= sc_early$bound + 1e-10))
+sc_check("SC3 the certificate is not always loose: within a factor of 20 somewhere", any(sc_early$err > sc_early$bound / 20))
+# SC3's matrix statement, for the same early stops, against the solution
+sc_m <- unlist(lapply(1:6, function(r) { R <- sc_draw(sc_S$pair, 400, 12000 + r); lam <- .1 * sc_max(R); a <- sc_net(R, lam)$K
+  vapply(1:3, function(n) { b <- sc_net(R, lam, tol = Inf, cap = 1)$K; if (n > 1) for (q in 2:n) b <- sc_net(R, lam, K = b, tol = Inf, cap = 1)$K
+    d <- sc_delta(b, R, lam); H <- solve(chol(b)); if (is.finite(d)) sqrt(sum((t(H) %*% a %*% H - diag(nrow(a)))^2)) / d else NA }, 0) }))
+sc_check("SC3 ||K^-1/2 Khat K^-1/2 - I|| <= delta", c(sum(!is.na(sc_m)) >= 6, sc_m[!is.na(sc_m)] <= 1))
+# SC3 where a link is wrongly set to 0: the exact solution of the problem with k_23 forced to 0 (then w_23 = w_12 w_13)
+R <- matrix(c(1, .6, .6, .6, 1, .38, .6, .38, 1), 3); lam <- .06; W <- R; W[1, 2] <- W[2, 1] <- W[1, 3] <- W[3, 1] <- .54; W[2, 3] <- W[3, 2] <- .54^2
+K0 <- solve(W); K0[2, 3] <- K0[3, 2] <- 0; s <- sc_net(R, lam); d0 <- sc_delta(K0, R, lam); e0 <- max(abs(sc_link(K0) - sc_link(s$K)))
+cat(sprintf("a link of %.3f forced to 0: certificate %.3f, bound on the links %.3f, error %.3f\n", sc_link(s$K)[2, 3], d0, sc_eps(d0), e0))
+sc_check("SC3 a link wrongly set to 0 shows in the certificate, and the bound covers the error", c(s$K[2, 3] != 0, d0 > .01, e0 <= sc_eps(d0) + sc_eps(s$delta)))
+# SC1(c), SC6(b): reversing items
+R <- sc_draw(sc_S$pair, 400, 11201); D <- diag(c(1, -1, 1, 1, -1, -1, 1, 1)); lam <- .1 * sc_max(R); a <- sc_net(R, lam); b <- sc_net(D %*% R %*% D, lam)
+sc_check("SC1(c) reversed items: links change sign only", max(abs(D %*% sc_link(a$K) %*% D - sc_link(b$K))) <= sc_eps(a$delta) + sc_eps(b$delta))
+sc_check("SC6(b) reversed items: the overlap score does not change", max(abs(sc_wto(sc_link(a$K)) - sc_wto(sc_link(b$K)))) <= 1e-9)
+A <- matrix(.3, 3, 3); diag(A) <- 0; A[1, 2] <- A[2, 1] <- .09; B <- A; B[1, 2] <- B[2, 1] <- -.09
+sc_check("SC6(b) control: with the sign of a single link reversed, it does", abs(sc_wto(A)[1, 2] - sc_wto(B)[1, 2]) > .1)
+```
+
+```{r sc-newton}
+# SC4, finishing a level: the Newton step on the pairs with a link, and what it saves
+sc_newton <- function(K, R, lam) { E <- (K != 0) * 1; s <- sign(K); diag(s) <- 0; W <- sc_inv(K); G <- -(R + lam * s - W) * E; D <- 0 * K
+  Z <- (K %*% G %*% K) * E; Q <- Z; rz <- r0 <- sum(G * Z)
+  for (i in 1:500) { H <- (W %*% Q %*% W) * E; a <- rz / sum(Q * H); D <- D + a * Q; G <- G - a * H; Z <- (K %*% G %*% K) * E; rn <- sum(G * Z); if (rn <= 1e-24 * r0) break; Q <- Z + rn / rz * Q; rz <- rn }
+  list(D = (D + t(D)) / 2, it = i) }
+sc_finish <- function(K, R, lam, tol) { d <- sc_delta(K, R, lam)
+  for (i in 1:50) { D <- sc_newton(K, R, lam)$D; x <- K != 0 & sign(K + D) != sign(K); diag(x) <- FALSE
+    if (any(x)) { q <- ifelse(x, -K / D, Inf); t <- min(q); N <- (K + t * D) * (q > t * (1 + 1e-12)) } else N <- K + D
+    if (inherits(try(chol(N), silent = TRUE), "try-error")) break
+    e <- sc_delta(N, R, lam); if (!any(x) && e >= d) break; K <- N; d <- e; if (d <= tol) break }
+  list(K = K, delta = d) }
+sc_fast <- function(R, lam, tol = 1e-10, cap = 30) { K <- diag(nrow(R)); for (it in 1:cap) { a <- sc_net(R, lam, K = K, tol = tol, cap = 1); b <- if (a$conv) a else sc_finish(a$K, R, lam, tol); K <- b$K; if (b$delta <= tol) break }; list(K = K, delta = b$delta, it = it) }
+sc_r9 <- NULL; sc_g9 <- NULL
+for (nm in names(sc_S)) for (fr in c(.1, .3)) { R <- sc_draw(sc_S[[nm]], 400, 13000 + match(nm, names(sc_S))); lam <- fr * sc_max(R); p <- nrow(R)
+  K <- sc_net(R, lam, tol = Inf, cap = 1)$K; up <- which(upper.tri(K, TRUE) & K != 0, arr.ind = TRUE); s <- sign(K); diag(s) <- 0
+  # the Newton step against the dense system in the free elements, whose gradient and Hessian come from the basis matrices
+  B <- lapply(seq_len(nrow(up)), function(q) { M <- matrix(0, p, p); M[up[q, 1], up[q, 2]] <- 1; M[up[q, 2], up[q, 1]] <- 1; M }); W <- sc_inv(K)
+  g <- vapply(B, function(M) sum((R + lam * s - W) * M), 0); H <- outer(seq_along(B), seq_along(B), Vectorize(function(a, b) sum(B[[a]] * (W %*% B[[b]] %*% W)))); D <- sc_newton(K, R, lam)$D
+  f <- function(M) -as.numeric(determinant(M)$modulus) + sum((R + lam * s) * M); q <- which(up[, 1] < up[, 2])[1]; h <- 1e-5
+  full <- K; full[full == 0] <- 1e-3
+  sc_g9 <- rbind(sc_g9, c(dense = max(abs(D[up] + solve(H, g))), size = max(abs(D)), grad = abs((f(K + h * B[[q]]) - f(K - h * B[[q]])) / (2 * h) - g[q]) / abs(g[q]), full = sc_newton(full, R, lam)$it, open = p * (p - 1) / 2 - sum(sc_ut(K) != 0)))
+  a <- sc_net(R, lam); b <- sc_fast(R, lam); sc_r9 <- rbind(sc_r9, c(err = max(abs(sc_link(a$K) - sc_link(b$K))), bound = sc_eps(a$delta) + sc_eps(b$delta), same = all((a$K != 0) == (b$K != 0)), sweeps = a$it, fast = b$it)) }
+sc_check("SC4 the Newton step solves the dense system on the pairs with a link", c(sc_g9[, "dense"] <= 1e-9 * sc_g9[, "size"], sc_g9[, "size"] > 1e-4))
+sc_check("SC4 its gradient, by differences", sc_g9[, "grad"] <= 1e-5)
+sc_check("SC4 with every pair linked one conjugate gradient step is exact; and some cases have pairs without a link", c(sc_g9[, "full"] == 1, any(sc_g9[, "open"] > 0)))
+sc_check("SC4 sweeps with Newton steps: the same links and the same pairs, within the certificates", c(sc_r9[, "err"] <= sc_r9[, "bound"], sc_r9[, "bound"] <= 1e-8, sc_r9[, "same"] == 1))
+# a strong scale of 20 items, loadings .90 to .98, slightly disturbed, at the smallest penalty; the sweeps' count is chosen after measuring
+sc_l <- seq(.90, .98, length.out = 20); R <- outer(sc_l, sc_l) + .01 * outer(1:20, 1:20, function(i, j) sin(7 * i * j)); diag(R) <- 1; lam <- .1 * sc_max(R)
+a <- sc_net(R, lam, tol = 1e-8, cap = 100); b <- sc_fast(R, lam, tol = 1e-8)
+sc_check("SC4 a strong scale: sweeps alone need over 100, with Newton steps at most 5", c(!a$conv, b$delta <= 1e-8, b$it <= 5))
+print(rbind(sc_r9), digits = 2); cat("strong scale: sweeps with Newton steps", b$it, "\n")
+```
+
+```{r sc-2}
+# SC2: indefinite R. The sharp example: a solution exists iff lambda > a - 1/2
+sc_tri <- function(a) { R <- diag(3); R[1, 2] <- R[2, 1] <- R[1, 3] <- R[3, 1] <- a; R[2, 3] <- R[3, 2] <- -a; R }
+sc_bound <- function(R) { e <- min(eigen(R, TRUE, TRUE)$values); if (e < 0) -e / (1 - e) * sc_max(R) else 0 }
+for (a in c(.6, .75, .9)) { R <- sc_tri(a)
+  sc_check(paste("SC2(d) the bound equals a - 1/2 at a =", a), abs(sc_bound(R) - (a - .5)) <= 1e-14)
+  s <- sc_net(R, a - .5 + .02, cap = 3000); sc_check(paste("SC2(d) just above it a solution is certified, a =", a), s$conv)
+  sc_check(paste("SC2(d) its inverse has the predicted pattern, a =", a), max(abs(abs(sc_ut(sc_inv(s$K))) - .48)) <= 1e-9)
+  v <- c(1, -1, -1); ray <- vapply(10^(1:6), function(t) sc_obj(diag(3) + t * tcrossprod(v), R, a - .5 - .02), 0)
+  sc_check(paste("SC2(d) just below it the objective falls without limit, a =", a), c(diff(ray) < 0, ray[6] < -1e4))
+  z <- sc_net(R, a - .5 - .02, cap = 30); sc_check(paste("SC3 and no certificate is given there, a =", a), !is.finite(z$delta) && !z$conv) }
+# (c) the constant 1/9: the smallest level has no solution just past it, and has one just before it
+a9 <- function(e) (1 - e) / 2
+sc_check("SC2(c) p = 3: e = -1/9 is where the smallest level loses its solution", c(.1 * a9(-.12) < a9(-.12) - .5, .1 * a9(-.10) > a9(-.10) - .5, sc_net(sc_tri(a9(-.10)), .1 * a9(-.10), cap = 5000, tol = 1e-8)$conv))
+# random indefinite matrices with e in (-1/9, 0): a certified solution at the smallest level
+sc_ind <- NULL; set.seed(21, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
+while (NROW(sc_ind) < 8) { S <- sc_pop(2, 4, runif(8, .5, .9), .4, .9); S[1, 2] <- S[2, 1] <- .97; X <- matrix(rnorm(64, 0, .12), 8); R <- S + (X + t(X)) / 2; R[] <- pmax(-.98, pmin(.98, R)); diag(R) <- 1
+  e <- min(eigen(R, TRUE, TRUE)$values); if (e >= 0) next
+  if (e <= -.1) { target <- -runif(1, .02, .1); t <- (target - e) / (1 - e); R <- (1 - t) * R + t * diag(8); e <- min(eigen(R, TRUE, TRUE)$values) }
+  s <- sc_net(R, .1 * sc_max(R), tol = 1e-9, cap = 3000); sc_ind <- rbind(sc_ind, data.frame(e, need = sc_bound(R) / sc_max(R), conv = s$conv, sweeps = s$it)) }
+print(sc_ind, digits = 3, row.names = FALSE)
+sc_check("SC2(c) indefinite R with e > -1/9: every smallest level is certified", c(sc_ind$e < 0, sc_ind$e > -1 / 9, sc_ind$need < .1, sc_ind$conv))
+# exact duplicates: R singular, solution exists and treats the two alike
+R <- sc_pop(1, 6, c(.7, .7, .6, .5, .8, .6)); R[1, 2] <- R[2, 1] <- 1; s <- sc_net(R, .1); A <- sc_link(s$K)
+sc_check("SC2 a pair correlated 1: solved, and both have the same other links", c(s$conv, abs(A[1, 3:6] - A[2, 3:6]) <= 2 * sc_eps(s$delta), max(abs(A[1, 3:6])) > .01))
+```
+
+```{r sc-5}
+# SC5: the path. Warm starts from the largest penalty down
+sc_path <- function(R, n = 100, tol = 1e-10) { m <- sc_max(R); lam <- m * .1^((seq_len(n) - 1) / (n - 1)); K <- diag(nrow(R)); out <- vector("list", n)
+  for (i in seq_len(n)) { s <- sc_net(R, lam[i], K = K, tol = tol, cap = 1000); K <- s$K; out[[i]] <- s }
+  list(lam = lam, K = lapply(out, `[[`, "K"), conv = all(vapply(out, `[[`, TRUE, "conv")), q = vapply(out, function(s) sum(sc_ut(s$K) != 0), 0),
+       L = vapply(out, function(s) as.numeric(determinant(s$K)$modulus) - sum(R * s$K), 0), norm = vapply(out, function(s) sum(abs(s$K)) - sum(diag(s$K)), 0)) }
+sc_ebic <- function(P, N, g, p) -N * P$L + P$q * log(N) + 4 * g * P$q * log(p)
+# the rule: gamma .5, then .25, then 0, until every item has a link
+sc_choose <- function(P, N) { p <- nrow(P$K[[1]]); for (g in c(.5, .25, 0)) { i <- which.min(sc_ebic(P, N, g, p)); if (all(colSums(P$K[[i]] != 0) > 1)) break }; c(gamma = g, level = i, linked = all(colSums(P$K[[i]] != 0) > 1)) }
+sc_groups <- function(M) { g <- seq_len(nrow(M)); repeat { h <- vapply(seq_along(g), function(j) min(g[M[j, ] | seq_along(g) == j]), 0); h <- pmin(g, h); if (all(h == g)) return(g); g <- h } }
+sc_p5 <- list(sc_draw(sc_S$short, 300, 15001), sc_draw(sc_S$pair, 300, 15002), local({ S <- diag(9); S[1:7, 1:7] <- sc_S$one; S[8, 1] <- S[1, 8] <- .3; sc_draw(S, 300, 15003) }))
+for (i in 1:3) { R <- sc_p5[[i]]; p <- nrow(R); P <- sc_path(R, 40); alone <- vapply(P$lam, function(l) vapply(1:p, function(j) max(abs(R[j, -j])) <= l, TRUE), logical(p))
+  seen <- vapply(P$K, function(K) colSums(K != 0) == 1, logical(p))
+  sc_check(paste("SC5 every level certified, data", i), P$conv)
+  sc_check(paste("SC5(a) groups of |r| > lambda are the network's groups, data", i), mapply(function(K, l) identical(sc_groups(K != 0), sc_groups(abs(R) > l)), P$K, P$lam))
+  sc_check(paste("SC5(b) an item without links: the closed form, data", i), c(alone == seen, any(seen), !all(seen)))
+  sc_check(paste("SC5(b) no links at the largest penalty, data", i), c(P$q[1] == 0, P$K[[1]] == diag(p)))
+  sc_check(paste("SC5(c) L strictly increases and the norm grows as the penalty falls, data", i), c(diff(P$L) > 0, diff(P$norm) > 0))
+  pick <- vapply(c(300, 1e3, 1e4, 1e7), function(N) which.min(sc_ebic(P, N, .5, p)), 0); cat("data", i, ": level chosen of 40 at N = 300, 1e3, 1e4, 1e7:", pick, "\n")
+  sc_check(paste("SC5(d) for large N the smallest penalty is chosen, and not for small N, data", i), c(pick[4] == 40, pick[1] < 40)) }
+P <- sc_path(sc_p5[[1]]); m <- sc_max(sc_p5[[1]])
+sc_check("SC5 the path: 100 penalties from m_R to .1 m_R, equal ratios, all certified", c(length(P$lam) == 100, P$lam[1] == m, abs(P$lam[100] / m - .1) <= 1e-15, abs(diff(log(P$lam)) - log(.1) / 99) <= 1e-13, P$conv))
+# EBIC by hand: three items correlated .5, penalty .1, so W has .4 throughout; |W| = .6^2 * 1.8 and tr(RK) = 3 + 6 * .1 * k, k = -.4 / (.6 * 1.8)
+P <- sc_path(sc_pop(1, 3, sqrt(.5)), 2); s <- sc_net(sc_pop(1, 3, sqrt(.5)), .1); P$L <- as.numeric(determinant(s$K)$modulus) - sum(sc_pop(1, 3, sqrt(.5)) * s$K); P$q <- sum(sc_ut(s$K) != 0)
+sc_check("SC5 EBIC against a hand computation", vapply(c(0, .25, .5), function(g) abs(sc_ebic(P, 200, g, 3) - (200 * (log(.648) + 3 - .6 * .4 / 1.08) + 3 * log(200) + 4 * g * 3 * log(3))), 0) <= 1e-8)
+# the rule for gamma, on population matrices: a weakly related item (loading .22), and one related to nothing
+P <- sc_path(sc_pop(1, 6, c(.8, .7, .75, .6, .7, .22)), 40); g <- t(vapply(seq(60, 600, 20), function(N) sc_choose(P, N), numeric(3))); print(table(gamma = g[, 1], linked = g[, 3]))
+sc_check("SC5 gamma is lowered when an item has no link, and lowering can connect it", c(any(g[, 1] == .5 & g[, 3] == 1), any(g[, 1] < .5 & g[, 3] == 1)))
+R <- diag(6); R[1:5, 1:5] <- sc_pop(1, 5, c(.8, .7, .75, .6, .7)); R[6, 1] <- R[1, 6] <- .05; P <- sc_path(R, 40); g <- sc_choose(P, 1e6)
+sc_check("SC5(b) an item with no correlation above .1 m_R stays without links at gamma = 0 and any N", c(g["gamma"] == 0, g["linked"] == 0))
+# SC5(d): link and correlation of opposite sign: the fitted correlation moves away from 0
+R <- matrix(c(1, .8, .8, .8, 1, .35, .8, .35, 1), 3); s <- sc_net(R, .08); sc_check("SC5(d) a negative link on a positive correlation: .35 is fitted as .43", c(sc_link(s$K)[2, 3] < -.1, abs(sc_inv(s$K)[2, 3] - .43) <= 1e-9, abs(sc_inv(s$K)[1, 2] - .72) <= 1e-9))
+sc_check("SC5(a) not vacuous: several groups with links occur", { R <- sc_p5[[1]]; any(vapply(seq(.2, .6, .02), function(l) { g <- table(sc_groups(abs(R) > l)); sum(g > 1) > 1 }, TRUE)) })
+```
+
+```{r sc-7}
+# SC6(a), (c), (d)
+A <- matrix(c(0, .3, .2, 0, .3, 0, .1, .4, .2, .1, 0, 0, 0, .4, 0, 0), 4)
+sc_check("SC6 the score by hand, unequal strengths: (.2 * .1 + .3) / (.5 + 1 - .3)", abs(sc_wto(A)[1, 2] - .32 / 1.2) <= 1e-15)
+sc_nerr <- function(A, e) { s <- colSums(abs(A)); (outer(s, s, "+") - 2 * abs(A) + 1) * e + (nrow(A) - 2) * e^2 }      # the numerator's part
+sc_werr <- function(A, e) { p <- nrow(A); (sc_nerr(A, e) + (p - 2) * e * sc_wto(A)) / (sc_den(A) - (p - 2) * e) }
+set.seed(61, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
+sc_o <- NULL
+for (r in 1:200) { p <- sample(3:9, 1); K <- crossprod(matrix(rnorm(p * (p + 2)), p + 2)); A <- sc_link(K); O <- sc_wto(A); n <- sc_den(A); s <- colSums(abs(A)); e <- 10^runif(1, -6, -3)
+  X <- matrix(e * sample(c(-1, 1), p * p, TRUE), p); X[lower.tri(X)] <- t(X)[lower.tri(X)]; diag(X) <- 0; if (max(abs(A + X)) >= 1) next
+  b <- sc_werr(A, e); sc_o <- rbind(sc_o, data.frame(top = max(O), low = min(O), rat = max(sc_ut(abs(sc_wto(A + X) - O) / b)), ok = min(n) >= 1)) }
+sc_check("SC6(a) omega < 1", c(sc_o$top < 1))
+A <- matrix(.01, 4, 4); diag(A) <- 0; A[1, 2] <- A[2, 1] <- .99; sc_check("SC6(a) and it comes close to 1", c(sc_wto(A)[1, 2] > .95, sc_wto(A)[1, 2] < 1))
+sc_check("SC6(d) the score's error is within its bound", c(nrow(sc_o) > 150, sc_o$ok, sc_o$rat <= 1))
+# (d) nearly attained: links of items 1 and 2 to seven others .1 and -.1, link .5; the seven shrink by e, the link grows by e
+A <- matrix(0, 9, 9); A[1, 3:9] <- .1; A[2, 3:9] <- -.1; A[1, 2] <- .5; A <- A + t(A); e <- .005; B <- matrix(0, 9, 9); B[1, 3:9] <- .1 - e; B[2, 3:9] <- -.1 + e; B[1, 2] <- .5 + e; B <- B + t(B)
+sc_check("SC6(d) a case that comes within 5% of the bound", { z <- abs(sc_wto(B) - sc_wto(A))[1, 2] / sc_werr(A, e)[1, 2]; z <= 1 && z > .95 })
+A <- matrix(.01, 9, 9); diag(A) <- 0; B <- A + .05; diag(B) <- 0; num <- function(A) abs(A %*% A + A)[1, 2]
+sc_check("SC6(d) the numerator's bound is attained when all links grow", abs(num(B) - num(A) - sc_nerr(A, .05)[1, 2]) <= 1e-14)
+A <- diag(0, 3); A[1, 2] <- A[2, 1] <- -.09; A[1, 3] <- A[3, 1] <- A[2, 3] <- A[3, 2] <- .3
+sc_check("SC6(c) a negative link can cancel to a score of 0", c(sc_wto(A)[1, 2] <= 1e-15, sc_wto(abs(A))[1, 2] > .1))
+# SC7: equal items
+for (p in 3:7) for (rho in c(.3, .6)) for (fr in c(.1, .5)) { lam <- fr * rho; R <- diag(p + 3); R[1:p, 1:p] <- rho; R[p + 1:3, p + 1:3] <- rho / 2; diag(R) <- 1; s <- sc_net(R, lam); A <- sc_link(s$K)[1:p, 1:p]; x <- rho - lam; a <- x / (1 + (p - 2) * x)
+  sc_check(sprintf("SC7 link and score, p = %d, rho = %.1f, lambda = %.2f", p, rho, lam), c(s$conv, abs(sc_ut(A) - a) <= sc_eps(s$delta) + 1e-14, abs(sc_ut(sc_wto(sc_link(s$K))[1:p, 1:p]) - a) <= 1e-9)) }
+sc_check("SC7 the table: a loading just above passes, one just below does not", vapply(list(c(3, .20), c(3, .25), c(3, .30), c(4, .20), c(4, .25), c(4, .30), c(5, .20)), function(z) { x <- z[2] / (1 - (z[1] - 2) * z[2]) / .9
+  f <- function(l) min(sc_ut(sc_wto(sc_link(sc_net(sc_pop(1, z[1], l), .1 * l^2)$K)))); f(sqrt(x) + .005) > z[2] && f(sqrt(x) - .005) < z[2] }, TRUE))
+sc_check("SC7 five or more never reach .25, six or more never .20", c(sc_wto(sc_link(solve(sc_pop(1, 5, .999))))[1, 2] < .25, sc_wto(sc_link(solve(sc_pop(1, 6, .999))))[1, 2] < .20))
+# External anchor: largest population score by EGAnet 2.5.0 (recorded in review/report.md, tables 1 and 3, N = 1e6; factors correlated .4), printed to 3 and 2 digits.
+# Half a unit of the last digit is the allowed difference. Only factors of up to 5 items, and one of 10, for time
+sc_rec <- data.frame(k = c(3, 3, 3, 5, 5, 5, 1), m = c(5, 5, 5, 3, 3, 3, 10), l = c(.5, .7, .85, .5, .7, .85, .7), egan = c(.115, .171, .208, .139, .240, .337, .097))
+sc_rec$here <- mapply(function(k, m, l) { R <- sc_pop(k, m, l, .4); max(sc_wto(sc_link(sc_net(R, .1 * sc_max(R), tol = 1e-8)$K))) }, sc_rec$k, sc_rec$m, sc_rec$l); print(sc_rec, digits = 4, row.names = FALSE)
+sc_check("SC5(d), SC7 the review's recorded EGAnet population scores are reproduced at the smallest penalty", abs(sc_rec$here - sc_rec$egan) <= .0005 + 1e-8)
+sc_two <- vapply(list(c(.8, .4), c(.9, .4), c(.9, .6), c(.95, .4)), function(z) { R <- sc_pop(2, 8, c(z[1], z[1], rep(z[2], 14)), .4); sc_wto(sc_link(sc_net(R, .1 * sc_max(R), tol = 1e-8)$K))[1, 2] }, 0)
+sc_check("SC8 and those for two strong items among weaker ones", abs(sc_two - c(.27, .37, .27, .46)) <= .005 + 1e-8)
+```
+
+```{r sc-8}
+# SC8(a): the closed form against the inverse
+sc_form <- function(l, r) { u <- l / sqrt(1 - l^2); v <- u; v[1] <- (u[1] - r * u[2]) / (1 - r^2); v[2] <- (u[2] - r * u[1]) / (1 - r^2); D <- 1 + sum(u * v); h <- rep(1, length(l)); h[1:2] <- 1 / (1 - r^2); g <- h - v^2 / D
+  A <- outer(v, v) / D; A[1, 2] <- A[2, 1] <- A[1, 2] + r / (1 - r^2); A <- A / sqrt(outer(g, g)); diag(A) <- 0; A }
+set.seed(81, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
+sc_d <- lapply(1:40, function(i) { p <- sample(4:9, 1); l <- runif(p, .4, .9); if (abs(l[1] - l[2]) < .02) l[1] <- l[2] + .02; l[1:2] <- sort(l[1:2], TRUE); list(l = l, r = runif(1, .15, .9)) })
+sc_check("SC8(a) links in closed form", vapply(sc_d, function(z) max(abs(sc_form(z$l, z$r) - sc_link(solve(sc_pop(1, length(z$l), z$l, 0, z$r))))), 0) <= 1e-12)
+sc_w12 <- function(l, r = 0) sc_wto(sc_form(l, r))[1, 2]
+for (c0 in c(.25, .5, .9)) { s <- sc_root(function(x) sc_w12(c(x, x, rep(.6, 6))) - c0, .6, 1 - 1e-9)
+  sc_check(paste("SC8(b) a clean one-factor pair with a score above", c0), sc_w12(rep(c(s + (1 - s) / 2, .6), c(2, 6))) > c0) }
+sc_check("SC8(b) the limit is 1", sc_w12(c(1 - 1e-10, 1 - 1e-10, rep(.6, 6))) > .999)
+sc_check("SC8(c) a redundant pair below .25", c(sc_w12(rep(.25, 3), .1) < .2, sc_w12(rep(.6, 8), .1) < .25, sc_w12(rep(.6, 8), .1) > sc_w12(rep(.6, 8))))
+# (d) the same score, one pair clean and one redundant; the tetrad tells them apart
+l1 <- c(.9, .9, rep(.6, 6)); l2 <- rep(.6, 8); r <- sc_root(function(r) sc_w12(l2, r) - sc_w12(l1), 0, .95)
+sc_tet <- function(R) R[1, 2] * R[3, 4] - R[1, 3] * R[2, 4]
+cat(sprintf("loadings .90 among .60, clean, and loadings .60 with residual correlation %.2f: overlap %.3f and %.3f\n", r, sc_w12(l1), sc_w12(l2, r)))
+sc_check("SC8(d) equal scores, different tetrads", c(abs(sc_w12(l1) - sc_w12(l2, r)) <= 1e-10, r > .1, abs(sc_tet(sc_pop(1, 8, l1))) <= 1e-15, abs(sc_tet(sc_pop(1, 8, l2, 0, r)) - r * (1 - .36) * .36) <= 1e-15))
+# SC9: which item of the pair is more connected (item 1 is the stronger one)
+sc_9 <- do.call(rbind, lapply(sc_d, function(z) { p <- length(z$l); R <- sc_pop(1, p, z$l, 0, z$r); u <- z$l / sqrt(1 - z$l^2); o <- 3:p
+  one <- function(A) { O <- sc_wto(A); c(all(abs(A[1, o]) > abs(A[2, o])), max(O[1, o]) >= max(O[2, o])) }
+  s <- sc_net(R, .1 * sc_max(R), tol = 1e-8, cap = 2000); A <- sc_form(z$l, z$r); w1 <- sc_link(solve(R[-2, -2]))[1, -1]; w2 <- sc_link(solve(R[-1, -1]))[1, -1]
+  data.frame(link = one(A)[1], over = one(A)[2], over1 = one(sc_link(s$K))[2], conv = s$conv, alone = all(w1 > w2), neg = all(A[2, o] < 0), nonneg = all(A[2, o] > 0), cond = z$r > u[2] / u[1]) }))
+sc_check("SC9(a) the stronger item has the larger links to every other item", sc_9$link)
+sc_check("SC9(a) also when each is entered without its twin", sc_9$alone)
+sc_check("SC9(b) the weaker item's links are negative exactly when r > u2/u1, and both cases occur", c(ifelse(sc_9$cond, sc_9$neg, sc_9$nonneg), any(sc_9$cond), !all(sc_9$cond)))
+sc_check("SC9(c) and the larger largest overlap, at no penalty and at the smallest", c(sc_9$over, sc_9$over1, sc_9$conv))
+```
+
+```{r sc-10}
+# SC6(e): the largest score against the largest link, random networks (SC7's equal case attains it)
+set.seed(101, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
+sc_e6 <- vapply(1:200, function(i) { p <- sample(3:9, 1); A <- sc_link(crossprod(matrix(rnorm(p * (p + 1)), p + 1))); max(sc_wto(A)) / max(abs(A)) }, 0)
+sc_check("SC6(e) no score exceeds the largest link", sc_e6 <= 1 + 1e-14)
+# (a) the links of any factor model against the inverse: random loadings with cross-loadings, random Phi, residual correlation r of items 1 and 2
+sc_fR <- function(L, Phi, r = 0) { R <- L %*% Phi %*% t(L); R[1, 2] <- R[2, 1] <- R[1, 2] + r * sqrt((1 - R[1, 1]) * (1 - R[2, 2])); diag(R) <- 1; R }
+sc_fM <- function(U, Phi, H = diag(nrow(U))) solve(solve(Phi) + t(U) %*% H %*% U)
+sc_flink <- function(L, Phi, r = 0) { U <- L / sqrt(1 - rowSums((L %*% Phi) * L)); H <- diag(nrow(L)); H[1:2, 1:2] <- matrix(c(1, -r, -r, 1), 2) / (1 - r^2); V <- H %*% U; sc_link(H - V %*% sc_fM(U, Phi, H) %*% t(V)) }
+sc_rPhi <- function(k) { X <- matrix(rnorm(k * (k + 1)), k + 1); cov2cor(crossprod(X) + .5 * diag(k)) }
+sc_simple <- function(l, f) { L <- matrix(0, length(l), max(f)); L[cbind(seq_along(l), f)] <- l; L }
+sc_g <- lapply(1:60, function(i) { k <- sample(2:4, 1); f <- rep(1:k, sample(3:5, k, TRUE)); l <- runif(length(f), .4, .9); l[1:2] <- c(runif(1, .65, .9), runif(1, .4, .63)); X <- matrix(rnorm(length(f) * k, 0, .1), length(f)); L <- sc_simple(l, f)
+  Phi <- sc_rPhi(k); Lx <- L + X; Lx <- Lx * pmin(1, sqrt(.85 / rowSums((Lx %*% Phi) * Lx))); list(k = k, f = f, l = l, L = L, Lx = Lx, Phi = Phi, r = runif(1, .15, .9)) })
+sc_check("SC10(a) links in closed form, cross-loadings and a redundant pair", vapply(sc_g, function(z) max(abs(sc_flink(z$Lx, z$Phi, z$r) - sc_link(solve(sc_fR(z$Lx, z$Phi, z$r))))), 0) <= 1e-12)
+sc_check("SC10(a) one factor gives SC8(a)", max(abs(sc_flink(matrix(c(.8, .6, .5, .7, .4)), diag(1), .4) - sc_form(c(.8, .6, .5, .7, .4), .4))) <= 1e-14)
+# (b) links within a factor: all items together against the factor alone
+sc_b10 <- unlist(lapply(sc_g, function(z) { A <- sc_link(solve(sc_fR(z$L, z$Phi))); unlist(lapply(1:z$k, function(g) { i <- z$f == g; sc_ut(sc_link(solve(sc_fR(z$L, z$Phi)[i, i]))) - sc_ut(A[i, i]) })) }))
+sc_check("SC10(b) other factors never strengthen a link within a factor, and here they weaken it", c(sc_b10 > 0, max(sc_b10) > .01))
+sc_check("SC10(b) with uncorrelated factors they change nothing", { z <- sc_g[[1]]; A <- sc_link(solve(sc_fR(z$L, diag(z$k)))); i <- z$f == 1; max(abs(sc_link(solve(sc_fR(z$L, diag(z$k))[i, i])) - A[i, i])) <= 1e-13 })
+# (c) unequal loadings: the bound on a link within a factor, and the illustration's table
+sc_u10 <- unlist(lapply(sc_g, function(z) { A <- sc_link(solve(sc_fR(z$L, z$Phi))); u <- z$l / sqrt(1 - z$l^2); q <- ave(u^2, z$f, FUN = sum); B <- outer(u, u) / sqrt(outer(1 + q - u^2, 1 + q - u^2)); same <- outer(z$f, z$f, "=="); sc_ut(A / B)[sc_ut(same)] }))
+sc_check("SC10(c) links within a factor are below the bound", c(sc_u10 <= 1 + 1e-12, max(sc_u10) > .9))
+sc_check("SC10(c) and equal to it with uncorrelated factors", { z <- sc_g[[2]]; A <- sc_link(solve(sc_fR(z$L, diag(z$k)))); u <- z$l / sqrt(1 - z$l^2); q <- ave(u^2, z$f, FUN = sum); max(abs(A - outer(u, u) / sqrt(outer(1 + q - u^2, 1 + q - u^2)))[outer(z$f, z$f, "==") & diag(length(u)) == 0]) <= 1e-13 })
+print(sc_t, digits = 2, row.names = FALSE)
+sc_check("SC10(c) the quick solution used for the table is the penalised network", vapply(1:4, function(i) { set.seed(i); R <- sc_pop(3, 4, runif(12, .4, .9), .4); lam <- .1 * sc_max(R); K <- sc_low(R); a <- sc_net(R, lam); sc_delta(K, R, lam) <= 1e-8 && max(abs(sc_link(K) - sc_link(a$K))) <= 1e-7 }, TRUE))
+sc_check("SC10(c) also where some pairs have no link", { R <- sc_pop(3, 4, seq(.4, .9, length.out = 12), .2); K <- sc_low(R); any(K == 0) && sc_delta(K, R, .1 * sc_max(R)) <= 1e-8 })
+sc_check("SC10(c) the summary by hand", abs(sc_summ(c(.19, .21, .24, .26, .31)) - c(.24, .8, .4, .2)) <= 1e-15)
+set.seed(1028, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")       # the table's first row again, by the routine
+v <- replicate(60, { R <- sc_pop(3, 3, runif(9, .5, .8), .4); max(sc_wto(sc_link(sc_net(R, .1 * sc_max(R), tol = 1e-8)$K))) }); sc_check("SC10(c) the table's first row by the routine", abs(sc_summ(v) - unlist(sc_t[1, 4:7])) <= 1e-7)
+sc_check("SC10(c) unequal loadings: median above the equal scale of the same mean loading", sc_t[, 4] > sc_t[, 3])
+sc_check("SC10(c) highly correlated factors: the strongest link joins two factors", { f <- rep(1:2, each = 3); A <- sc_link(solve(sc_fR(sc_simple(rep(c(.95, .4, .4), 2), f), matrix(c(1, .9, .9, 1), 2)))); abs(A[1, 4] - .71) < .005 && A[1, 4] >= max(A) - 1e-12 && abs(sc_wto(A)[1, 4] - .51) < .005 })
+sc_check("SC10(c) the highest score is always that of the two strongest items of a factor; longer factors, fewer high scores; and some clean sets of six pass .25", c(sc_t$top == 1, diff(sc_t[1:5, 4]) < 0, diff(sc_t[6:10, 4]) < 0, sc_t[9, 6] > 0))
+# (d) the limit 1 / (m - 1): equal loadings within a factor, any Phi and lengths
+sc_c10 <- t(vapply(1:300, function(i) { k <- sample(2:4, 1); n <- sample(2:7, k, TRUE); f <- rep(1:k, n); A <- sc_link(solve(sc_fR(sc_simple(runif(k, .4, .995)[f], f), sc_rPhi(k)))); same <- outer(f, f, "=="); a <- vapply(1:k, function(g) A[which(f == g)[1], which(f == g)[2]], 0)
+  c(link = max(abs(A)) * (min(n) - 1), score = max(sc_wto(A)) * (min(n) - 1), between = max((abs(A) * sqrt(outer(n[f], n[f])))[!same])) }, numeric(3)))
+sc_check("SC10(d) every link and score is below 1/(m - 1), m the shortest factor", c(sc_c10[, "link"] < 1, sc_c10[, "score"] < 1))
+sc_check("SC10(d) a link between factors is below 1 / sqrt(m_f m_g)", sc_c10[, "between"] < 1)
+sc_p10 <- t(vapply(1:30, function(i) { k <- sample(2:3, 1); n <- sample(2:5, k, TRUE); f <- rep(1:k, n); Phi <- if (i %% 2) sc_rPhi(k) else matrix(.95, k, k) + .05 * diag(k); R <- sc_fR(sc_simple(runif(k, .3, .95)[f], f), Phi); s <- sc_net(R, .1 * sc_max(R), tol = 1e-8, cap = 2000); A <- sc_link(s$K)
+  c(s$conv, min(A[outer(f, f, "==")]) >= -1e-9, max(abs(A)) * (min(n) - 1) < 1, max(sc_wto(A)) * (min(n) - 1) < 1) }, logical(4)))
+sc_check("SC10(d) at the smallest penalty: no negative link within a factor, and the same limits", sc_p10)
+sc_x <- local({ f <- rep(1:3, c(100, 2, 5)); P <- matrix(c(1, .9982, .5653, .9982, 1, .576, .5653, .576, 1), 3); R <- sc_fR(sc_simple(c(.303, .747, .54)[f], f), P); lam <- .1 * sc_max(R); g <- outer(f, f, paste)
+  at <- function(y) { W <- R - lam; W[g == "2 2"] <- R[101, 102] + lam; W[g %in% c("1 3", "3 1")] <- y; diag(W) <- 1; sc_inv(W) }          # signs as in the text; factors 1 and 3 have no links: y solves k = 0
+  K <- at(sc_root(function(y) at(y)[1, 107], R[1, 107] - lam, R[1, 107] - .95 * lam)); K[g %in% c("1 3", "3 1")] <- 0; c(delta = sc_delta(K, R, lam), pen = sc_link(K)[101, 102], none = sc_link(solve(R))[101, 102]) }); print(sc_x)
+sc_check("SC10(d) the example of a negative link within a factor, under the penalty only", c(sc_x["delta"] <= 1e-8, abs(sc_x["pen"] + .07) < .005, sc_x["none"] > 0))
+sc_check("SC10(d) the limit is approached: loadings .999, factors uncorrelated, five items", { x <- max(sc_wto(sc_link(solve(sc_fR(sc_simple(rep(.999, 10), rep(1:2, each = 5)), diag(2)))))); x < .25 && x > .249 })
+sc_check("SC10(d) control: one factor of three items among longer ones passes .25", max(sc_wto(sc_link(solve(sc_fR(sc_simple(rep(.8, 15), rep(1:3, c(3, 6, 6))), matrix(.3, 3, 3) + .7 * diag(3)))))) > .25)
+# (e) the equal case: the reference routine against the closed form
+for (z in list(c(2, 3, .3, .1), c(3, 3, .5, .1), c(3, 4, .7, .1), c(2, 5, .5, .3), c(3, 3, .2, .4))) { k <- z[1]; m <- z[2]; phi <- z[3]; lam <- z[4]; s <- sc_net(sc_pop(k, m, .7, phi), lam * .49); A <- sc_link(s$K); O <- sc_wto(A); q <- sc_eq(.7, k, m, phi, lam); same <- outer(rep(1:k, each = m), rep(1:k, each = m), "==")
+  sc_check(sprintf("SC10(e) %d factors of %d, correlated %.1f, penalty %.1f rho", k, m, phi, lam), c(s$conv, abs(sc_ut(A)[sc_ut(same)] - q["link"]) <= 1e-9, abs(sc_ut(A)[!sc_ut(same)] - q["between"]) <= 1e-9, abs(sc_ut(O)[sc_ut(same)] - q["score"]) <= 1e-9, (q["between"] == 0) == (phi <= lam))) }
+sc_check("SC10(e) one factor gives SC7", abs(sc_eq(.7, 1, 4, 0)[c("link", "score")] - .441 / (1 + 2 * .441)) <= 1e-15)
+sc_check("SC10(e) the table: just above the loading every pair within a factor passes, just below none does", vapply(list(c(3, .5, .25), c(4, .3, .20), c(3, .85, .30)), function(z) { l0 <- sc_l10(z[3], 3, z[1], z[2]); if (is.na(l0)) return(FALSE)
+  same <- sc_ut(outer(rep(1:3, each = z[1]), rep(1:3, each = z[1]), "==")); g <- function(l) range(sc_ut(sc_wto(sc_link(sc_net(sc_pop(3, z[1], l, z[2]), .1 * l^2, tol = 1e-8)$K)))[same]); g(l0 + .005)[1] > z[3] && g(l0 - .005)[2] < z[3] }, TRUE))
+sc_check("SC10(e) five items per factor never reach .25, at any factor correlation tried", vapply(c(0, .3, .5, .7, .85, .95), function(ph) sc_eq(1 - 1e-9, 3, 5, ph)[["score"]] < .25, TRUE))
+# (f) a very strong clean pair among three correlated factors
+P3 <- matrix(.5, 3, 3) + .5 * diag(3); L <- sc_simple(rep(.6, 12), rep(1:3, each = 4))
+sc_e10 <- vapply(c(.9, .99, 1 - 1e-10), function(l) { L[1:2, 1] <- l; sc_wto(sc_flink(L, P3))[1, 2] }, 0); cat("clean pair at loadings .9, .99 and near 1, three factors correlated .5: score", sprintf("%.3f", sc_e10), "\n")
+sc_check("SC10(f) the score of a clean pair rises to 1", c(diff(sc_e10) > 0, sc_e10[3] > .999))
+# (g) a two-item factor and a redundant pair: the same R
+f <- c(1, 1, 2, 2, 2, 3, 3, 3); l <- c(.8, .7, .6, .7, .5, .8, .6, .7); P3 <- matrix(c(1, .4, .6, .4, 1, .3, .6, .3, 1), 3); R1 <- sc_fR(sc_simple(l, f), P3)
+be <- solve(P3[-1, -1], P3[-1, 1]); R2sq <- sum(be * P3[-1, 1]); L2 <- rbind(outer(l[1:2], be), sc_simple(l, f)[-(1:2), -1]); th <- 1 - rowSums((L2 %*% P3[-1, -1]) * L2)[1:2]; r <- l[1] * l[2] * (1 - R2sq) / sqrt(prod(th))
+sc_check("SC10(g) a two-item factor equals a redundant pair without that factor", c(max(abs(R1 - sc_fR(L2, P3[-1, -1], r))) <= 1e-14, r > .1, r < 1))
+# (h) the tetrad with items 3, 4 from the same factor, one of each, and both from another
+tt <- function(R, a, b) R[1, 2] * R[a, b] - R[1, a] * R[2, b]
+f <- rep(1:2, each = 4); l <- c(.8, .7, .6, .5, .7, .6, .8, .5); R <- sc_fR(sc_simple(l, f), matrix(c(1, .4, .4, 1), 2))
+f3 <- c(1, 1, 1, 2, 2, 3, 3); R3 <- sc_fR(sc_simple(c(.8, .7, .6, .7, .6, .8, .5), f3), matrix(c(1, .4, .2, .4, 1, .5, .2, .5, 1), 3))
+sc_check("SC10(h) items 3 and 4 from two other factors", abs(tt(R3, 4, 6) - .8 * .7 * .7 * .8 * (.5 - .4 * .2)) <= 1e-15)
+R0 <- sc_fR(sc_simple(l, f), diag(2), .5); sc_check("SC10(h) blind when items 3 and 4 are uncorrelated, not blind otherwise", c(abs(tt(R0, 3, 5)) <= 1e-15, abs(tt(R0, 3, 4)) > .05))
+sc_check("SC10(h) 0 with a third item of the factor, not 0 with two items of another", c(abs(c(tt(R, 3, 4), tt(R, 3, 5), tt(R, 5, 3))) <= 1e-15, abs(tt(R, 5, 6) - prod(l[c(1, 2, 5, 6)]) * (1 - .16)) <= 1e-15))
+# (i) the stronger item of a redundant pair, several factors (item 1 has the larger loading in sc_g)
+sc_h10 <- t(vapply(sc_g, function(z) { R <- sc_fR(z$L, z$Phi, z$r); o <- 3:nrow(R); A <- sc_link(solve(R)); w1 <- sc_link(solve(R[-2, -2]))[1, -1]; w2 <- sc_link(solve(R[-1, -1]))[1, -1]; c(all(abs(A[1, o]) > abs(A[2, o])), all(abs(w1) > abs(w2)), max(sc_wto(A)[1, o]) >= max(sc_wto(A)[2, o])) }, logical(3)))
+sc_check("SC10(i) the stronger item has the larger links to every item of every factor, with its twin and without", sc_h10[, 1:2])
+cat("largest overlap with the other items is the stronger item's in", sum(sc_h10[, 3]), "of", nrow(sc_h10), "populations with several factors\n")
+```
+
+```{r sc-smooth}
+# SC11: nearPD's algorithm in the vector form of (b). full = the literal form with a matrix of corrections, as an oracle
+sc_smooth <- function(R, eig = 1e-6, tol = 1e-7, cap = 100, pos = 1e-8, full = FALSE) {
+  p <- nrow(R); X <- R; y <- numeric(p); C <- 0 * R; it <- 0; conv <- Inf; rs <- function(M) max(rowSums(abs(M)))
+  while (it < cap && conv > tol) {
+    A <- if (full) X - C else R + diag(y); e <- eigen(A, TRUE); k <- e$values > eig * e$values[1]; Q <- e$vectors[, k, drop = FALSE]
+    P <- tcrossprod(Q * rep(e$values[k], each = p), Q); C <- P - A; X0 <- X; X <- P; diag(X) <- 1; y <- y + 1 - diag(P); conv <- rs(X - X0) / rs(X0); it <- it + 1 }
+  e <- eigen(X, TRUE); E <- pos * e$values[1]; d <- pmax(e$values, E); Z <- X; tau <- max(d - e$values); nY <- 0
+  if (tau > 0) { Y <- e$vectors %*% (d * t(e$vectors)); nY <- sqrt(sum(Y^2)); s <- 1 / sqrt(diag(Y)); Z <- Y * outer(s, s); Z <- (Z + t(Z)) / 2; diag(Z) <- 1 }
+  list(R = Z, X = X, y = y, A = R + diag(y), it = it, conv = conv <= tol, E = E, tau = tau, nY = nY)
+}
+sc_near <- function(X, R, y) { e <- eigen(R + diag(y), TRUE); f <- function(d) e$vectors %*% (d * t(e$vectors)); P <- f(pmax(e$values, 0)); N <- f(pmax(-e$values, 0)); sqrt(sum((X - P)^2) + 2 * max(0, sum(X * N))) }
+sc_F <- function(M) sqrt(sum(M^2)); sc_e <- function(R) min(eigen(R, TRUE, TRUE)$values)
+# Test matrices: a correlation matrix plus symmetric noise, kept if indefinite
+sc_ind <- lapply(1:24, function(i) { set.seed(13000 + i, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection"); p <- c(4, 8, 15)[i %% 3 + 1]
+  repeat { l <- runif(p, .4, .9); H <- matrix(rnorm(p * p, 0, c(.1, .25)[i %% 2 + 1]), p); R <- outer(l, l) + (H + t(H)) / 2; R <- pmin(pmax(R, -.99), .99); diag(R) <- 1; if (sc_e(R) < -.01) return(R) } })
+sc_s <- lapply(sc_ind, sc_smooth); sc_x11 <- lapply(sc_ind, sc_smooth, eig = 0, tol = 1e-14, cap = 5000)      # as nearPD; and run to the solution
+sc_c11 <- mapply(function(a, R) sc_near(a$R, R, a$y), sc_s, sc_ind); sc_c12 <- mapply(function(a, R) sc_near(a$X, R, a$y), sc_x11, sc_ind)
+sc_d11 <- mapply(function(a, b) sc_F(a$R - b$X), sc_s, sc_x11)
+cat(sprintf("SC11: %d matrices, smallest eigenvalue %.2f to %.2f; steps %d to %d; distance to the nearest matrix at most %.1e, certificate at most %.1e; run on, certificate at most %.1e\n",
+  length(sc_ind), min(sapply(sc_ind, sc_e)), max(sapply(sc_ind, sc_e)), min(sapply(sc_s, `[[`, "it")), max(sapply(sc_s, `[[`, "it")), max(sc_d11), max(sc_c11), max(sc_c12)))
+sc_check("SC11(a) the solution's own certificate is small", sc_c12 <= 1e-6)
+sc_check("SC11(a) the distance to the solution is within the two certificates", sc_d11 <= sc_c11 + sc_c12)
+sc_i11 <- mapply(function(R, a) { p <- nrow(R); H <- cov2cor(crossprod(matrix(rnorm(p * p), p))); A <- R + diag(a$y); d <- pmin(eigen(A, TRUE, TRUE)$values, 0); v <- sum((H - A)^2) - sum(d^2); abs(sc_near(H, R, a$y)^2 / v - 1) }, sc_ind, sc_s)
+sc_check("SC11(a) the two terms add up to the difference in the proof", sc_i11 <= 1e-10)
+sc_o11 <- mapply(function(R, b) { vapply(1:10, function(n) { a <- sc_smooth(R, cap = n); c(sc_F(a$R - b$X), sc_near(a$R, R, a$y), sc_near(a$R, R, 0 * a$y)) }, numeric(3)) }, sc_ind, sc_x11, SIMPLIFY = FALSE)
+sc_o11 <- do.call(cbind, sc_o11); sc_check("SC11(a) stopped early, and with a wrong y: still a bound", c(sc_o11[1, ] <= sc_o11[2, ] + 1e-7, sc_o11[1, ] <= sc_o11[3, ] + 1e-7, max(sc_o11[1, ]) > .05))
+sc_check("SC11(a) the bound is not always loose: within a factor of 2 somewhere", any(sc_o11[1, ] > .01 & sc_o11[2, ] < 2 * sc_o11[1, ]))
+# An independent routine: the dual maximised over y by quasi-Newton steps
+sc_q11 <- mapply(function(R, b) { f <- function(y) { d <- eigen(R + diag(y), TRUE, TRUE)$values; sum(pmax(d, 0)^2) / 2 - sum(y) }
+  g <- function(y) { e <- eigen(R + diag(y), TRUE); colSums(t(e$vectors^2) * pmax(e$values, 0)) - 1 }
+  y <- optim(numeric(nrow(R)), f, g, method = "BFGS", control = list(reltol = 1e-15, maxit = 2000))$par; e <- eigen(R + diag(y), TRUE); max(abs(e$vectors %*% (pmax(e$values, 0) * t(e$vectors)) - b$X)) }, sc_ind, sc_x11)
+sc_check("SC11(a) an independent routine finds the same matrix", sc_q11 <= 1e-5)
+sc_v11 <- mapply(function(R, a) { b <- sc_smooth(R, full = TRUE); c(max(abs(b$R - a$R)), b$it == a$it) }, sc_ind, sc_s)
+sc_check("SC11(b) one vector and a matrix of corrections give the same steps and the same result", c(sc_v11[1, ] <= 1e-12, sc_v11[2, ] == 1))
+# Matrix 1.6.5: nearPD(R, corr = TRUE, ensureSymmetry = TRUE, keepDiag = TRUE), upper triangle by column. Items 6 to 9 are two near-duplicate pairs apart from the rest, with eigenvalues
+# 2e-6 and 1e-5: around the cut, so that the cut and the limit of 100 steps matter. The bounds of the controls were chosen after measuring
+R9 <- diag(9); R9[1:5, 1:5][upper.tri(diag(5))] <- c(.9, .8, .2, -.3, .4, .5, .2, .1, .7, -.4); R9[6, 7] <- 1 - 2e-6; R9[8, 9] <- 1 - 1e-5; R9 <- R9 + t(R9) - diag(9); R5 <- R9[1:5, 1:5]
+sc_ref5 <- c(0.75165017732267325, 0.59359244093635732, 0.33854777791129653, -0.12572039198349455, 0.28301758696988655, 0.33723570168052752, 0.31196477940734452, 0.024845422503383847, 0.59543314844576589, -0.31170928957306354)
+sc_ref9 <- c(0.75165016970282217, 0.59359243810456708, 0.33854778235730631, -0.1257203876435368, 0.28301758677730898, 0.3372357092041437, 0.31196478000000161, 0.024845424573306314, 0.5954331587994115, -0.31170929765267347, rep(0, 10), 0.99999799999999839, rep(0, 14), 0.99998999999999816)
+sc_m11 <- function(...) c(max(abs(sc_ut(sc_smooth(R5, ...)$R) - sc_ref5)), max(abs(sc_ut(sc_smooth(R9, ...)$R) - sc_ref9)))
+sc_check("SC11(c) the values of Matrix::nearPD, and its number of steps", c(sc_m11() <= 1e-12, sc_smooth(R5)$it == 13, sc_smooth(R9)$it == 100, !sc_smooth(R9)$conv))
+print(rbind(sc_m11(eig = 0), sc_m11(eig = 1e-5), sc_m11(tol = 1e-8), sc_m11(pos = 1e-7), sc_m11(cap = 50)))
+sc_check("SC11(c) the number of steps of Matrix::nearPD in the 24 matrices", sapply(sc_s, `[[`, "it") == c(11, 8, 15, 14, 25, 14, 8, 10, 12, 11, 17, 11, 24, 8, 17, 14, 17, 17, 24, 10, 16, 15, 18, 16))
+sc_check("SC11(c) control: with another cut, stopping rule or floor the values differ", c(sc_m11(eig = 0)[2], sc_m11(eig = 1e-5)[2], sc_m11(tol = 1e-8)[1], sc_m11(pos = 1e-7)) > 1e-10)
+sc_k11 <- vapply(sc_ind, function(R) { a <- sc_smooth(R, tol = 1e-14, cap = 5000); b <- sc_smooth(R, eig = 0, tol = 1e-14, cap = 5000); d <- eigen(a$A, TRUE, TRUE)$values; m <- sum(d > 0 & d <= 1e-6 * d[1]); c(a$conv, sc_F(a$X - b$X), 1e-6 * sqrt(m) * d[1]) }, numeric(3))
+sc_check("SC11(c) where the loop settles, the cut costs no more than stated", c(any(sc_k11[1, ] == 1), (sc_k11[2, ] <= sc_k11[3, ] + 1e-11)[sc_k11[1, ] == 1]))
+sc_z11 <- local({ Q <- qr.Q(qr(matrix(c(1, 1, 1, 1, 1, 1, -1, -1, 1, -1, 1, -1, 1, -1, -1, 1), 4))); d <- c(2, 2 - 5e-7 + 1e-9, 5e-7, -1e-9); Q %*% (d * t(Q)) })      # unit diagonal, one eigenvalue under the cut, one just below 0
+sc_check("SC11(c), (e) the jump: e = -1e-9, a change near 1e-6 and within the bounds", { a <- sc_smooth(sc_z11); g <- sc_F(a$R - sc_z11); c(abs(diag(sc_z11) - 1) <= 1e-15, g > 1e-7, g <= 1e-6 * 2 + 2 * a$tau + a$tau * a$nY + 1e-9 * sc_F(sc_z11 - diag(4))) })
+sc_check("SC11(c) a positive definite matrix is returned as it is", { R <- sc_pop(2, 4, .7, .3); a <- sc_smooth(R); a$tau == 0 && max(abs(a$R - R)) <= 1e-14 })
+sc_all <- c(sc_s, lapply(sc_ind, sc_smooth, cap = 1)); sc_check("SC11(d) positive definite with the stated floor, unit diagonal, converged or not", vapply(sc_all, function(a) c(sc_e(a$R) >= a$E / (1 + a$tau) - 1e-14, diag(a$R) == 1, abs(a$R) <= 1) |> all(), TRUE))
+sc_check("SC11(d) tau is the largest rise of an eigenvalue", vapply(sc_all, function(a) abs(a$tau - (a$E - sc_e(a$X))) <= 1e-14, TRUE))
+sc_check("SC11(d) the last step moves the matrix by no more than stated", vapply(sc_all, function(a) a$tau > 0 && sc_F(a$R - a$X) <= sqrt(nrow(a$X)) * a$tau + a$tau * a$nY + 1e-14, TRUE))
+sc_check("SC11(d) not vacuous: some were stopped before converging, with an eigenvalue well below 0", c(any(!sapply(sc_all, `[[`, "conv")), max(sapply(sc_all, `[[`, "tau")) > .01))
+sc_up <- function(R) { e <- -sc_e(R); e / (1 + e) * sc_F(R - diag(nrow(R))) }
+sc_b11 <- mapply(function(R, b) { e <- -sc_e(R); c(e, sc_F(b$X - R), sc_up(R), sqrt(2) * max(abs(b$X - R))) }, sc_ind, sc_x11)
+sc_check("SC11(e) the change lies between its two bounds", c(sc_b11[1, ] <= sc_b11[2, ] + 1e-9, sc_b11[2, ] <= sc_b11[3, ] + 1e-9, sc_b11[4, ] <= sc_b11[2, ] + 1e-9))
+sc_check("SC11(e) the upper bound is reached by the pattern of SC2(d)", vapply(c(.55, .75, .95), function(a) abs(sc_F(sc_tri(.5) - sc_tri(a)) - sc_up(sc_tri(a))) <= 1e-14, TRUE))
+D <- diag(rep(c(1, -1, -1), length.out = 15)); sc_check("SC11(f) reversed items", vapply(which(sapply(sc_ind, nrow) == 15), function(i) { b <- sc_smooth(D %*% sc_ind[[i]] %*% D); max(abs(D %*% b$R %*% D - sc_s[[i]]$R)) <= 1e-12 && max(abs(b$y - sc_s[[i]]$y)) <= 1e-12 }, TRUE))
+sc_check("SC11(g) equal negative correlations", vapply(c(3, 5, 9), function(p) { R <- matrix(-.6, p, p) + 1.6 * diag(p); max(abs(sc_ut(sc_smooth(R, eig = 0, tol = 1e-14, cap = 5000)$X) + 1 / (p - 1))) <= 1e-10 }, TRUE))
+sc_check("SC11(g) the pattern of SC2(d)", vapply(c(.55, .75, .95), function(a) max(abs(sc_smooth(sc_tri(a), eig = 0, tol = 1e-14, cap = 5000)$X - sc_tri(.5))) <= 1e-10, TRUE))
+sc_check("SC11 the nearest matrix is singular", vapply(sc_x11, function(a) abs(sc_e(a$X)) <= 1e-12, TRUE))
+sc_check("SC11 one eigenvalue at the floor: unpenalised partial correlations near 1 in size", 1 - abs(sc_ut(sc_link(solve(sc_smooth(R5)$R)))) <= 1e-4)
+# The point of it: a network at the smallest penalty of the smoothed matrix, .05, where R itself has a solution only above .9 - .5 = .4 (SC2(d))
+R <- sc_tri(.9); S <- sc_smooth(R)$R; lam <- .1 * sc_max(S); sc_check("SC11 a network at the smallest penalty, where R itself has none", c(abs(lam - .05) <= 1e-7, !sc_net(R, lam, tol = 1e-6)$conv, sc_net(S, lam, tol = 1e-6)$conv))
+```
+
+```{r sc-12}
+# SC12: the multiple correlation with the rest. sc_rho: Pearson correlations P, item j, rest k
+sc_rho <- function(P, j, k) { c0 <- P[k, j]; sqrt(sum(c0 * solve(P[k, k, drop = FALSE], c0))) }
+sc_her <- function(cut, H = 80) { g <- numeric(H); for (t in cut) { a <- 1; b <- t; g[1] <- g[1] + dnorm(t); for (h in 2:H) { g[h] <- g[h] + dnorm(t) * b / sqrt(h); n <- (t * b - sqrt(h - 1) * a) / sqrt(h); a <- b; b <- n } }; g }   # b runs over H_1, H_2, ... at t
+sc_sdy <- function(cut) { p <- diff(c(0, pnorm(cut), 1)); x <- seq_along(p) - 1; sqrt(sum(p * x^2) - sum(p * x)^2) }
+sc_code <- function(R, cuts) { G <- sapply(cuts, function(z) sc_her(z) / sc_sdy(z)); P <- diag(nrow(R)); for (i in 2:nrow(R)) for (j in 1:(i - 1)) P[i, j] <- P[j, i] <- sum(G[, i] * G[, j] * R[i, j]^seq_len(nrow(G))); P }
+set.seed(1212, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
+sc_a12 <- do.call(rbind, lapply(1:60, function(i) { k <- sample(1:3, 1); m <- sample(3:6, 1); q <- 2 + k * m; Ph <- cov2cor(crossprod(matrix(rnorm(k * (k + 2)), k + 2)))
+  L <- matrix(0, q, k); L[1:2, 1] <- runif(2, .4, .9); L[cbind(3:q, rep(1:k, each = m))] <- runif(q - 2, .3, .7); if (k > 1) L[3, 2] <- .2
+  C <- crossprod(matrix(rnorm(q * (q + 3)), q + 3)); C <- cov2cor(C); C[1:2, 3:q] <- 0; C[3:q, 1:2] <- 0; C[1, 2] <- C[2, 1] <- runif(1, 0, .8); u <- 1 - diag(L %*% Ph %*% t(L)); if (min(u) < .05) return(NULL)
+  R <- L %*% Ph %*% t(L) + C * sqrt(outer(u, u)); s <- c(1, -1)[rbinom(q, 1, .5) + 1]; T <- 3:q; a <- sc_rho(R, 1, T); b <- sc_rho(R, 2, T); z <- R * outer(s, s)
+  Q <- Ph %*% t(L[T, , drop = FALSE]) %*% solve(R[T, T], L[T, , drop = FALSE] %*% Ph)
+  data.frame(ratio = a / b - L[1, 1] / L[2, 1], quad = a^2 - sum(L[1, ] * (Q %*% L[1, ])), rev = abs(sc_rho(z, 1, T) - a), floor = b - max(abs(R[2, T])), top = a, gap = abs(a - b)) }))
+sc_check("SC12(a) the ratio of the two is the ratio of the loadings, whatever the rest and the pair's own residual correlation", c(nrow(sc_a12) >= 30, abs(sc_a12$ratio) <= 1e-10, any(sc_a12$gap > .05)))
+sc_check("SC12(d) the quadratic form in the loadings", abs(sc_a12$quad) <= 1e-12)
+sc_check("SC12(e) reversed items change nothing", sc_a12$rev <= 1e-12)
+sc_check("SC12(c) not below the largest single correlation, and below 1", c(sc_a12$floor >= -1e-12, sc_a12$top < 1))
+l <- c(.8, .6, .7, .5, .6); R <- sc_pop(1, 5, l); u <- l^2 / (1 - l^2); S <- sum(u[3:5]); sc_check("SC12(a) clean one-factor items in closed form", abs(c(sc_rho(R, 1, 3:5), sc_rho(R, 2, 3:5)) - l[1:2] * sqrt(S / (1 + S))) <= 1e-12)
+# (b) the series against numerical integration, at several correlations; the correlation with the factor
+sc_c1 <- c(-1, -.3, .4, 1.1); sc_c2 <- c(.6, 1.5)
+sc_int <- function(r, c1, c2) { f <- function(z) dnorm(z) * rowSums(outer(z, c1, ">")) * rowSums(pnorm(outer(r * z, c2, "-") / sqrt(1 - r^2))); b <- sort(c(-9, c1, 9)); e <- sum(vapply(seq_len(length(b) - 1), function(i) integrate(f, b[i], b[i + 1], rel.tol = 1e-12, abs.tol = 1e-13)$value, 0)); (e - sum(pnorm(-c1)) * sum(pnorm(-c2))) / (sc_sdy(c1) * sc_sdy(c2)) }
+sc_check("SC12(b) correlation of the answers: the series against integration", vapply(c(-.7, -.2, .1, .5, .8), function(r) abs(sc_code(matrix(c(1, r, r, 1), 2), list(sc_c1, sc_c2))[1, 2] - sc_int(r, sc_c1, sc_c2)) <= 1e-9, TRUE))
+sc_kap <- function(cut) sc_her(cut, 2)[1] / sc_sdy(cut); l <- .65; f <- function(z) z * dnorm(z) * rowSums(pnorm((outer(l * z, sc_c2, "-")) / sqrt(1 - l^2)))
+sc_check("SC12(b) correlation of the answers with the factor is kappa times the loading", abs(integrate(f, -9, 9, rel.tol = 1e-12)$value / sc_sdy(sc_c2) - sc_kap(sc_c2) * l) <= 1e-9)
+sc_check("SC12(b) kappa is in (0, 1), and lower for the skewed item", c(sc_kap(sc_c1) < 1, sc_kap(sc_c2) > 0, sc_kap(sc_c2) < sc_kap(sc_c1) - .05))
+# the same thresholds for the pair: the order of the loadings. Different ones: a counterexample, with what each choice does to a sum score (squared correlation with the factor)
+sc_b12 <- do.call(rbind, lapply(1:150, function(i) { q <- sample(5:9, 1); l <- runif(q, .4, .85); cu <- lapply(1:q, function(j) sort(rnorm(1, 0, .8) + cumsum(runif(sample(1:4, 1), .4, 1)) - 1)); cu[[2]] <- cu[[1]]; P <- sc_code(sc_pop(1, q, l, 0, runif(1, 0, .6)), cu); c(d = sc_rho(P, 1, 3:q) - sc_rho(P, 2, 3:q), l = l[1] - l[2]) }))
+sc_check("SC12(b) a pair with the same thresholds: the order of the loadings", c(sc_b12[, "d"] * sc_b12[, "l"] > 0, mean(sc_b12[, "l"] > 0) > .2, mean(sc_b12[, "l"] < 0) > .2))
+sc_skew <- function(la, ta) { l <- c(la, .7, .7, .6, .7, .6); cu <- c(list(ta), rep(list(1), 5)); P <- sc_code(sc_pop(1, 6, l, 0, .3), cu); s <- vapply(cu, sc_sdy, 0); k <- vapply(cu, sc_kap, 0) * l
+  acc <- function(i) (sum(s[i] * k[i]) / sqrt(sum(outer(s[i], s[i]) * P[i, i])))^2; c(a = sc_rho(P, 1, 3:6), b = sc_rho(P, 2, 3:6), ka = k[1], kb = k[2], acc_a = acc(c(1, 3:6)), acc_b = acc(2:6)) }
+sc_k1 <- sc_skew(.8, -1); sc_k2 <- sc_skew(.7, 0); print(round(rbind(sc_k1, sc_k2), 3))
+sc_check("SC12(b) an item skewed like the rest has the larger multiple correlation, although the other one has the larger kappa times loading and gives the better scale", c(sc_k1[["a"]] < sc_k1[["b"]] - .1, sc_k1[["ka"]] > sc_k1[["kb"]] + .05, sc_k1[["acc_a"]] > sc_k1[["acc_b"]] + .05, sc_k2[["a"]] < sc_k2[["b"]] - .01, sc_k2[["acc_a"]] > sc_k2[["acc_b"]] + .05))
+sc_check("SC12(b) the figures quoted", abs(c(sc_k1[c("a", "b", "ka", "kb", "acc_a", "acc_b")], sc_k2[c("a", "acc_a")]) - c(.252, .386, .530, .464, .561, .492, .371, .551)) <= 5.1e-4)
+sc_check("SC12(b) standard deviation of the codes by hand; the squared coefficients sum to nearly 1 and never above", c(abs(sc_sdy(0) - .5) <= 1e-15, abs(sc_sdy(qnorm(c(.25, .5, .75))) - sqrt(1.25)) <= 1e-12, abs(sum((sc_her(sc_c1, 4000) / sc_sdy(sc_c1))^2) - .99) <= .01))
+sc_five <- function(la, ta) { sk <- c(.2, .8, 1.3, 1.8); P <- sc_code(sc_pop(1, 6, c(la, .7, .7, .6, .7, .6), 0, .3), c(list(ta), rep(list(sk), 5))); sc_rho(P, 1, 3:6) - sc_rho(P, 2, 3:6) }; sc_v <- c(-1.5, -.5, .5, 1.5)
+sc_check("SC12(b) five categories: behind at .80 when skewed against the others; symmetric, level at .70 and ahead at .80", c(sc_five(.8, -c(1.8, 1.3, .8, .2)) < -.03, abs(sc_five(.7, sc_v)) < .02, sc_five(.8, sc_v) > .04))
+# (c) a third near-copy closer to the weaker item: with it in the rest the weaker one is named, without it the stronger one
+R <- sc_pop(1, 6, c(.8, .6, .7, .5, .6, .7)); R[1, 2] <- R[2, 1] <- .8; R[1, 3] <- R[3, 1] <- .6; R[2, 3] <- R[3, 2] <- .85; sc_check("SC12(c) a companion of the weaker item turns the answer round", c(min(eigen(R, TRUE, TRUE)$values) > .01, sc_rho(R, 1, 3:6) < sc_rho(R, 2, 3:6), sc_rho(R, 1, 4:6) > sc_rho(R, 2, 4:6)))
+# (d) equal correlation (.65) with the own factor, one item also on a second factor
+Ph <- matrix(c(1, .5, .5, 1), 2); L <- cbind(c(.65, .5, .7, .6, .5, 0, 0, 0), c(0, .3, 0, 0, 0, .7, .6, .5)); R <- L %*% Ph %*% t(L); diag(R) <- 1
+sc_check("SC12(d) the item on two factors comes out ahead in the full list, level within its own scale", c(abs(diff((L %*% Ph)[1:2, 1])) <= 1e-12, sc_rho(R, 2, 3:8) > sc_rho(R, 1, 3:8) + .01, abs(sc_rho(R, 2, 3:5) - sc_rho(R, 1, 3:5)) <= 1e-12))
+# (f) the scale of sqrt(N) d for two equal items, normal answers
+R <- sc_pop(1, 8, rep(.65, 8), 0, .4); set.seed(121); sc_z <- replicate(4000, { P <- cor(matrix(rnorm(500 * 8), 500) %*% chol(R)); sqrt(500) * c(atanh(sc_rho(P, 1, 3:8)), atanh(sc_rho(P, 2, 3:8))) }); sc_sd <- apply(sc_z, 1, sd)
+sc_check("SC12(f) each near standard deviation 1, their difference sqrt(2(1 - c)), with 0 < c (four standard errors, and .02 for the finite N)", c(abs(sc_sd - 1) <= 4 / sqrt(8000) + .02, cor(t(sc_z))[1, 2] > 4 / sqrt(4000), abs(sd(sc_z[1, ] - sc_z[2, ]) / sqrt(2 * (1 - cor(t(sc_z))[1, 2])) - 1) <= 4 / sqrt(8000) + .02))
+```
+
+```{r sc-verify}
+cat(sprintf("sc-verify: %d of %d\n", sc_n$ok, sc_n$n)); if (length(sc_n$bad)) print(sc_n$bad)
+stopifnot(sc_n$n > 0, sc_n$ok == sc_n$n)
+```
+
+### Open points for the owner (flagged, not resolved) {#sec-sc-open}
+
+1. **$R$ not positive definite: decided (owner, 2026-12-28).** The screening command smooths it as EGAnet does (`Matrix::nearPD` with a unit diagonal), for the screening only and never for estimation, and prints a note with the smallest eigenvalue of the matrix before smoothing. SC2 and SC3 would allow many such matrices to be used as they are, with certainty only above $-1/9$; the comparison behind the choice is in E-132. The algorithm and what it guarantees: @sec-sc-smooth.
+2. **An item that is still without links at $\gamma=0$: decided (owner, 2026-12-28).** By SC5(b) this can be unavoidable. The command keeps the $\gamma=0$ network, as EGAnet does, and a warning names the item. It is left out of the graph only (same day); its links and scores, all 0, stay in the results.
+3. **What leads the table: decided (owner, 2026-12-28).** The overlap score leads, with the plain correlation beside it. Partial correlations are not shown; the links are returned, because the graph needs them. The graph is an option of the screening command.
+4. **The levels .20, .25, .30.** SC7, SC8 and SC10 give reasons for showing them without a verdict. Whether they should depend on the length of the scale is not considered, since before a factor analysis that length is not known.
+5. **Which item to suggest keeping: decided for now (owner, 2026-12-28).** The output makes no suggestion. Instead the table may get one more column, *More strongly tied to the rest*, which names one item or says "(about equal)". **Added (owner, 2026-12-29)** after part B of the study found a rule that passed; it is not SC9's, but the multiple correlation of SC12. Open: what to do when the two items' answers are distributed very differently (SC12(b)).
+6. **Two items that form their own factor: decided (owner, 2026-12-28).** Such a pair cannot be told from a redundant one (SC10(g)). The help file and a line under the table say so.
+7. **Which correlation the table shows when $R$ was smoothed: decided (owner, 2026-12-28).** Stage 1's, which the rest of the package reports. The note says that the score comes from the smoothed matrix. The smoothed matrix is returned beside the original whenever smoothing happened; there is no option to display it.
+
+### What this section does not do
+
+It gives no standard errors for links or scores and no probability of a flag in a sample. It does not treat pairs held at the Stage 1 bound, the layout of the graph, its colors, or grouping. SC7 to SC9 are about one factor and SC10 about several. Cross-loadings are covered only by the formula SC10(a), touched in (g), and in SC12(d) for the column, and clusters of three redundant items not at all. The limits in SC10(d) need equal loadings within each factor; one very strong pair breaks them (SC10(f)). It does not say that the network is a good screen: that is the study's question.
+
+References used here, details to be checked like those above: Higham (2002), *IMA Journal of Numerical Analysis*, 22, 329–343 (nearest correlation matrix); Boyle and Dykstra (1986), in *Advances in Order Restricted Statistical Inference*, Springer, 28–47; Friedman, Hastie and Tibshirani (2008), *Biostatistics*, 9, 432–441 (graphical lasso); Witten, Friedman and Simon (2011), *Journal of Computational and Graphical Statistics*, 20, 892–900; Mazumder and Hastie (2012), *Journal of Machine Learning Research*, 13, 781–794 (groups), and *Electronic Journal of Statistics*, 6, 2125–2149, doi 10.1214/12-EJS740 (primal form); Foygel and Drton (2010), *NeurIPS* 23 (EBIC); Christensen, Garrido and Golino (2023), *Multivariate Behavioral Research*, doi 10.1080/00273171.2023.2194606 (`UVA()`).

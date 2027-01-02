@@ -17,6 +17,8 @@ void dwlsmv_m11_clear()
     rmexternal("dwlsmv_m11_x")
     rmexternal("dwlsmv_m11_txt")
     rmexternal("dwlsmv_m11_rec")
+    // vce(cluster): the codes; the kept deleted estimates (dwlsmv_cl_kept) stay
+    rmexternal("dwlsmv_m11_cl")
     // the invariance() flow (build step 3, 2026-10-12)
     rmexternal("dwlsmv_m11_Yg")
     rmexternal("dwlsmv_m11_K")

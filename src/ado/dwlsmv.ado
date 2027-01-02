@@ -1,4 +1,4 @@
-*! version 0.10.0  dwlsmv -- SEM/CFA for ordinal indicators by DWLS with the WLSMV test
+*! version 0.11.0  dwlsmv -- SEM/CFA for ordinal indicators by DWLS with the WLSMV test
 *!
 *! Executed under StataMP 18 on 2026-10-04: tests/unit/test_dwlsmv.do;
 *! standardized on 2026-10-05: tests/unit/test_standardized.do.
@@ -11,7 +11,7 @@
 *!   dwlsmv <sem paths>, efa(F1 F2 [, rotation(geomin) epsilon(#)]) [efa(F3 F4 [, ...]) ...]
 *!                       [rotation(geomin) epsilon(#) rstarts(#)]   (several blocks, 0.10.0:
 *!                       exogenous or predicted; release D, D13c: e(efa_role_b<k>), e(Psi_b<k>))
-*!   dwlsmv [, standardized level(#) se ci thresholds nothresholds mindices minchi2(#)]   (replay)
+*!   dwlsmv [, standardized level(#) se ci sort thresholds nothresholds mindices minchi2(#)]   (replay)
 *!
 *! The group surface (spec principle 4; decisions 2026-10-10 and 2026-10-12;
 *! build step 2, test_translate_groups.do): group() and invariance() go
@@ -28,6 +28,12 @@
 *!
 *! mindices and minchi2() (2026-12-02; spec Module 12, Modification indices): e(MI) from
 *! dwlsmv_m11_mi, shown by dwlsmv_m11_mitab; tests/unit/test_mi_post.do.
+*!
+*! vce(cluster id [, jackknife nojackknife]) (spec Module 12, Clustered data): standard errors, T3 and
+*! intervals for persons sampled in clusters. Any other vce() is refused. test_cluster.do, test_cluster_ref.do
+*!
+*! sort (0.11.0; spec Module 12, Sorted loadings): the printed loadings of an efa() fit by size,
+*! dwlsmv_loadorder.mata; nothing stored changes; tests/unit/test_efa_sort.do.
 *!
 *! sem's estimation options (vce(), method(), ...) are refused, rc 198, and
 *! level() is honoured (spec D10, 2026-10-05; test_dwlsmv_gaps.do G11, G12).
@@ -77,10 +83,10 @@ program dwlsmv, eclass
         * as its negation and records neither (verified, StataMP 18, 2026-11-18)
         syntax [, NOTHResholds *]
         local 0 , `options'
-        syntax [, STANDardized Level(cilevel) SE CI THResholds MINDICES MINCHI2(string)]
+        syntax [, STANDardized Level(cilevel) SE CI SORT THResholds MINDices MINChi2(string)]
         * an efa() fit posts e(n_efa) (0.10.0: e(efa) is retired, D11b)
         local isefa = !missing(e(n_efa))
-        _dwlsmv_dispchk, isefa(`isefa') `se' `ci' `thresholds' `nothresholds'
+        _dwlsmv_dispchk, isefa(`isefa') `se' `ci' `sort' `thresholds' `nothresholds'
         * standardized with efa() since release C, Gate H (2026-12-09; session 20): dwlsmv_m11_std
         * supplies the block's unposted psi_ff = 1 (derivation @sec-esem-std)
         if "`standardized'" != "" & "`e(covariates)'" != "" {
@@ -96,8 +102,9 @@ program dwlsmv, eclass
         * modification indices (spec Module 12): the table is shown whenever e(MI) is posted
         local emats : e(matrices)
         local hasmi = (`: list posof "MI" in emats' > 0)
-        * syntax also accepts "minchi2 (3)" and "level(90)minchi2(3)", so the pattern must too
-        local hasminchi = regexm(`"`zero'"', "[^a-zA-Z0-9_]minchi2[ ]*\(")
+        * syntax also accepts "minchi2 (3)" and "level(90)minchi2(3)", so the pattern must too,
+        * and the option's short forms minc(), minch() and minchi()
+        local hasminchi = regexm(`"`zero'"', "[^a-zA-Z0-9_]minc(h|hi|hi2)?[ ]*\(")
         if !`hasmi' & ("`mindices'" != "" | `hasminchi') {
             local o = cond("`mindices'" != "", "mindices", "minchi2()")
             display as error "option `o' needs modification indices; the results in memory hold none (no e(MI))."
@@ -108,13 +115,14 @@ program dwlsmv, eclass
         _dwlsmv_header
         if `isefa' & "`standardized'" != "" {
             * the reason for a refusal (no e(V)) comes last, as at estimation
-            capture noisily _dwlsmv_efastd, level(`level') `thresholds' `nothresholds'
+            capture noisily _dwlsmv_efastd, level(`level') `sort' `thresholds' `nothresholds'
             local tabrc = _rc
             if e(converged) != 0 _dwlsmv_nosereason
             if `tabrc' exit `tabrc'
         }
-        else if `isefa' _dwlsmv_efatable, level(`level') `se' `ci' `thresholds' `nothresholds'
+        else if `isefa' _dwlsmv_efatable, level(`level') `se' `ci' `sort' `thresholds' `nothresholds'
         else _dwlsmv_table, `standardized' level(`level') `thresholds' `nothresholds'
+        _dwlsmv_clnote `standardized'
         if `hasmi' mata: dwlsmv_m11_mitab(strtoreal("`minchi2'"), `=c(linesize)')
         if `isefa' & "`standardized'" == "" _dwlsmv_nosereason
         exit
@@ -166,24 +174,37 @@ program dwlsmv, eclass
     }
     local 0 `"`paths' `ifq' `inq' , `rest'"'
     syntax anything(name=paths equalok) [if] [in] ///
-        [, METRIC(string) KEEPBOUND STANDardized Level(cilevel) ///
+        [, METric(string) KEEPbound STANDardized Level(cilevel) ///
         VCE(string) METHod(string) ITERate(string) TECHnique(string) ///
         TOLerance(string) LTOLerance(string) NRTOLerance(string) NONRTOLerance ///
         FROM(string) STARTValues(string) STARTGrouping(string) NOIVSTart ///
         DIFficult GRoup(varname) INVariance(string) PARTIAL(string) ///
-        GINVariant(string) ROTation(string) EPSilon(string) RSTARTS(string) ///
-        SE CI THResholds MINDICES MINCHI2(string) *]
+        GINVariant(string) ROTation(string) EPSilon(string) RSTarts(string) ///
+        SE CI SORT THResholds MINDices MINChi2(string) *]
     local 0 `"`zero'"'
     * efa is the block list for Module 11 ("F1 F2 | F3 F4"; one block: its names, as before 0.10.0)
     local efa `"`efalist'"'
 
-    * display options (release A, owner 2026-11-17): se and ci belong to efa(); thresholds and
+    * the values of metric() and invariance() can be shortened (spec Module 11, D2 and Short forms). The full name
+    * replaces a short one here, before anything reads it: the checks below, _dwlsmv_translate, dwls_fit(),
+    * e(metric) and e(invariance) see only full names. The numbers are the fewest letters accepted
+    foreach m in marker unitvariance {
+        if strlen("`metric'") >= 4 & strpos("`m'", "`metric'") == 1 local metric `m'
+    }
+    local i 0
+    foreach m in configural thresholds metric scalar {
+        local ++i
+        local least : word `i' of 4 3 3 4
+        if strlen(`"`invariance'"') >= `least' & strpos("`m'", `"`invariance'"') == 1 local invariance `m'
+    }
+
+    * display options (release A, owner 2026-11-17): se, ci and sort belong to efa(); thresholds and
     * nothresholds override the default for hiding or showing the threshold rows. rc 198, nothing run.
     local isefa = (`"`efa'"' != "")
-    _dwlsmv_dispchk, isefa(`isefa') `se' `ci' `thresholds' `nothresholds'
+    _dwlsmv_dispchk, isefa(`isefa') `se' `ci' `sort' `thresholds' `nothresholds'
 
     * modification indices (spec Module 12, Surface): every refusal rc 198 before anything is run
-    local hasminchi = regexm(`"`0'"', "[^a-zA-Z0-9_]minchi2[ ]*\(")
+    local hasminchi = regexm(`"`0'"', "[^a-zA-Z0-9_]minc(h|hi|hi2)?[ ]*\(")
     if `hasminchi' & "`mindices'" == "" {
         display as error "minchi2() needs the option mindices; it filters the modification-index table."
         exit 198
@@ -262,18 +283,24 @@ program dwlsmv, eclass
     * sem's estimation options would reach sem noestimate on dummy data and
     * change nothing, so a user asking for vce(cluster id) would get the DWLS
     * sandwich without a word: refused, rc 198 (decided 2026-10-05)
-    foreach o in vce method iterate technique tolerance ltolerance nrtolerance ///
+    * vce(cluster id [, jackknife nojackknife]) is dwlsmv's own; its parts come back as clustvar and cljk
+    local clustvar
+    local cljk -1
+    if `"`vce'"' != "" {
+        _dwlsmv_vce `vce'
+        foreach o in keepbound mindices {
+            if "``o''" != "" {
+                display as error "`o' is not available with vce(cluster) in this version. No model was fitted."
+                exit 198
+            }
+        }
+    }
+    foreach o in method iterate technique tolerance ltolerance nrtolerance ///
         nonrtolerance from startvalues startgrouping noivstart difficult {
         if `"``o''"' != "" {
             display as error "option `o' is not available with dwlsmv."
-            if "`o'" == "vce" {
-                display as error "Standard errors are always the robust (sandwich) DWLS ones;"
-                display as error "clustering and sampling weights are planned for a later version."
-            }
-            else {
-                display as error "It is a sem estimation option; dwlsmv estimates by DWLS and"
-                display as error "does not use it."
-            }
+            display as error "It is a sem estimation option; dwlsmv estimates by DWLS and"
+            display as error "does not use it."
             exit 198
         }
     }
@@ -318,6 +345,8 @@ program dwlsmv, eclass
     }
 
     marksample touse, novarlist
+    * a person without a cluster leaves the sample before anything is counted (CL13)
+    if "`clustvar'" != "" markout `touse' `clustvar', strok
     local gvals
     if "`group'" != "" {
         * O13 (decided 2026-10-09, amended 2026-10-10): nonnegative integer
@@ -360,6 +389,10 @@ program dwlsmv, eclass
         * a model conditional on a binary covariate (decisions 2026-11-13; owner's Stage 2 package 2026-11-14): standardized,
         * keepbound and efa() are refused (rc 198). keepbound is unavailable with a covariate: a boundary estimate (status 2)
         * is not treated as ordinary without a derivation of its consequences for estimation, admissibility, covariance and inference.
+        if "`clustvar'" != "" {
+            display as error "vce(cluster) is not available with a covariate (`cov') in this version. No model was fitted."
+            exit 198
+        }
         foreach o in standardized keepbound efa {
             if `"``o''"' != "" {
                 display as error "`o' is not available with a covariate (`cov') in this version. No model was fitted."
@@ -459,6 +492,7 @@ program dwlsmv, eclass
             local canon    `"`r(canon)'"'
             local semnames `r(semnames)'
         }
+        if "`clustvar'" != "" mata: dwlsmv_cl_check("`touse'", "`clustvar'", "`group'", "`gvals'")
         * build step 3 (2026-10-12): D9 per group, the table checks before
         * any fit (F4 order), Stage 1 per group, the level and its fit
         local kb = ("`keepbound'" != "")
@@ -471,7 +505,8 @@ program dwlsmv, eclass
             if `rc' exit `rc'
             exit 198
         }
-        capture noisily mata: dwlsmv_m11_stage1_g(`kb')
+        if "`clustvar'" == "" capture noisily mata: dwlsmv_m11_stage1_g(`kb')
+        else capture noisily mata: dwlsmv_m11_stage1_g(0, "`touse'", "`clustvar'", "`group'", "`gvals'")
         local rc = _rc
         if `rc' {
             mata: dwlsmv_m11_legend("`ind'")
@@ -480,12 +515,26 @@ program dwlsmv, eclass
             if !`kb' {
                 capture quietly mata: dwlsmv_m11_stage1_g(1)
                 if !_rc {
-                    display as error "keep_bound = 1 above is the dwlsmv option keepbound."
+                    if "`clustvar'" != "" _dwlsmv_clkb
+                    else display as error "keep_bound = 1 above is the dwlsmv option keepbound."
                 }
             }
             capture mata: dwlsmv_m11_clear()
             exit `rc'
         }
+        if "`clustvar'" != "" {
+            * the clusters left out one at a time, before the fit, so a failed deletion costs no wait
+            capture noisily mata: dwlsmv_m11_cl_jack(`cljk', "`ind'", "`clustvar'", "`group'", "`gvals'")
+            local rc = _rc
+            if `rc' {
+                capture mata: dwlsmv_m11_clear()
+                exit `rc'
+            }
+        }
+        * e(codes), the items' own values, which the fit recodes to 0, 1, ... (estat reliability, 0.11.0); after
+        * Stage 1, which refuses an item with too many values
+        tempname codes
+        mata: dwlsmv_rel_codes("`touse'", "`ind'", "`group'", "`gvals'", "`codes'")
         mata: dwlsmv_m11_legend_note("`ind'", 1)
         capture noisily mata: dwlsmv_m11_fit_g(`"`canon'"', "`invariance'")
         local rc = _rc
@@ -512,6 +561,7 @@ program dwlsmv, eclass
         else if `nfix' ereturn post `b' `V' `C', esample(`touse') obs(`N')
         else           ereturn post `b' `V', esample(`touse') obs(`N')
         ereturn matrix K = `K'
+        ereturn matrix codes = `codes'
         ereturn scalar rank        = `rank'
         ereturn scalar df_T3       = `df'
         if `converged' != 0 {
@@ -526,19 +576,24 @@ program dwlsmv, eclass
         ereturn scalar converged   = `converged'
         ereturn scalar iterations  = `iterations'
         ereturn scalar bread_ratio = `bratio'
+        if "`clustvar'" != "" {
+            _dwlsmv_clpost, clustvar(`clustvar') jk(`cl_jk') eff(`cl_eff') j(`cl_J') jg(`cl_Jg') ///
+                dfb(`cl_dfb') tunc(`cl_T3u') pu(`cl_pu')
+        }
         ereturn local invariance "`invariance'"
         ereturn local metric     "`metric'"
         ereturn local recovery   "none"
         ereturn local indicators "`ind'"
         ereturn local cmdline    `"dwlsmv `0'"'
-        ereturn local version    "0.10.0"
+        ereturn local version    "0.11.0"
         // what difftest refits from at G > 1 (spec Module 12, 2026-10-31):
         // e(canon) and e(canon_configural) (dwlsmv_m11_post_g_e), the group
         // variable, keepbound, and the data signature over the indicators
         // and the group variable
         ereturn local groupvar   "`group'"
         ereturn local keepbound  "`keepbound'"
-        signestimationsample `ind' `group'
+        signestimationsample `ind' `group' `clustvar'
+        ereturn local estat_cmd  "dwlsmv_estat"
         ereturn local cmd        "dwlsmv"
         mata: dwlsmv_m11_post_g_e()
 
@@ -546,6 +601,7 @@ program dwlsmv, eclass
         * a standardized refusal (O17) leaves the fit posted; notes and cleanup still run
         capture noisily _dwlsmv_table, `standardized' level(`level') `thresholds' `nothresholds'
         local tabrc = _rc
+        _dwlsmv_clnote `standardized'
         mata: dwlsmv_m11_gnotes(`"`canon'"', "`ind'","`group'", "`gvals'")
         capture mata: dwlsmv_m11_clear()
         if `tabrc' exit `tabrc'
@@ -553,7 +609,11 @@ program dwlsmv, eclass
     }
 
     local kb = ("`keepbound'" != "")
-    capture noisily mata: dwlsmv_m11_stage1("`touse'", "`ind'", `kb', "`cov'")
+    if "`clustvar'" != "" {
+        mata: dwlsmv_cl_check("`touse'", "`clustvar'", "", "")
+        capture noisily mata: dwlsmv_m11_stage1("`touse'", "`ind'", 0, "", "`clustvar'")
+    }
+    else capture noisily mata: dwlsmv_m11_stage1("`touse'", "`ind'", `kb', "`cov'")
     local rc = _rc
     if `rc' {
         mata: dwlsmv_m11_legend("`ind'")
@@ -566,13 +626,27 @@ program dwlsmv, eclass
         if !`kb' & "`cov'" == "" {
             capture quietly mata: dwlsmv_m11_stage1("`touse'", "`ind'", 1)
             if !_rc {
-                display as error "keep_bound = 1 above is the dwlsmv option keepbound."
+                if "`clustvar'" != "" _dwlsmv_clkb
+                else display as error "keep_bound = 1 above is the dwlsmv option keepbound."
             }
         }
         capture mata: dwlsmv_m11_clear()
         exit `rc'
     }
 
+    if "`clustvar'" != "" {
+        * the clusters left out one at a time, before the fit, so a failed deletion costs no wait
+        capture noisily mata: dwlsmv_m11_cl_jack(`cljk', "`ind'", "`clustvar'", "", "")
+        local rc = _rc
+        if `rc' {
+            capture mata: dwlsmv_m11_clear()
+            exit `rc'
+        }
+    }
+
+    * e(codes), as with several groups
+    tempname codes
+    mata: dwlsmv_rel_codes("`touse'", "`ind'", "", "", "`codes'")
     if "`cov'" == "" {
         mata: dwlsmv_m11_legend_note("`ind'", 0)
     }
@@ -719,6 +793,29 @@ program dwlsmv, eclass
             }
             local hasnose = (strtrim(subinstr("`nosec'", "0", "", .)) != "")
         }
+        if "`clustvar'" != "" & !`hasnose' {
+            * vce(cluster): the same map applied to the person-level covariance gives the denominators of the
+            * rotated estimates' design effects, and those their degrees of freedom (CL12, CL15)
+            tempname Vu clnu
+            capture noisily mata: st_local("sest", strofreal(dwlsmv_m11_efa_se_mb("`b'", "`cl_u'", ///
+                `"`canon'"', "`rb'", "`lam'", "`phi'", "`Vu'", `"`efa'"', "`info'")))
+            local rc = _rc
+            if !`rc' & "`sest'" != "0" {
+                display as error "dwlsmv: internal error, no person-level covariance of the rotated estimates."
+                local rc 3498
+            }
+            if !`rc' {
+                capture noisily mata: dwlsmv_m11_cl_df("`Vr'", "`Vu'", "`clnu'")
+                local rc = _rc
+            }
+            if `rc' {
+                _dwlsmv_efadrop, nblock(`nefa') stems(`lam' `phi')
+                capture mata: dwlsmv_m11_clear()
+                exit `rc'
+            }
+            local cl_dfb `clnu'
+        }
+        else local cl_dfb
         * rot_cond is not set when the status was decided before the bordered system
         if "`rot_cond'" == "" local rot_cond .
         * the fixed outside parameters (a marker at 1, an outside factor's variance at 1, a user
@@ -810,6 +907,7 @@ program dwlsmv, eclass
         }
     }
     if "`cov'" == "" ereturn matrix bound = `bnd'
+    ereturn matrix codes = `codes'
     // modification indices: only with mindices, and only for a converged fit (dwlsmv_m11_mi)
     local hasmi = ("`mi_m'" != "")
     if `hasmi' ereturn matrix MI = `mi_m'
@@ -845,35 +943,41 @@ program dwlsmv, eclass
     ereturn scalar gamma_ratio_raw = `gratior'
     ereturn scalar gamma_rank      = `grank'
     ereturn scalar bread_ratio     = `bratio'
+    if "`clustvar'" != "" {
+        _dwlsmv_clpost, clustvar(`clustvar') jk(`cl_jk') eff(`cl_eff') j(`cl_J') jg(`cl_Jg') ///
+            dfb(`cl_dfb') tunc(`cl_T3u') pu(`cl_pu')
+    }
     ereturn local metric   "`metric'"
     ereturn local recovery "`recovery'"
     ereturn local indicators "`ind'"
     if "`cov'" != "" ereturn local covariates "`cov'"
     ereturn local cmdline  `"dwlsmv `0'"'
     // the release; must equal line 1 (test_dwlsmv_gaps.do G14, stage_release.ps1)
-    ereturn local version  "0.10.0"
+    ereturn local version  "0.11.0"
     // what difftest refits from (spec Module 12, D8d addition, 2026-10-23):
     // the canonical text as dwlsmv_m11_fit received it, keepbound, and the
     // data signature that check 2 tests with checkestimationsample
     ereturn local canon     `"`canon'"'
     ereturn local keepbound "`keepbound'"
-    signestimationsample `ind' `cov'
+    signestimationsample `ind' `cov' `clustvar'
+    ereturn local estat_cmd "dwlsmv_estat"
     ereturn local cmd      "dwlsmv"
 
     _dwlsmv_header
     local tabrc 0
     if `"`efa'"' != "" & "`standardized'" != "" {
         * a refusal (no e(V)) leaves the fit posted; notes and cleanup still run
-        capture noisily _dwlsmv_efastd, level(`level') `thresholds' `nothresholds'
+        capture noisily _dwlsmv_efastd, level(`level') `sort' `thresholds' `nothresholds'
         local tabrc = _rc
     }
-    else if `"`efa'"' != "" _dwlsmv_efatable, level(`level') `se' `ci' `thresholds' `nothresholds'
+    else if `"`efa'"' != "" _dwlsmv_efatable, level(`level') `se' `ci' `sort' `thresholds' `nothresholds'
     else {
         * standardized on a fit that did not converge is refused (rc 198); the fit stays posted and
         * the notes and cleanup still run, as at G > 1 (O17)
         capture noisily _dwlsmv_table, `standardized' level(`level') `thresholds' `nothresholds'
         local tabrc = _rc
     }
+    _dwlsmv_clnote `standardized'
     if `hasmi' mata: dwlsmv_m11_mitab(strtoreal("`minchi2'"), `=c(linesize)')
     else if "`mindices'" != "" {
         if `converged' == 0 {
@@ -892,6 +996,142 @@ program dwlsmv, eclass
     * not converge has given its own reason
     if `"`efa'"' != "" & !("`standardized'" != "" & `converged' == 0) _dwlsmv_nosereason
     if `tabrc' exit `tabrc'
+end
+
+* vce(cluster id [, jackknife nojackknife]): puts the variable in the caller's clustvar and the choice in cljk (1, 0,
+* or -1 when neither is given). nojackknife is parsed first: with both declared in one syntax call, nojackknife
+* alone is recorded as neither (tools/probe_cluster_host.do, P4). Every other vce() is refused.
+program _dwlsmv_vce
+    gettoken type rest : 0, parse(" ,")
+    local n = strlen(`"`type'"')
+    if `n' < 2 | `"`type'"' != substr("cluster", 1, `n') {
+        display as error `"vce(`0') is not available with dwlsmv."'
+        display as error "Standard errors are the robust (sandwich) DWLS ones; for persons in clusters use"
+        display as error "vce(cluster id). Sampling weights are planned for a later version."
+        exit 198
+    }
+    local 0 `"`rest'"'
+    syntax varname [, NOJACKknife *]
+    * the next syntax call empties varlist
+    local cv `varlist'
+    local 0 , `options'
+    syntax [, JACKknife]
+    if "`jackknife'" != "" & "`nojackknife'" != "" {
+        display as error "jackknife and nojackknife contradict each other; specify one."
+        exit 198
+    }
+    c_local clustvar `cv'
+    local j = cond("`jackknife'" != "", 1, cond("`nojackknife'" != "", 0, -1))
+    c_local cljk `j'
+end
+
+* after a Stage 1 refusal with vce(cluster) that keepbound would avoid without it
+program _dwlsmv_clkb
+    display as error "keep_bound = 1 above is the dwlsmv option keepbound, which is not available with vce(cluster)."
+end
+
+* the stored results of vce(cluster) (spec Module 12, Output and stored results). dfb is empty for a fit without
+* e(V); then e(df_b) and e(df_r) are not posted. T3 without the correction only for a converged fit
+program _dwlsmv_clpost, eclass
+    syntax , CLUSTVAR(varname) JK(integer) EFF(string) J(integer) JG(numlist) [DFB(string) TUNC(string) PU(string)]
+    ereturn scalar N_clust     = `j'
+    ereturn scalar N_clust_eff = `eff'
+    ereturn scalar jackknife   = `jk'
+    if `: word count `jg'' > 1 {
+        tempname G K
+        matrix `K' = e(K)
+        matrix `G' = J(1, `: word count `jg'', .)
+        local k 0
+        foreach x of local jg {
+            local ++k
+            matrix `G'[1, `k'] = `x'
+        }
+        local gn : rownames `K'
+        matrix colnames `G' = `gn'
+        ereturn matrix N_clust_g = `G'
+    }
+    if e(converged) != 0 {
+        ereturn scalar T3_unc   = `tunc'
+        ereturn scalar p_T3_unc = `pu'
+    }
+    if "`dfb'" != "" {
+        tempname m
+        mata: st_numscalar("`m'", min(st_matrix("`dfb'")))
+        ereturn scalar df_r = `m'
+        ereturn matrix df_b = `dfb'
+    }
+    ereturn local vcetype  "Robust"
+    ereturn local clustvar "`clustvar'"
+    ereturn local vce      "cluster"
+end
+
+* _dwlsmv_cleff lname: puts e(N_clust_eff) as the output shows it in the caller's local lname; a number below 20
+* that would be rounded to 20 is said in words, so that it never contradicts the warning
+program _dwlsmv_cleff
+    args lname
+    local eff = strtrim("`: display %9.4g e(N_clust_eff)'")
+    if e(N_clust_eff) < 20 - 1e-8 & real("`eff'") >= 20 local eff "just under 20"
+    if e(N_clust_eff) >= 1000 local eff = strofreal(e(N_clust_eff), "%12.0fc")
+    c_local `lname' "`eff'"
+end
+
+* the line above the tables of a fit with vce(cluster) and standard errors: the clusters and their effective
+* number (owner, 2026-12-31). Right-aligned to column 78; what does not fit there goes on a second line. Widths in
+* display columns, not bytes: a name may hold letters outside ASCII
+program _dwlsmv_clhead
+    local cln = strofreal(e(N_clust), "%12.0fc")
+    _dwlsmv_cleff eff
+    local is = cond("`eff'" == "just under 20", "", "= ")
+    local a "(Std. err. adjusted for `cln' clusters in `e(clustvar)'"
+    local b "effective number `is'`eff')"
+    display
+    if udstrlen("`a'; `b'") <= 78 {
+        display as text _col(`=79 - udstrlen("`a'; `b'")') "(Std. err. adjusted for " as result "`cln'" ///
+            as text " clusters in `e(clustvar)'; effective number `is'" as result "`eff'" as text ")"
+    }
+    else {
+        display as text _col(`=max(1, 78 - udstrlen("`a'"))') "(Std. err. adjusted for " as result "`cln'" ///
+            as text " clusters in `e(clustvar)';"
+        display as text _col(`=79 - udstrlen("`b'")') "effective number `is'" as result "`eff'" as text ")"
+    }
+end
+
+* the lines under the tables of a fit with vce(cluster); nothing for any other fit. From e() alone. Without
+* standard errors there is no line above the tables, so the clusters are named here
+program _dwlsmv_clnote
+    args std
+    if "`e(vce)'" != "cluster" exit
+    local jk = e(jackknife)
+    _dwlsmv_cleff eff
+    local few = (e(N_clust_eff) < 20 - 1e-8)
+    local how "from the sums over clusters, without the jackknife"
+    if `jk' local how "by the jackknife, leaving out one cluster at a time"
+    local tx
+    local td "Each parameter has its own degrees of freedom (e(df_b))."
+    if "`std'" != "" local td "The standardized estimates' t uses the smallest degrees of freedom, `=strtrim("`: display %9.4g e(df_r)'")' (e(df_r))."
+    if e(df_r) < . local tx " Standard errors: `how'. `td'"
+    if e(converged) != 0 & e(df_T3) > 0 local tx "`tx' T3 includes a correction for few clusters."
+    local cl "The effective number of clusters is computed from the cluster sizes"
+    if e(df_r) >= . local cl "Clusters: `=e(N_clust)' in `e(clustvar)'; effective number `eff', from the cluster sizes"
+    if "`e(N_clust_g)'" != "" local cl "`cl' in the group where it is smallest"
+    display
+    _dwlsmv_para text "`cl'.`tx'"
+    if `few' & e(converged) != 0 {
+        local w "Warning: the effective number of clusters is below 20, so `=cond(e(df_r) < ., "standard errors and tests are", "T3 is")' less reliable."
+        if !`jk' & e(df_r) < . local w "`w' Without the jackknife, standard errors are probably too small and difftest probably rejects too often."
+        _dwlsmv_para text "`w'"
+    }
+    * at most sum(J_g - 1) restrictions can be tested at once (CL5)
+    local g 1
+    if "`e(invariance)'" != "" {
+        tempname K
+        matrix `K' = e(K)
+        local g = rowsof(`K')
+    }
+    local m = e(N_clust) - `g'
+    if e(df_r) < . & e(rank) > `m' {
+        _dwlsmv_para text "Note: the model has `=e(rank)' free parameters and only `m' degrees of freedom between clusters, so test can check at most `m' restriction`=cond(`m' == 1, "", "s")' at once."
+    }
 end
 
 * minchi2(#), the display filter of the modification-index table: one number, 0 or larger
@@ -1009,7 +1249,7 @@ end
 program _dwlsmv_efastd
     syntax [, NOTHResholds *]
     local 0 , `options'
-    syntax [, Level(cilevel) THResholds]
+    syntax [, Level(cilevel) SORT THResholds]
     local K = e(n_efa)
     display
     if `K' == 1 _dwlsmv_rotline 1 "Rotation"
@@ -1037,7 +1277,7 @@ program _dwlsmv_efastd
         display as error "they could not be computed."
         exit 198
     }
-    _dwlsmv_table, standardized level(`level') `thresholds' `nothresholds'
+    _dwlsmv_table, standardized level(`level') `sort' `thresholds' `nothresholds'
     if e(converged) != 0 {
         display as text "Standard errors are conditional on the selected rotation;"
         display as text "see help dwlsmv##esemstd."
@@ -1080,10 +1320,13 @@ end
 program _dwlsmv_efatable
     syntax [, NOTHResholds *]
     local 0 , `options'
-    syntax [, Level(cilevel) SE CI THResholds]
+    syntax [, Level(cilevel) SE CI SORT THResholds]
     _dwlsmv_thrshow, `thresholds' `nothresholds'
     local showthr = r(show)
-    tempname L P SL SP b V
+    tempname L P SL SP b V VD DL DP LS SS
+    local dl
+    local dp
+    local st = cond("`sort'" != "", ", sorted", "")
     local K = e(n_efa)
     _dwlsmv_noseword nosew
     capture confirm matrix e(V)
@@ -1126,17 +1369,32 @@ program _dwlsmv_efatable
         if !`shared' & !`onef' _dwlsmv_rotline `k' "Rotation"
         if `hasv' & (`wantse' | `wantci') {
             mata: dwlsmv_m11_efa_semat("`b'", "`V'", "`L'", "`SL'", "`SP'")
+            if "`e(vce)'" == "cluster" {
+                * each entry's df, laid out by the same routine, which takes the root of a diagonal
+                mata: st_matrix("`VD'", diag(st_matrix("e(df_b)"):^2))
+                mata: dwlsmv_m11_efa_semat("`b'", "`VD'", "`L'", "`DL'", "`DP'")
+                local dl df(`DL')
+                local dp df(`DP')
+            }
         }
+        * sort (0.11.0): sorted copies for matlist; _dwlsmv_efaci orders its own rows, from the unsorted ones
+        matrix `LS' = `L'
+        local ssn
+        if `hasv' & `wantse' {
+            matrix `SS' = `SL'
+            local ssn `SS'
+        }
+        if "`sort'" != "" mata: dwlsmv_loadsort("`LS'", "`ssn'")
         if `hasv' & `wantci' {
-            _dwlsmv_efaci `L', se(`SL') level(`level') title("`tl'`ib'")
-            if !`onef' _dwlsmv_efaci `P', se(`SP') level(`level') title("`ptl'`ib'") phi `=cond(`pred', "disturbance", "")'
+            _dwlsmv_efaci `L', se(`SL') `dl' level(`level') title("`tl'`ib'`st'") `sort'
+            if !`onef' _dwlsmv_efaci `P', se(`SP') `dp' level(`level') title("`ptl'`ib'") phi `=cond(`pred', "disturbance", "")'
         }
         else {
-            matlist `L', title("`tl'`ib'") format(%9.3f) border(rows) lines(oneline)
+            matlist `LS', title("`tl'`ib'`st'") format(%9.3f) border(rows) lines(oneline)
             if !`onef' matlist `P', title("`ptl'`ib'") format(%9.3f) border(rows) lines(oneline)
         }
         if `hasv' & `wantse' {
-            matlist `SL', title("Standard errors of the `sl'`ib'") format(%9.3f) border(rows) lines(oneline)
+            matlist `SS', title("Standard errors of the `sl'`ib'`st'") format(%9.3f) border(rows) lines(oneline)
             if !`onef' matlist `SP', title("Standard errors of the `psl'`ib'") format(%9.3f) border(rows) lines(oneline)
         }
         if `pred' {
@@ -1272,7 +1530,7 @@ end
 program _dwlsmv_dispchk
     syntax [, NOTHResholds *]
     local 0 , `options'
-    syntax , ISEFA(integer) [SE CI THResholds]
+    syntax , ISEFA(integer) [SE CI SORT THResholds]
     if "`thresholds'" != "" & "`nothresholds'" != "" {
         display as error "thresholds and nothresholds contradict each other; specify one."
         exit 198
@@ -1280,6 +1538,10 @@ program _dwlsmv_dispchk
     if `isefa' == 0 & ("`se'" != "" | "`ci'" != "") {
         display as error "options se and ci belong to efa(): the coefficient table already shows"
         display as error "standard errors and intervals for an ordinary fit."
+        exit 198
+    }
+    if `isefa' == 0 & "`sort'" != "" {
+        display as error "option sort belongs to efa(): it orders the rotated loadings by size."
         exit 198
     }
 end
@@ -1340,7 +1602,8 @@ end
 * ereturn display, a fixed parameter marked by its e(Cns) row; without: point estimates only. Display only.
 program _dwlsmv_efaout
     syntax [, Level(cilevel)]
-    tempname b V ob oV oC hold
+    tempname b V ob oV oC oD hold
+    local clus = ("`e(vce)'" == "cluster")
     matrix `b' = e(b)
     local eqs : coleq `b'
     local nms : colnames `b'
@@ -1393,11 +1656,17 @@ program _dwlsmv_efaout
         mata: st_matrixrowstripe("`oV'", st_matrixcolstripe("`b'")[(`jl'), .])
         _dwlsmv_efacns, bmat(`ob') vmat(`oV') cmat(`oC')
         local nc = r(n)
+        * vce(cluster): one df per row, taken before e() is held
+        if `clus' {
+            mata: st_matrix("`oD'", st_matrix("e(df_b)")[1, (`jl')])
+            mata: st_matrixcolstripe("`oD'", st_matrixcolstripe("`b'")[(`jl'), .])
+        }
         _estimates hold `hold', copy restore
         if `nc' ereturn post `ob' `oV' `oC'
         else    ereturn post `ob' `oV'
         display _n as text "`ttl'" _n "`ttx'"
-        ereturn display, level(`level')
+        if `clus' _coef_table, level(`level') dfmatrix(`oD')
+        else ereturn display, level(`level')
     }
     else {
         matrix `ob' = `ob''
@@ -1410,7 +1679,8 @@ end
 * without e(V)). Its own program, so that _estimates restore runs before the caller shows anything else.
 program _dwlsmv_efathr
     syntax [, Level(cilevel)]
-    tempname b V tb tV hold
+    tempname b V tb tV D tD hold
+    local clus = ("`e(vce)'" == "cluster")
     matrix `b' = e(b)
     _dwlsmv_noseword nosew
     capture confirm matrix e(V)
@@ -1419,10 +1689,15 @@ program _dwlsmv_efathr
         matrix `V' = e(V)
         mata: st_local("nk", strofreal(dwlsmv_m11_dispsub("`b'", "`V'", "`tb'", "`tV'")))
         if `nk' == 0 exit
+        if `clus' {
+            matrix `D' = e(df_b)
+            mata: (void) dwlsmv_m11_dispsub("`D'", "", "`tD'", "")
+        }
         _estimates hold `hold', copy restore
         ereturn post `tb' `tV'
         display _n as text "Thresholds"
-        ereturn display, level(`level')
+        if `clus' _coef_table, level(`level') dfmatrix(`tD')
+        else ereturn display, level(`level')
     }
     else {
         mata: st_local("nk", strofreal(dwlsmv_m11_dispsub("`b'", "", "`tb'", "")))
@@ -1439,7 +1714,7 @@ end
 * c(linesize); otherwise a long table grouped by factor. phi: the matrix is the factor correlations,
 * so only the strict lower triangle carries an interval (the diagonal is fixed at 1).
 program _dwlsmv_efaci
-    syntax namelist(max=1), SE(name) Level(cilevel) TItle(string) [PHI DISTurbance]
+    syntax namelist(max=1), SE(name) Level(cilevel) TItle(string) [PHI DISTurbance SORT DF(name)]
     tempname E S
     matrix `E' = `namelist'
     matrix `S' = `se'
@@ -1448,10 +1723,13 @@ program _dwlsmv_efaci
     local rn : rownames `E'
     local cn : colnames `E'
     local z = invnormal(.5 + `level'/200)
+    * vce(cluster): t's quantile at each entry's own df, in place of z (df: a matrix shaped as se)
     local rw 12
     local cw 28
     local wide = (`rw' + 2 + `m' * `cw' <= c(linesize))
     local clip 0
+    * sort: side by side, one row order for all factors; as lists, each factor's own
+    if "`sort'" != "" & `wide' mata: st_local("ro", invtokens(strofreal(dwlsmv_loadorder(st_matrix("`E'"))')))
     display _n as text "`title'" " (estimate and " `level' "% Wald interval)"
     if `wide' {
         display as text %-`rw's "" " {c |}" _continue
@@ -1462,7 +1740,9 @@ program _dwlsmv_efaci
         }
         display
         display as text "{hline `=`rw' + 1'}{c +}{hline `=`m' * `cw''}"
-        forvalues j = 1/`p' {
+        forvalues i = 1/`p' {
+            local j = `i'
+            if "`sort'" != "" local j : word `i' of `ro'
             local r : word `j' of `rn'
             display as text %-`rw's abbrev("`r'", `rw') " {c |}" _continue
             forvalues k = 1/`m' {
@@ -1477,6 +1757,7 @@ program _dwlsmv_efaci
                     display as result %-`cw's "  `cell'" _continue
                 }
                 else {
+                    if "`df'" != "" local z = invttail(`df'[`j', `k'], .5 - `level'/200)
                     local lo = `est' - `z' * `sev'
                     local hi = `est' + `z' * `sev'
                     if "`phi'" != "" & `sev' < . {
@@ -1498,10 +1779,14 @@ program _dwlsmv_efaci
             else display _n as text "Loadings on `f'"
             display as text %-`rw's "" " {c |}" %9s "Estimate" "   [" `level' "% Wald interval]"
             display as text "{hline `=`rw' + 1'}{c +}{hline 38}"
-            forvalues j = `j0'/`p' {
+            if "`sort'" != "" mata: st_local("ro", invtokens(strofreal(dwlsmv_listorder(st_matrix("`E'")[., `k'])')))
+            forvalues i = `j0'/`p' {
+                local j = `i'
+                if "`sort'" != "" local j : word `i' of `ro'
                 local r : word `j' of `rn'
                 local est = `E'[`j', `k']
                 local sev = `S'[`j', `k']
+                if "`df'" != "" local z = invttail(`df'[`j', `k'], .5 - `level'/200)
                 local lo = `est' - `z' * `sev'
                 local hi = `est' + `z' * `sev'
                 if "`phi'" != "" & `sev' < . {
@@ -1568,7 +1853,7 @@ end
 program _dwlsmv_table, rclass
     syntax [, NOTHResholds *]
     local 0 , `options'
-    syntax [, STANDardized Level(cilevel) THResholds]
+    syntax [, STANDardized Level(cilevel) SORT THResholds]
     * the threshold rows (release A, owner 2026-11-17): hidden by default, shown by default only
     * when invariance() constrains them, thresholds / nothresholds override either default.
     * Display only: e(b) and its order are unchanged. A one-line note says when they are hidden.
@@ -1605,9 +1890,11 @@ program _dwlsmv_table, rclass
         display as text "Standardized (std.all); /var(e.y) rows are the derived residual variances"
         * C2 (a), owner 2026-11-18: the constant rows are not shown, at every G, and the title says so
         display as text "Constant rows (fixed by the level or by the standardization) are not shown."
+        * sort reaches this table only from an efa() fit (_dwlsmv_dispchk)
+        if "`sort'" != "" display as text "Loadings are sorted by absolute size within each factor."
     }
     local cn = cond(`nfixs', "`Cs'", "")
-    mata: dwlsmv_m11_ctab("`bs'", "`Vs'", "`cn'", `show', ("`standardized'" != ""), `level', `=c(linesize)', "`T'")
+    mata: dwlsmv_m11_ctab("`bs'", "`Vs'", "`cn'", `show', ("`standardized'" != ""), `level', `=c(linesize)', "`T'", ("`sort'" != ""))
     * the level conventions of a group fit are said once, under the table (C1 (a)); the standardized
     * title has said it
     if "`standardized'" == "" _dwlsmv_ctnote, nlev(`ct_nlev')
@@ -1712,6 +1999,9 @@ program _dwlsmv_header
     }
     if "`e(covariates)'" != "" {
         display as text "Note: no CFI or TLI is defined for a model with a covariate, and RMSEA is not reported in this version."
+    }
+    if "`e(vce)'" == "cluster" & e(df_r) < . {
+        _dwlsmv_clhead
     }
     * release A, A3.2 and A3.4: one line here, the reason last (_dwlsmv_nosereason, called by the caller after
     * the tables and notes; owner, 2026-12-19)

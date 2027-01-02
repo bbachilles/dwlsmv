@@ -85,6 +85,7 @@ foreach f in src/mata/dwlsmv_types.mata             ///
              src/mata/dwlsmv_emptycell1.mata      ///
              src/mata/dwlsmv_emptycell_repair.mata ///
              src/mata/dwlsmv_emptycell_pairs.mata ///
+             src/mata/dwlsmv_cl_gamma.mata          ///
              src/mata/dwls_sample_stats.mata        ///
              src/mata/dwlsmv_nfac.mata              ///
              src/mata/dwlsmv_parvals.mata           ///

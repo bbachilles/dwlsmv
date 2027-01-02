@@ -1,21 +1,24 @@
 {smcl}
-{* Executed under StataMP 18 on 2026-12-26 on the 0.10.0 release tree (ea983560 plus the version bump): every example in this file}{...}
-{* and in difftest.sthlp and efacompare.sthlp, run in order on the source build, net get excepted, data from tools/build_example.do,}{...}
-{* esttab installed: the 48 commands that can be clicked here, the model with one block and a factor G of "Exploratory blocks with other}{...}
-{* factors" (on dwlsmv_example_so.dta, y1-y9 used), and the difftest and efacompare examples. The random-intercept abort at rc 3498 as}{...}
-{* documented, every other command rc 0, every fit posting e(version) 0.10.0, no fit triggering recovery; T3 chi2(8) 5.154, p 0.7410. The}{...}
-{* numbers quoted in "Modification indices" reproduce (RS 506.698, EPC 0.2373, refit 0.2342), and so do those of the worked example}{...}
-{* (T3 chi2(40) 32.525; its Mplus column is fixtures/expected/mplus_esem_mb.csv, case mbp). The model with G: chi2(20) 25.313;}{...}
-{* G <- F1 .192, G <- F2 .248. The notes quoted under "Second-order factors" are copied from the source strings; the examples do not print}{...}
-{* all of them. The fit-index sentence in "Residual covariances among indicators" rests on tests/unit/test_fitidx_rescov.do. The memory}{...}
-{* figures in Description were measured the same day (docs/status.md, D16). The same examples ran under StataMP 16.1}{...}
-{* on 2026-12-26, at commit ac4fedb6, with the same return codes.}{...}
-{* *! version 0.10.0  26dec2026}{...}
+{* Executed under StataMP 18 on 2027-01-01 at commit c056303c (0.11.0) on the source build, data from tools/build_example.do, esttab}{...}
+{* installed: the 54 commands that can be clicked here, in order, net get excepted; the model with one block and a factor G of}{...}
+{* "Exploratory blocks with other factors" (on dwlsmv_example_so.dta, y1-y9 used); the examples of difftest.sthlp, dwlsmv_estat.sthlp,}{...}
+{* efacompare.sthlp and itemscreen.sthlp; efa() with sort; and vce(cluster), with difftest and with 30 clusters of unequal size}{...}
+{* (effective number 7.79, "about 8" in "Clustered data"), on cluster ids made up for the run. The random-intercept abort at rc 3498 as}{...}
+{* documented, every other command rc 0, every fit posting e(version) 0.11.0, no fit triggering recovery; T3 chi2(8) 5.154, p 0.7410. The}{...}
+{* numbers quoted in "Modification indices" reproduce (RS 506.698, EPC 0.2373, refit 0.2342), and so do the .4884 of "Factors with one}{...}
+{* indicator" and the T3 of the worked example (chi2(40) 32.525; its Mplus column is fixtures/expected/mplus_esem_mb.csv, case mbp). The}{...}
+{* model with G: chi2(20) 25.313; G <- F1 .192, G <- F2 .248. The notes quoted under "Second-order factors" are copied from the source strings; the examples do not}{...}
+{* print all of them. The fit-index sentence in "Residual covariances among indicators" rests on tests/unit/test_fitidx_rescov.do. The}{...}
+{* memory figures in Description were measured 2026-12-26 (docs/status.md, D16), the simulation figures in "Clustered data" come from}{...}
+{* the studies in docs/notes; neither was run again.}{...}
+{* *! version 0.11.0  30dec2026}{...}
 {vieweralsosee "[SEM] sem" "help sem"}{...}
 {vieweralsosee "[R] nlcom" "help nlcom"}{...}
 {vieweralsosee "[SEM] gsem" "help gsem"}{...}
 {vieweralsosee "difftest" "help difftest"}{...}
 {vieweralsosee "efacompare" "help efacompare"}{...}
+{vieweralsosee "itemscreen" "help itemscreen"}{...}
+{vieweralsosee "estat reliability" "help dwlsmv_estat"}{...}
 {viewerjumpto "Syntax" "dwlsmv##syntax"}{...}
 {viewerjumpto "Description" "dwlsmv##description"}{...}
 {viewerjumpto "Quick start" "dwlsmv##quickstart"}{...}
@@ -29,7 +32,9 @@
 {viewerjumpto "The metric" "dwlsmv##metric"}{...}
 {viewerjumpto "Recovery of a marker-metric fit" "dwlsmv##recovery"}{...}
 {viewerjumpto "Covariates" "dwlsmv##covariates"}{...}
+{viewerjumpto "Clustered data" "dwlsmv##cluster"}{...}
 {viewerjumpto "Second-order factors" "dwlsmv##secondorder"}{...}
+{viewerjumpto "Factors with one indicator" "dwlsmv##oneitem"}{...}
 {viewerjumpto "Residual covariances among indicators" "dwlsmv##rescov"}{...}
 {viewerjumpto "Modification indices" "dwlsmv##mi"}{...}
 {viewerjumpto "Categories and indicator order" "dwlsmv##categories"}{...}
@@ -41,6 +46,7 @@
 {viewerjumpto "Simulation evidence for rotated estimates" "dwlsmv##simulation"}{...}
 {viewerjumpto "Examples" "dwlsmv##examples"}{...}
 {viewerjumpto "Stored results" "dwlsmv##results"}{...}
+{viewerjumpto "Changes in 0.11.0" "dwlsmv##changes011"}{...}
 {viewerjumpto "Changes in 0.10.0" "dwlsmv##migration"}{...}
 {viewerjumpto "References" "dwlsmv##references"}{...}
 {viewerjumpto "Author" "dwlsmv##author"}{...}
@@ -74,37 +80,41 @@ One observed variable may appear as a {it:covariate}, a binary variable coded 0 
 {synoptset 28 tabbed}{...}
 {synopthdr}
 {synoptline}
-{synopt:{opt metric(marker|unitvariance)}}how factors the user did not
+{synopt:{cmdab:met:ric(}{cmdab:mark:er}{cmd:|}{cmdab:unit:variance}{cmd:)}}how factors the user did not
 normalise are scaled; default {cmd:metric(marker)}{p_end}
-{synopt:{opth group(varname)}}fit the model in each group defined by
+{synopt:{opth gr:oup(varname)}}fit the model in each group defined by
 {it:varname}; requires {opt invariance()}{p_end}
-{synopt:{opt invariance(level)}}equality across groups: {cmd:configural},
-{cmd:thresholds}, {cmd:metric} or {cmd:scalar}; requires {opt group()} and
+{synopt:{opt inv:ariance(level)}}equality across groups: {cmdab:conf:igural},
+{cmdab:thr:esholds}, {cmdab:met:ric} or {cmdab:scal:ar}; requires {opt group()} and
 {cmd:metric(unitvariance)}; see
 {help dwlsmv##invariance:Measurement invariance}{p_end}
 {synopt:{cmd:efa(}{it:namelist}[{cmd:,} {it:efa_opts}]{cmd:)}}make these
 factors one exploratory block, with oblique geomin rotation; repeat the option
-for {help dwlsmv##esemmb:several blocks}. {it:efa_opts} are {opt epsilon(#)} and
-{cmd:rotation(geomin)}, for that block only{p_end}
+for {help dwlsmv##esemmb:several blocks}. {it:efa_opts} are {opt eps:ilon(#)} and
+{cmdab:rot:ation(geomin)}, for that block only{p_end}
 {synopt:{opt eps:ilon(#)}}geomin epsilon of every block without its own; default
 depends on the number of factors in the block{p_end}
-{synopt:{cmd:rotation(geomin)}}the rotation; geomin is the default and the only
+{synopt:{cmdab:rot:ation(geomin)}}the rotation; geomin is the default and the only
 one in this version{p_end}
-{synopt:{opt rstarts(#)}}number of rotation starts for each block; default is
+{synopt:{opt rst:arts(#)}}number of rotation starts for each block; default is
 {cmd:rstarts(30)}{p_end}
 {synopt:{opt se}}with {opt efa()}, display the standard errors of the rotated
 loadings and factor correlations{p_end}
 {synopt:{opt ci}}with {opt efa()}, display Wald confidence intervals for them{p_end}
-{synopt:{opt thresholds}}display the thresholds, which are hidden by default
+{synopt:{opt sort}}with {opt efa()}, display the loadings by size, grouped by
+factor{p_end}
+{synopt:{opt thr:esholds}}display the thresholds, which are hidden by default
 unless {opt invariance()} constrains them{p_end}
-{synopt:{opt nothresholds}}hide the thresholds{p_end}
-{synopt:{opt keepbound}}keep polychoric pairs at the bound instead of
+{synopt:{opt nothr:esholds}}hide the thresholds{p_end}
+{synopt:{opt keep:bound}}keep polychoric pairs at the bound instead of
 aborting; see {help dwlsmv##keepbound:keepbound}{p_end}
-{synopt:{opt standardized}}display the standardized solution, with the
+{synopt:{cmd:vce(}{cmdab:cl:uster} {it:id}[{cmd:,} {cmdab:jack:knife} {cmdab:nojack:knife}]{cmd:)}}standard errors and tests for persons sampled in
+clusters; see {help dwlsmv##cluster:Clustered data}{p_end}
+{synopt:{opt stand:ardized}}display the standardized solution, with the
 residual variances; see {help dwlsmv##standardized:Standardized estimates}{p_end}
-{synopt:{opt mindices}}display modification indices and store them in {cmd:e(MI)}; see
+{synopt:{opt mind:ices}}display modification indices and store them in {cmd:e(MI)}; see
 {help dwlsmv##mi:Modification indices}{p_end}
-{synopt:{opt minchi2(#)}}with {opt mindices}, show only indices of at least {it:#};
+{synopt:{opt minc:hi2(#)}}with {opt mindices}, show only indices of at least {it:#};
 default is {cmd:minchi2(3.841)}, the 5% critical value{p_end}
 {synopt:{opt l:evel(#)}}set confidence level; default is {cmd:level(95)}{p_end}
 {synopt:{it:sem_options}}options that change how {cmd:sem} reads the model;
@@ -112,8 +122,8 @@ see {help dwlsmv##semopts:sem options}{p_end}
 {synoptline}
 
 {p 8 15 2}
-{cmd:dwlsmv} [{cmd:,} {opt standardized} {opt l:evel(#)} {opt se} {opt ci} {opt thresholds} {opt nothresholds}
-{opt mindices} {opt minchi2(#)}]
+{cmd:dwlsmv} [{cmd:,} {opt stand:ardized} {opt l:evel(#)} {opt se} {opt ci} {opt sort} {opt thr:esholds} {opt nothr:esholds}
+{opt mind:ices} {opt minc:hi2(#)}]
 
 {p 4 6 2}
 Typing {cmd:dwlsmv} without a model redisplays the header and coefficient
@@ -186,7 +196,7 @@ the fit did not converge, see {help dwlsmv##unconverged:A fit that does not conv
 {title:Options}
 
 {phang}
-{opt metric(marker|unitvariance)} chooses how a factor is scaled when you did
+{cmdab:met:ric(}{cmdab:mark:er}{cmd:|}{cmdab:unit:variance}{cmd:)} chooses how a factor is scaled when you did
 not scale it yourself. {cmd:marker}, the default, is {cmd:sem}'s own
 normalisation: the first-listed indicator's loading is fixed at 1.
 {cmd:unitvariance} fixes the factor's variance at 1 for an exogenous factor
@@ -196,6 +206,10 @@ refitted from a unit-variance solution (see
 {help dwlsmv##recovery:Recovery of a marker-metric fit}). See also
 {help dwlsmv##metric:The metric} and, for a model with a random intercept,
 {help dwlsmv##unanchored:A factor that sem leaves unanchored}.
+The option and its value can be shortened to the underlined letters:
+{cmd:met(unit)} is {cmd:metric(unitvariance)}. The output and {cmd:e(metric)}
+show the full name. The other options underlined in the table above can be
+shortened in the same way, and so can the levels of {opt invariance()}.
 
 {phang}
 {opth group(varname)} names the variable whose values define the groups. Its
@@ -269,6 +283,20 @@ correlation can extend beyond -1 or 1, and the output says so when it does. The
 same caveat applies. {opt se} and {opt ci} may be combined.
 
 {phang}
+{opt sort} displays the rotated loadings by size instead of in the order of the
+items. The items are grouped by the factor on which their absolute loading is
+largest, and the largest come first within a group: the order of the command {cmd:sortl}
+from SSC, used after {cmd:rotate}. An item with loadings on two factors is
+listed once, with all its loadings in its row. The tables of {opt se} and
+{opt ci} follow the same order; where {opt ci} shows one list per factor, because the
+window is narrow, and with {opt standardized}, each factor's list is sorted by the
+loadings on that factor (a table of {opt se} keeps the grouped order). With several blocks, each block is sorted by itself. Loadings on
+factors outside the blocks are sorted only with {opt standardized}; otherwise
+they are in the table {cmd:Parameters outside the block} (or {cmd:blocks}). It requires {opt efa()}. Only the
+display changes: {cmd:e()} and {cmd:r(table)} keep their order. To sort the loadings of a
+fit already in memory, type {cmd:dwlsmv, sort}.
+
+{phang}
 {opt thresholds} and {opt nothresholds} show or hide the thresholds in the
 output of any fit. By default they are hidden, and shown when {opt invariance()}
 constrains them across groups ({cmd:thresholds}, {cmd:metric} or
@@ -307,6 +335,12 @@ errors and on T3 is not established. If a fit aborts without {opt keepbound}
 and the same data would pass the first stage with it, {cmd:dwlsmv} prints
 {cmd:keep_bound = 1 above is the dwlsmv option keepbound.}
 
+{phang}
+{cmd:vce(cluster} {it:id}[{cmd:, jackknife} | {cmd:nojackknife}]{cmd:)} gives standard errors, intervals and tests that allow
+persons in the same cluster, such as students in one school, to be alike. The estimates do not change. {it:id} is
+a numeric or string variable. {opt jackknife} and {opt nojackknife} override the choice that {cmd:dwlsmv} makes from the
+cluster sizes. See {help dwlsmv##cluster:Clustered data}.
+
 {marker semopts}{...}
 {phang}
 {it:sem_options} are the {cmd:sem} options that change how the model is read,
@@ -317,13 +351,12 @@ model on the dummy data (with {cmd:noestimate}, and under
 {ifin} is not passed to {cmd:sem}.
 
 {phang}
-{bf:sem's estimation options are refused} with rc 198: {cmd:vce()},
-{cmd:method()}, {cmd:iterate()}, {cmd:technique()}, {cmd:tolerance()},
+{bf:sem's estimation options are refused} with rc 198: {cmd:vce()} other than
+{cmd:vce(cluster} {it:id}{cmd:)}, {cmd:method()}, {cmd:iterate()}, {cmd:technique()}, {cmd:tolerance()},
 {cmd:ltolerance()}, {cmd:nrtolerance()}, {cmd:nonrtolerance}, {cmd:from()},
 {cmd:startvalues()}, {cmd:startgrouping()}, {cmd:noivstart} and
 {cmd:difficult}. {cmd:dwlsmv} estimates by DWLS, and its standard errors are
-always the robust (sandwich) DWLS ones. In particular {cmd:vce(cluster} {it:id}{cmd:)}
-is not available; see {help dwlsmv##notavailable:Not available in this version}.
+always the robust (sandwich) DWLS ones; {cmd:vce(cluster} {it:id}{cmd:)} adds the clustering to them.
 {cmd:nolog} is accepted and has no effect.
 
 {phang}
@@ -355,7 +388,7 @@ follows, in sections: {cmd:Loadings on} {it:F} (one per factor), {cmd:Structural
 {opt invariance()}, the intercepts, scales and factor means of the groups, then
 the thresholds, one block per item; an empty section is not printed. The columns
 are Estimate, Std. err., z, P>|z| and the Wald interval at {opt level()}
-(normal theory). Each row is labelled by the parameter's name without the
+(normal theory; with {cmd:vce(cluster)} t in place of z, with the row's own degrees of freedom). Each row is labelled by the parameter's name without the
 leading slash, so it can be found in {cmd:_b[]}. The marker loading shows as
 {cmd:1  (marker)}; any other parameter you fixed (for example
 {cmd:y2@.8} beside the marker's {cmd:y1@1}, or {cmd:cov(F1*F2@.2)}) shows as its value followed by
@@ -367,7 +400,7 @@ line of the header states. The thresholds are not shown unless
 says when they are hidden, and they are always in {cmd:e(b)}. The table is
 display only: {cmd:e(b)}, {cmd:e(V)} and {cmd:e(Cns)} are unchanged, and
 {cmd:r(table)} (the layout of {cmd:ereturn display}: rows
-{cmd:b se z pvalue ll ul df crit eform}) holds every parameter of {cmd:e(b)}, hidden ones included,
+{cmd:b se z pvalue ll ul df crit eform}; {cmd:t} in place of {cmd:z} with {cmd:vce(cluster)}) holds every parameter of {cmd:e(b)}, hidden ones included,
 after a replay. The table is 78 columns wide, and the label column grows with
 the longest label up to {cmd:linesize} - 62; a longer label is cut with a
 {cmd:~}.
@@ -581,6 +614,11 @@ A pair whose two-way table had one empty cell repaired, or whose correlation
 is held at the bound under {opt keepbound}, has no normalized residual: it is
 missing in {cmd:e(Nresid)}. Its residual is in {cmd:e(Resid)} and counts in
 SRMR.
+
+{p 4 4 2}
+With {help dwlsmv##cluster:vce(cluster)} gamma_kk takes the clusters into account, by the same method as the standard
+errors, so {cmd:e(Nresid)} changes with the option and with {cmd:jackknife} or {cmd:nojackknife}. {cmd:e(Resid)}
+and SRMR do not.
 
 {p 4 4 2}
 A pair with a free residual covariance has a residual of zero up to rounding,
@@ -803,8 +841,9 @@ and {helpb difftest};{p_end}
 {p2col:o}an indicator of a predicted {opt efa()} block that also loads on an outside factor
 (see {help dwlsmv##esemcond:Conditions for an ESEM fit});{p_end}
 {p2col:o}a rotation other than oblique geomin;{p_end}
-{p2col:o}{cmd:vce(cluster} {it:id}{cmd:)} and sampling weights: clustering and sampling weights
-are planned for a later version. Weights are refused by Stata's own message, rc 101.{p_end}
+{p2col:o}with {help dwlsmv##cluster:vce(cluster id)}: {opt keepbound}, {opt mindices} and a covariate; and clusters
+with members in more than one group (rc 459);{p_end}
+{p2col:o}sampling weights, which are planned for a later version. Weights are refused by Stata's own message, rc 101.{p_end}
 {p2colreset}{...}
 
 {p 4 4 2}
@@ -1014,6 +1053,98 @@ covariate. sEPC is missing, because the standardized solution of such a model ha
 not been derived.
 
 
+{marker cluster}{...}
+{title:Clustered data}
+
+{p 4 4 2}
+Students in the same school, or answers collected by the same interviewer, are more alike than answers
+from unrelated persons. The usual standard errors ignore this and are then often too small.
+{cmd:vce(cluster} {it:id}{cmd:)} takes the clustering in the variable {it:id} into account in the standard errors, the
+intervals, T3, the fit indices based on T3, and {helpb difftest}. The estimates themselves do not change.
+
+{phang2}{cmd:. dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6), vce(cluster school)}{p_end}
+
+{p 4 4 2}
+{bf:Which variable.} The clusters must be independent of each other. For students in classes in schools, give the
+school, not the class. A person whose {it:id} is missing is left out of the sample. With {opt group()}, all members of a
+cluster must be in the same group; clusters shared between groups are refused, rc 459. If the same numbers were used
+again in each group for different clusters, make them unique first, for example with
+{cmd:egen newid = group(country school)}.
+
+{p 4 4 2}
+{bf:What the model describes.} One set of parameters for all persons, pooled over the clusters. It does not
+separate relations within clusters from relations between clusters. If the size of a cluster is related to the answers, large
+clusters weigh more in what is estimated.
+
+{p 4 4 2}
+{bf:The effective number of clusters.} A few large clusters count for less than their number suggests. The
+output therefore shows, above the table, the number of clusters and an effective number, computed from the cluster sizes. With equal sizes and one group it is the number of
+clusters. 25 schools with 20 students and 5 schools with 100 students are 30 clusters, but only about 8 effective
+ones. With groups it is the smallest number of any group. Below 20 the output shows a warning.
+
+{p 4 4 2}
+{bf:Few clusters: the jackknife.} Below 20 effective clusters, standard errors and {cmd:difftest} use a jackknife: the
+thresholds and correlations are computed again without each cluster in turn. The model is not fitted again. This is
+more accurate with few clusters, and takes longer with many items: about half a minute for 40 items and 50 clusters. The result is
+kept in memory, so further models for the same items and {cmd:difftest} do not repeat it. From 20 on, the
+jackknife is not used. {cmd:vce(cluster} {it:id}{cmd:, jackknife)} and {cmd:vce(cluster} {it:id}{cmd:, nojackknife)} override this
+choice. Below 20 effective clusters {opt nojackknife} probably gives standard errors that are too small and too many
+significant difference tests; it is meant for quick looks. If a category is used in one cluster only, the
+jackknife is not possible; {cmd:dwlsmv} then stops, rc 459, and names the item and the cluster. Combine categories in that case.
+
+{p 4 4 2}
+{bf:Degrees of freedom.} The table shows t instead of z, and each parameter has its own degrees of freedom, stored in
+{cmd:e(df_b)}. The smallest is {cmd:e(df_r)}, which {helpb test}, {helpb lincom}, {opt standardized} and
+{helpb dwlsmv_estat:estat reliability} use. ({cmd:lincom} rounds it to a whole number first, and {cmd:nlcom} uses the normal
+distribution.) T3 keeps its chi-squared distribution and includes a correction for few
+clusters; {cmd:e(T3_unc)} is the value without it.
+
+{p 4 4 2}
+{bf:How well it works: intervals.} These figures come from our own simulations, with 6 to 40 items in two to five
+categories. The 95% intervals of loadings, thresholds and paths contained the true value in about 93% to 98% of samples, with and
+without the jackknife. Factor correlations do slightly worse between 20 and 26 effective clusters, where the
+jackknife is not used by default: about 93% (91% to 95%). {opt jackknife} raised this to about 94.5%, so add it when factor
+correlations matter and there are 20 to 30 effective clusters. For rotated loadings and
+factor correlations with {opt efa()}, intervals contained the true value less often, 90% to 96%, with and without
+clustering, and those of small cross-loadings under geomin clearly less often
+(see {help dwlsmv##efase:Rotated standard errors}).
+
+{p 4 4 2}
+{bf:How well it works: difftest.} Tests at the 5% level rejected true restrictions in 1.9% to 7.5% of samples from 20 effective
+clusters on. Below 20, with the jackknife, it was .7% to 8%, on average 3.4%, and less with many items. So a result that is not
+significant says less when the effective number is small.
+
+{p 4 4 2}
+{bf:How well it works: T3 as test of fit.} This is the least reliable part with few clusters; read it with
+care below about 50 clusters. At the 5% level it rejected true
+models{p_end}
+{phang2}o  too often: in 8% to 12% of samples with 3 to 5 effective clusters in a group, with five skewed categories and 5
+effective clusters, and with 20 or 30 items and 20 equal clusters; and in up to 18% when a group had only 10
+clusters. With 30 items it was still up to 10% at 30 clusters;{p_end}
+{phang2}o  too rarely, in 1% or less, with 30 or more items and clusters of unequal size. It is not blind there: with 30
+items, a model that left out small cross-loadings was rejected in 53% of samples with 30 clusters and 95% with 50.{p_end}
+
+{p 4 4 2}
+{bf:Fewer than 10 clusters.} With fewer than 10 effective clusters, do not rely on T3 as a test of fit, or on RMSEA, CFI
+and TLI, which are computed from it: T3 rejected true models in anywhere from under 1% to 16% of samples. Intervals and
+{cmd:difftest}, which use the jackknife there, held up better, but {cmd:difftest} often misses real differences. With
+fewer than 10 actual clusters in a group, none of these methods has been tested.
+
+{p 4 4 2}
+{bf:Fit indices.} RMSEA, CFI and TLI keep their formulas, but T3 changes, so they shift with clustering and share the limits of
+T3 with few clusters. Usual cutoffs are then even harder to apply than without it. SRMR, shown for models with one group, does not
+depend on T3 and is the same with and without {opt vce()}.
+
+{p 4 4 2}
+{bf:Other programs.} lavaan and Mplus give different standard errors and tests by design: for few clusters,
+by default, neither goes beyond the factor J/(J - 1), J the number of clusters, and Mplus also uses other weights, so that its estimates differ too. Mplus also has a
+jackknife of its own (REPSE), which gave nearly the same standard errors as ours on one data set but no test of fit.
+
+{p 4 4 2}
+{bf:Not available with} {cmd:vce(cluster)}: {opt keepbound}, {opt mindices}, a covariate, and clusters shared between groups. Sampling
+weights are planned for a later version.
+
+
 {marker secondorder}{...}
 {title:Second-order factors}
 
@@ -1153,6 +1284,85 @@ A pair of second-order models is judged as any pair is.
 {p 4 4 2}
 What a second-order factor cannot be combined with is under
 {help dwlsmv##notavailable:Not available in this version}.
+
+
+{marker oneitem}{...}
+{title:Factors with one indicator}
+
+{p 4 4 2}
+A single item can take part in the paths among factors through a factor {cmd:G}
+of its own, {cmd:(G -> y13@1)}. The data say little or nothing about the variance of such a
+factor, so you usually have to fix it. Write the {cmd:@1} on the loading as well: with only the variance
+fixed, at a value other than 1, {cmd:G} is refused with rc 198. The examples use
+{cmd:dwlsmv_example_so.dta} (see {help dwlsmv##examples:Examples}).
+
+{phang2}{stata "use dwlsmv_example_so.dta, clear":. use dwlsmv_example_so.dta, clear}{p_end}
+
+{p 4 4 2}
+{bf:The item as the outcome.} Fix the disturbance variance of {cmd:G}:
+
+{phang2}{stata "dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (G -> y13@1) (G <- F1 F2), var(e.G@.2)":. dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (G -> y13@1) (G <- F1 F2), var(e.G@.2)}{p_end}
+
+{p 4 4 2}
+Without {cmd:var(e.G@}{it:v}{cmd:)} the model is not identified (rc 3498), because no correlation
+depends on that variance. The value {it:v} does not change the paths, their standard errors or
+the test statistic. It changes the standardized results for {cmd:G} and {cmd:y13}, and whether the solution is
+admissible: use a value above 0 that leaves {cmd:/var(e.y13)} above 0.
+
+{p 4 4 2}
+{bf:A known reliability, for an outcome.} The reliability here is that of the item's latent
+response, not of its observed categories. It is 1 minus {cmd:/var(e.y13)} in the standardized table, that is,
+{it:v} plus the variance that the predictors explain. To set it, fit once with any {it:v} and look at that row:
+
+{phang2}{stata "dwlsmv, standardized":. dwlsmv, standardized}{p_end}
+
+{p 4 4 2}
+Then refit with {it:v} + {cmd:/var(e.y13)} - (1 - reliability). Here {cmd:/var(e.y13)} is .4884, so for a
+reliability of .7 the value is .2 + .4884 - .3 = .3884:
+
+{phang2}{stata "dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (G -> y13@1) (G <- F1 F2), var(e.G@.3884)":. dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (G -> y13@1) (G <- F1 F2), var(e.G@.3884)}{p_end}
+
+{p 4 4 2}
+The reliability must be larger than the explained variance. The standard errors treat it as known.
+
+{p 4 4 2}
+{bf:Without a factor for the item.} If you do not correct for unreliability, the item can load on its predictors
+instead. This is the same model, with the same fit:
+
+{phang2}{stata "dwlsmv (F1 -> y1 y2 y3 y13) (F2 -> y4@1 y5 y6 y13)":. dwlsmv (F1 -> y1 y2 y3 y13) (F2 -> y4@1 y5 y6 y13)}{p_end}
+
+{p 4 4 2}
+The {cmd:@1} on {cmd:y4} is needed for the same unstandardized coefficients. Without it, {cmd:y13} becomes the marker of
+{cmd:F2}, because it is named earlier in the model than {cmd:y4}. With {opt efa()}, use {cmd:G}: an item
+that loads on the factors of a block belongs to the block and takes part in its rotation.
+
+{p 4 4 2}
+{bf:The item as a predictor.} Fix the variance of {cmd:G} at the reliability itself:
+
+{phang2}{stata "dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (G -> y13@1) (F1 F2 <- G), var(G@.8)":. dwlsmv (F1 -> y1 y2 y3) (F2 -> y4 y5 y6) (G -> y13@1) (F1 F2 <- G), var(G@.8)}{p_end}
+
+{p 4 4 2}
+Unlike for an outcome, this value can change the paths and the test statistic, because {cmd:G} then has to
+explain the correlations among the factors it predicts. {cmd:var(e.y13@.2)} is refused, because residual variances are not
+parameters here. If you leave the variance of {cmd:G} free, it can be estimated only from those correlations. Some such
+models are not identified (rc 3498), and others may not converge, for example when {cmd:G} predicts a single factor.
+
+{p 4 4 2}
+{bf:Reverse-coded markers.} {help dwlsmv##recovery:Recovery} is not attempted when a factor's
+variance is fixed. If the marker of another factor is coded in the opposite direction to its other items, the
+fit may therefore not converge. Use {cmd:metric(unitvariance)}, which leaves the scale you gave {cmd:G} as it is, or
+choose a marker coded like the other items.
+
+{p 4 4 2}
+{bf:Known limitation: two such factors with} {opt efa()}{bf:.} When two one-indicator factors with free variances predict the
+same factors, and some of these are in an {opt efa()} block, {cmd:dwlsmv} stops with rc 3498 and says that the starting values computed for the
+{opt efa()} loadings cannot be used, even if the model is identified. If you know the items' reliabilities,
+fix both variances at them, for example with {cmd:var(G@.8)} and {cmd:var(H@.8)}. This adds two restrictions, so the fit
+depends on the values.
+
+{p 4 4 2}
+{bf:Groups.} {opt invariance()} refuses a loading fixed at 1, so {cmd:G} cannot be used with groups in this version. An
+outcome without {cmd:G} can: write the paths as above without {cmd:@1}, and specify {cmd:metric(unitvariance)}.
 
 
 {marker rescov}{...}
@@ -1959,7 +2169,8 @@ The standard errors come from the whole rotated covariance matrix by the delta m
 are conditional on the selected rotation, as the raw ones are. What the
 {help dwlsmv##simesem:simulation} showed for the raw estimates is all that is known about them:
 the standardized ones were not studied separately. The table replaces the rotated matrices and
-always shows standard errors and intervals, so {opt se} and {opt ci} have no effect with it;
+always shows standard errors and intervals, so {opt se} and {opt ci} have no effect with it, but
+{opt sort} does;
 where the standard errors could not be computed, {opt standardized} is refused. How the
 standardized results were checked is under
 {help dwlsmv##comparisonesem:Comparison with lavaan and Mplus}.
@@ -2210,8 +2421,8 @@ claimed beyond N = 2000.
 
 {p 4 4 2}
 The example data, {cmd:dwlsmv_example.dta}, {cmd:dwlsmv_example_mg.dta},
-{cmd:dwlsmv_example_so.dta} and {cmd:dwlsmv_example_mb.dta}, are ancillary files
-of the package: {cmd:net install}
+{cmd:dwlsmv_example_so.dta}, {cmd:dwlsmv_example_mb.dta} and
+{cmd:dwlsmv_example_anxiety.dta}, are ancillary files of the package: {cmd:net install}
 does not copy them. {cmd:net get dwlsmv}, with the same {cmd:from()} location used
 to install, copies them into the current working directory (see {helpb net});
 change to the directory where you want the files before running it:
@@ -2233,6 +2444,8 @@ with four categories ({cmd:y1}-{cmd:y12}: four factors of three indicators) and 
 thirteenth ({cmd:y13}), 1,000 observations. {cmd:dwlsmv_example_mb.dta} holds twelve
 ordinal indicators with four categories, 5,000 observations: {cmd:y1}-{cmd:y6}
 measure two factors, which predict the two factors measured by {cmd:y7}-{cmd:y12}.
+{cmd:dwlsmv_example_anxiety.dta} holds 16 made-up anxiety items with four categories, 1,000
+observations; it is used in {help itemscreen##anxiety:help itemscreen}.
 
 
 {pstd}{bf:(a) Confirmatory models}{p_end}
@@ -2435,11 +2648,19 @@ covariance of the thresholds and correlations, scale-free, within its rank{p_end
 derivative matrix{p_end}
 {p2col 5 20 24 2:}diagnostic values with no established cutoff; missing when
 not evaluated{p_end}
+{p2col 5 20 24 2:}With {cmd:vce(cluster)} only:{p_end}
+{synopt:{cmd:e(N_clust)}}number of clusters{p_end}
+{synopt:{cmd:e(N_clust_eff)}}effective number of clusters, from their sizes{p_end}
+{synopt:{cmd:e(jackknife)}}1 if standard errors are by the jackknife, 0 otherwise{p_end}
+{synopt:{cmd:e(df_r)}}smallest of the degrees of freedom in {cmd:e(df_b)}{p_end}
+{synopt:{cmd:e(T3_unc)}}T3 without the correction for few clusters{p_end}
+{synopt:{cmd:e(p_T3_unc)}}its p-value{p_end}
 
 {synoptset 20 tabbed}{...}
 {p2col 5 20 24 2: Macros}{p_end}
 {synopt:{cmd:e(cmd)}}{cmd:dwlsmv}{p_end}
 {synopt:{cmd:e(cmdline)}}command as typed{p_end}
+{synopt:{cmd:e(estat_cmd)}}{cmd:dwlsmv_estat}, the program behind {helpb estat}{p_end}
 {synopt:{cmd:e(version)}}version of {cmd:dwlsmv} that produced the results{p_end}
 {synopt:{cmd:e(metric)}}{cmd:marker} or {cmd:unitvariance}{p_end}
 {synopt:{cmd:e(recovery)}}{cmd:none}, {cmd:recovered}, {cmd:ineligible} or
@@ -2451,6 +2672,9 @@ with {cmd:efa()}, {cmd:b V eigen} or {cmd:b eigen}{p_end}
 {synopt:{cmd:e(keepbound)}}{cmd:keepbound} if specified{p_end}
 {synopt:{cmd:e(datasignature)}}the signature of the indicators in the estimation sample, which {helpb difftest} checks{p_end}
 {synopt:{cmd:e(datasignaturevars)}}the variables the signature covers{p_end}
+{synopt:{cmd:e(vce)}}{cmd:cluster} with {cmd:vce(cluster)}{p_end}
+{synopt:{cmd:e(vcetype)}}{cmd:Robust} with {cmd:vce(cluster)}{p_end}
+{synopt:{cmd:e(clustvar)}}the cluster variable{p_end}
 {synopt:{cmd:e(covariates)}}the binary covariate, for a model conditional on it; for what such a fit
 posts, see {help dwlsmv##covariates:Covariates}{p_end}
 
@@ -2461,6 +2685,9 @@ loadings, regressions, factor (co)variances, residual covariances of
 indicators; a fixed parameter carries its value{p_end}
 {synopt:{cmd:e(V)}}variance-covariance matrix of the estimates, exactly zero
 in fixed rows and columns; not posted for a fit that did not converge{p_end}
+{synopt:{cmd:e(df_b)}}with {cmd:vce(cluster)}, the degrees of freedom of each parameter in {cmd:e(b)}; missing
+for a fixed one{p_end}
+{synopt:{cmd:e(N_clust_g)}}with {cmd:vce(cluster)} and {opt group()}, the number of clusters in each group{p_end}
 {synopt:{cmd:e(Cns)}}one row per fixed parameter, selecting that column at its
 value (posted only when some parameter is fixed){p_end}
 {synopt:{cmd:e(Cns_b)}}the same rows, posted instead of {cmd:e(Cns)} for a fit
@@ -2474,6 +2701,8 @@ missing at a repaired or at-bound pair; not a test (see
 posted only with {opt mindices}; see {it:Modification indices in e(MI)} below{p_end}
 {synopt:{cmd:e(bound)}}1 x P, one column per polychoric pair; 1 for a pair
 included at the bound under {opt keepbound}, else 0{p_end}
+{synopt:{cmd:e(codes)}}each indicator's values in the estimation sample, ascending, one row per
+indicator (per group); {help dwlsmv_estat:estat reliability} reads them{p_end}
 
 {synoptset 20 tabbed}{...}
 {p2col 5 20 24 2: Functions}{p_end}
@@ -2645,6 +2874,31 @@ variable in the estimation sample, which {helpb difftest} checks{p_end}
 {p2colreset}{...}
 
 
+{marker changes011}{...}
+{title:Changes in 0.11.0}
+
+{p 4 4 2}
+{bf:Existing do-files.} No option or stored result was renamed or removed. One change can affect a model that
+0.10.0 accepted: a factor (not one of an {opt efa()} block) that has one indicator, a free variance or loading, and
+paths to two or more factors now starts those paths with the signs found in the data. Such models converge much
+more often, and some that converged before can now reach a different solution. See
+{help dwlsmv##oneitem:Factors with one indicator}.
+
+{p 4 4 2}
+{bf:New.}
+
+{p2colset 8 11 13 2}{...}
+{p2col:o}{cmd:vce(cluster} {it:id}{cmd:)}, standard errors and tests for persons sampled in clusters, also in
+{helpb difftest}; see {help dwlsmv##cluster:Clustered data};{p_end}
+{p2col:o}{help dwlsmv_estat:estat reliability}, the reliability of a sum score (categorical omega);{p_end}
+{p2col:o}{helpb itemscreen}, overlap between pairs of items before a factor analysis;{p_end}
+{p2col:o}{opt graph()} in {helpb efacompare}, the network of the items colored by factor;{p_end}
+{p2col:o}{opt sort} with {opt efa()}, the loadings by size;{p_end}
+{p2col:o}short forms of the options, such as {cmd:met(unit)} for {cmd:metric(unitvariance)}; the letters needed are
+underlined under {help dwlsmv##syntax:Syntax}.{p_end}
+{p2colreset}{...}
+
+
 {marker migration}{...}
 {title:Changes in 0.10.0}
 
@@ -2786,5 +3040,6 @@ for any errors.
 {title:Also see}
 
 {p 4 13 2}
-Help:  {manhelp sem SEM}, {manhelp gsem SEM}, {manhelp nlcom R}, {helpb difftest}, {helpb efacompare}
+Help:  {manhelp sem SEM}, {manhelp gsem SEM}, {manhelp nlcom R}, {helpb difftest}, {helpb efacompare},
+{helpb itemscreen}, {help dwlsmv_estat:estat reliability}
 {p_end}

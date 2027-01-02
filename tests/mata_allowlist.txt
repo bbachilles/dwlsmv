@@ -259,3 +259,30 @@ symeigensystem               | Not among the six post-16 Mata functions (checked
 invsym                       | Not among the six post-16 Mata functions (checked 2026-12-24). Squared multiple correlations, 1 - 1/diagonal(R^-1), in dwlsmv_efa_pf() (D14e).
 rowmax                       | Not among the six post-16 Mata functions (checked 2026-12-24). Largest absolute correlation per item, and the .01 floor, in dwlsmv_efa_pf() (D14e). Skips missing values, so they are looked for first.
 qrd                          | Not among the six post-16 Mata functions (checked 2026-12-24). The echelon rotation in dwlsmv_efa_ech() (D14e). Moved to LAPACK/MKL in Stata 17, so its last bits may differ on 16; column signs are fixed by the sign rule.
+qrsolve                      | Not among the six post-16 Mata functions (checked 2026-12-29 against this file's list). Least squares in dwlsmv_hof_c(), after dwlsmv_numrank() has found full column rank.
+_diag                        | Not among the six post-16 Mata functions (checked 2026-12-29 against this file's list). Sets the diagonal in place in dwlsmv_nearcorr(), dwlsmv_glasso_delta() and dwlsmv_overlap() (itemscreen), and the unit diagonal of the model-implied correlations in dwlsmv_rel_model() (estat reliability).
+round                        | Not among the six post-16 Mata functions (checked 2026-12-29 against this file's list). Links to 4 decimals before the layout, dwlsmv_netlayout() (itemscreen's graph).
+runiform                     | Not among the six post-16 Mata functions (checked 2026-12-29 against this file's list). Random starts of the layout, dwlsmv_netlayout(); itemscreen.ado sets the seed and restores the user's state.
+rowmin                       | Not among the six post-16 Mata functions (checked 2026-12-29 against this file's list). Caps the step of each item in dwlsmv_netlayout().
+colmin                       | Not among the six post-16 Mata functions (checked 2026-12-29 against this file's list). Extent of a layout, dwlsmv_netlayout().
+st_addobs                    | Not among the six post-16 Mata functions (checked 2026-12-29 against this file's list). The dataset behind the network graph, dwlsmv_netdraw(); used by the trial on Stata 16.1 (2026-12-26).
+st_addvar                    | As st_addobs.
+st_store                     | As st_addobs.
+st_sstore                    | As st_addobs.
+udstrlen                     | Not among the six post-16 Mata functions (checked 2026-12-29 against this file's list; new in Stata 14). Display width of the longest label, dwlsmv_netdraw().
+_makesymmetric               | Not among the six post-16 Mata functions (checked 2026-12-29 against this file's list). Rounding asymmetry of Theta_II in dwlsmv_rel_status() (estat reliability).
+editmissing                  | Not among the six post-16 Mata functions (checked 2026-12-29 against this file's list). Thresholds beyond an item's last, set to 0 before a sum, in dwlsmv_rel_post() (estat reliability).
+nonmissing                   | Not among the six post-16 Mata functions (checked 2026-12-29 against this file's list). Counts an item's codes and thresholds in dwlsmv_rel_post() (estat reliability).
+Ftail           | Not among the six post-16 Mata functions (checked 2026-12-30). The clustered difference test's p-value (dwlsmv_cl_diff); fractional df probed on Stata 18.
+quadcolsum      | Not among the six post-16 Mata functions (checked 2026-12-30). Sums of psi over a cluster (dwlsmv_cl_gamma).
+invttail        | Not among the six post-16 Mata functions (checked 2026-12-30). Intervals with vce(cluster): t's quantile at a parameter's own df (dwlsmv_ct_tab, dwlsmv_rel_ci).
+ttail           | Not among the six post-16 Mata functions (checked 2026-12-30). p-values with vce(cluster) (dwlsmv_ct_tab).
+findfile        | Not among the six post-16 Mata functions (checked 2026-12-30). Finds dwlsmv.ado for the release in the key of the kept deleted estimates (dwlsmv_cl_release).
+fopen           | Not among the six post-16 Mata functions (checked 2026-12-30). As findfile.
+fget            | Not among the six post-16 Mata functions (checked 2026-12-30). As findfile.
+fclose          | Not among the six post-16 Mata functions (checked 2026-12-30). As findfile.
+displayflush    | Not among the six post-16 Mata functions (checked 2026-12-30). Shows the progress dots of the deletions as they are made (dwlsmv_cl_delete).
+st_isstrvar     | Not among the six post-16 Mata functions (checked 2026-12-30). A string cluster id (dwlsmv_cl_data).
+isstring        | Not among the six post-16 Mata functions (checked 2026-12-30). A numeric or a string cluster id (dwlsmv_cl_code1).
+st_sdata                     | Not among the six post-16 Mata functions (checked 2026-12-30 against this file's list). Labels read back from the network graph's dataset, dwlsmv_netpanels(); string cluster ids, dwlsmv_cl_data().
+stata                        | As st_sdata. Drops that dataset before the panels are written, dwlsmv_netpanels().

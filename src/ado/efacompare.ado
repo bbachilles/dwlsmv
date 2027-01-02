@@ -1,6 +1,7 @@
-*! version 0.10.0  efacompare -- fit and over-extraction diagnostics by number of factors, one row per m
+*! version 0.11.0  efacompare -- fit and over-extraction diagnostics by number of factors, one row per m
 *!
-*!   efacompare varlist [if] [in] [, maxfactors(#) epsilon(#) rstarts(#) keepbound]
+*!   efacompare varlist [if] [in] [, maxfactors(#) epsilon(#) rstarts(#) keepbound graph(numlist) cutoff(#)
+*!       labels(string) labsize(#) note(string) name(string) saving(string)]
 *!
 *! Drafted 2026-11-18 by a read-only agent; run by the main session the same day (StataMP 18,
 *! tests/unit/test_dwlsmv_nf.do, every help example), with no change needed to this file.
@@ -41,12 +42,19 @@
 *! based on, and r(Rstatus) (0 ordinary, 1 one-empty-cell repair, 2 held at the bound), from the first
 *! converged row by dwlsmv_efacompare_r(); neither is returned when no row converged.
 *!
+*! The colored graph (0.11.0, 2026-12-30; owner decisions of that day, spec Module 12, The colored graph of
+*! efacompare): graph() draws itemscreen's network once per m named, side by side, each item colored by the
+*! factors it loads on. The network comes from dwlsmv_scr_run() before the first fit, the drawing from
+*! dwlsmv_netdraw() and dwlsmv_netpanels(). Without graph() nothing here changes.
+*!
 *! SPDX-License-Identifier: GPL-3.0-or-later
 *! SPDX-FileCopyrightText: 2026 Erik Ruzek
 
 program efacompare, rclass
     version 16
-    syntax varlist [if] [in] [, MAXfactors(integer -1) EPSilon(string) RSTARTS(string) KEEPBOUND]
+    syntax varlist [if] [in] [, MAXfactors(integer -1) EPSilon(string) RSTarts(string) KEEPbound ///
+        GRaph(string) CUToff(string) LABELs(string asis) LABSize(string) NOTE(string asis) NAME(string asis) ///
+        SAVING(string asis)]
     local items `varlist'
     local p : word count `items'
 
@@ -111,6 +119,60 @@ program efacompare, rclass
         local mmax = `maxfactors'
     }
 
+    * the graph's options, checked before anything is fitted
+    if `"`graph'"' == "" {
+        foreach o in cutoff labels labsize note name saving {
+            if `"``o''"' != "" {
+                display as error "`o'() is an option of the graph: add graph() with the numbers of factors to draw."
+                exit 198
+            }
+        }
+    }
+    else {
+        capture numlist `"`graph'"', integer range(>=1) sort
+        if _rc {
+            display as error "graph() must list whole numbers of factors, such as graph(2 3)."
+            exit 198
+        }
+        local gm `r(numlist)'
+        local gdup : list dups gm
+        if "`gdup'" != "" {
+            display as error "graph() lists `: word 1 of `gdup'' twice."
+            exit 198
+        }
+        local last : word `: word count `gm'' of `gm'
+        if `last' > `mmax' {
+            display as error "graph(`last') is above the largest number of factors fitted, `mmax'."
+            exit 198
+        }
+        if `"`cutoff'"' == "" local cutoff .3
+        capture confirm number `cutoff'
+        local bad = _rc
+        if !`bad' local bad = !(`cutoff' > 0 & `cutoff' < 1)
+        if `bad' {
+            display as error "cutoff() must be a number above 0 and below 1."
+            exit 198
+        }
+        if `"`labels'"' != "" {
+            local nl : word count `labels'
+            if `nl' != `p' {
+                display as error "labels() has `nl' labels for `p' items. Give one word or quoted phrase per item,"
+                display as error "in the order of the items."
+                exit 198
+            }
+        }
+        if `"`labsize'"' != "" {
+            capture confirm number `labsize'
+            local bad = _rc
+            if !`bad' local bad = !(`labsize' > 0 & `labsize' < .)
+            if `bad' {
+                display as error "labsize() must be a positive number, the size of the text in points."
+                exit 198
+            }
+        }
+        _efacompare_free, name(`name') saving(`saving')
+    }
+
     * the sample, marked once (items, if, in); each fit is given if `touse', so a row's N is the
     * standalone fit's N on the same if/in
     marksample touse
@@ -122,6 +184,25 @@ program efacompare, rclass
     if `"`epsilon'"' != "" local opts `opts' epsilon(`epsilon')
     if `"`rstarts'"' != "" local opts `opts' rstarts(`rstarts')
     if "`keepbound'" != "" local opts `opts' keepbound
+
+    * the network, before the slow part. With a constant item there is none: the fit at m = 1 refuses the item
+    if "`gm'" != "" {
+        local one 0
+        foreach v of local items {
+            quietly summarize `v' if `touse', meanonly
+            if r(min) == r(max) local one 1
+        }
+        if !`one' {
+            tempname gR gS gT gA gO gP gI gE gL
+            capture noisily mata: dwlsmv_scr_run("`items'", "`touse'", ///
+                ("`gR'", "`gS'", "`gT'", "`gA'", "`gO'", "`gP'", "`gI'", "`gE'"))
+            if _rc {
+                local rc = _rc
+                display as error "efacompare: the network for graph() could not be computed; without graph() the table does not need it."
+                exit `rc'
+            }
+        }
+    }
 
     * the caller's e() is held and restored when this program ends, on every exit path
     tempname eh tab row evm ev top res R Rst
@@ -138,7 +219,12 @@ program efacompare, rclass
         local efc_excl ""
         * the correlations depend on Stage 1 only, not on m: the first converged row supplies them
         local ropt = cond(`rset', "", "rname(`R') rsname(`Rst')")
-        _efacompare_row `items' if `touse', m(`m') matname(`row') evname(`evm') topname(`top') `ropt' `opts'
+        local lopt ""
+        if `: list m in gm' {
+            tempname lm`m'
+            local lopt lname(`lm`m'')
+        }
+        _efacompare_row `items' if `touse', m(`m') matname(`row') evname(`evm') topname(`top') `ropt' `lopt' `opts'
         if !`rset' {
             capture confirm matrix `R'
             if !_rc local rset 1
@@ -167,6 +253,50 @@ program efacompare, rclass
     _efacompare_show, matname(`tab') n(`N') p(`p') items(`items') mmax(`mmax') epsgiven(`epsg') ///
         `resopt' excl(`excl')
 
+    if "`gm'" != "" {
+        * the m that have loadings, and those that do not
+        local gok ""
+        local gnames ""
+        local gbad ""
+        foreach m of local gm {
+            capture confirm matrix `lm`m''
+            if _rc local gbad `gbad' `m'
+            else {
+                local gok `gok' `m'
+                local gnames `gnames' `lm`m''
+            }
+        }
+        if "`gok'" != "" {
+            mata: st_matrix("`gL'", dwlsmv_net_slots(tokens("`gnames'")))
+            local rn ""
+            foreach m of local gok {
+                local rn `rn' m`m'
+            }
+            local cn ""
+            forvalues k = 1/`=colsof(`gL')' {
+                local cn `cn' F`k'
+            }
+            matrix rownames `gL' = `rn'
+            matrix colnames `gL' = `cn'
+        }
+        * a graph that cannot be drawn does not cost the results of the fits
+        capture noisily _efacompare_graph, items(`items') links(`gA') info(`gI') tab(`tab') slots(`gL') ms(`gok') bad(`gbad') ///
+            lnames(`gnames') cutoff(`cutoff') labels(`labels') labsize(`labsize') note(`note') name(`name') ///
+            saving(`saving')
+        local rc = _rc
+        if `rc' == 1 exit 1
+        if `rc' {
+            display as error "The graph was not drawn, or not saved (rc `rc'). The table and the stored results are complete."
+        }
+        return scalar cutoff = `cutoff'
+        if el(`gI', 1, 7) == 1 return matrix R_smooth = `gT'
+        foreach m of local gok {
+            return matrix loadings_`m' = `lm`m''
+        }
+        if "`gok'" != "" return matrix letters = `gL'
+        return matrix links = `gA'
+    }
+
     return scalar N = `N'
     return scalar p = `p'
     return scalar maxfactors = `mmax'
@@ -184,12 +314,13 @@ end
 * (any df) the largest normalized residuals, up to 3 x 6: (m, rank, i, j, residual, normalized),
 * i < j item positions; for such a row the caller's local efc_excl receives the pairs with no
 * normalized residual, "a-b" each. rname() and rsname(), if given (together), receive for a fitted
-* row the correlation matrix and its status matrix, p x p. eclass because of ereturn clear; tests
+* row the correlation matrix and its status matrix, p x p. lname(), if given, receives for a fitted row
+* the rotated loadings, e(Lambda_b1). eclass because of ereturn clear; tests
 * call it directly, in any order, after `program drop efacompare' and `run src/ado/efacompare.ado'
 program _efacompare_row, eclass
     version 16
     syntax varlist [if], M(integer) MATname(name) [EVname(name) TOPname(name) RNAME(name) RSNAME(name) ///
-        EPSilon(string) RSTARTS(string) KEEPBOUND]
+        LNAME(name) EPSilon(string) RSTARTS(string) KEEPBOUND]
     local p : word count `varlist'
     local fl ""
     forvalues k = 1/`m' {
@@ -254,6 +385,7 @@ program _efacompare_row, eclass
                 c_local efc_excl `"`efc_excl'"'
             }
             if "`rname'" != "" mata: dwlsmv_efacompare_r("`rname'", "`rsname'")
+            if "`lname'" != "" matrix `lname' = e(Lambda_b1)
         }
         else {
             * the unrotated fit did not converge: the last iterate is not a solution, so nothing but
@@ -384,5 +516,208 @@ program _efacompare_show
     }
     if "`resname'" != "" {
         display as text "{p 0 6 2}SRMR summarizes all pairs; normalized residuals are descriptive and rank pairs within each row, not tests (see {help efacompare}).{p_end}"
+    }
+end
+
+* name() and saving() without replace, refused before the fits if the graph or the file exists (Stata's own rc)
+program _efacompare_free
+    version 16
+    syntax [, NAME(string asis) SAVING(string asis)]
+    foreach o in name saving {
+        if `"``o''"' == "" continue
+        gettoken what rest : `o', parse(",")
+        local what = strtrim(`"`what'"')
+        local rest : subinstr local rest "," " ", all
+        if "`o'" == "name" {
+            * confirm gives rc 7, twoway 198 for the same name
+            capture noisily confirm name `what'
+            if _rc exit 198
+            if `: word count `what'' > 1 {
+                display as error "name() takes one name."
+                exit 198
+            }
+        }
+        if `: list posof "replace" in rest' continue
+        if "`o'" == "name" {
+            quietly graph dir, memory
+            local there `r(list)'
+            if `: list posof "`what'" in there' {
+                display as error "graph `what' already exists; use name(`what', replace)."
+                exit 110
+            }
+        }
+        else {
+            local what `what'
+            if !regexm(`"`what'"', "\.[^./\\]*$") local what `"`what'.gph"'
+            capture confirm file `"`what'"'
+            if !_rc {
+                display as error `"file `what' already exists; use saving(, replace)."'
+                exit 602
+            }
+        }
+    }
+end
+
+* the graph and what is said about it. slots() is read only when ms() is not empty. The data in memory are
+* preserved, and the random-number state is put back on every exit
+program _efacompare_graph
+    version 16
+    syntax, ITEMS(string) LINKS(name) INFO(name) TAB(name) SLOTS(name) CUToff(string) [MS(string) BAD(string) ///
+        LNAMES(string) LABELS(string asis) LABSIZE(string) NOTE(string asis) NAME(string asis) SAVING(string asis)]
+    local p : word count `items'
+
+    * the numbers of factors without a panel
+    foreach m of local bad {
+        local st = el(`tab', `m', 3)
+        local why : word `=`st' - 1' of "the fit did not converge" "the rotation failed" "there were no usable starting values"
+        display as text _n "{p 0 2 2}Graph: no panel for m = `m', because `why'.{p_end}"
+    }
+    if el(`info', 1, 7) == 1 {
+        display as text _n "{p 0 2 2}Network: the correlation matrix is not positive definite. It was smoothed for the network only; the fits use the original correlations.{p_end}"
+    }
+    if "`ms'" == "" {
+        display as text _n "Warning: none of the numbers of factors in graph() has a solution, so no"
+        display as text "graph was drawn."
+        exit
+    }
+
+    forvalues i = 1/`p' {
+        if `"`labels'"' == "" local lb`i' : word `i' of `items'
+        else local lb`i' : word `i' of `labels'
+    }
+    * one m alone gets the graph without colors beside it
+    local plain = (`: word count `ms'' == 1)
+    local titles ""
+    if `plain' local titles `""No colors""'
+    foreach m of local ms {
+        local titles `"`titles' "EFA: `m' factor`=cond(`m' == 1, "", "s")'""'
+    }
+    tempname pos
+    preserve
+    quietly drop _all
+    local rng0 = c(rng)
+    local state0 = c(rngstate)
+    set rng mt64
+    set seed 1
+    capture noisily mata: dwlsmv_netdraw("`links'", "`pos'", "lb")
+    local rc = _rc
+    set rng `rng0'
+    set rngstate `state0'
+    if `rc' exit `rc'
+    if `nd' == 0 {
+        display as text _n "Warning: no item has a link in the network, so no graph was drawn."
+        exit
+    }
+    mata: dwlsmv_netpanels("`pos'", "`lnames'", "`slots'", st_local("titles"), `cutoff', `plain')
+
+    * 6 inches per panel, less when there are so many rows that the graph would be over 20 inches high
+    local asp = `high'/`wide'
+    local xs = 6*`ncol'
+    local xs = min(`xs', 19.6/`asp')
+    local ys = `xs'*`asp' + .4
+    * text and lines keep their size relative to the circles; itemscreen's graph is 9 inches wide
+    local sc = `xs'*`one'/`wide'/9
+    if "`labsize'" == "" local labsize = max(5, `size'*`sc')
+    local letsize = max(4, .75*`labsize')
+
+    local pl
+    forvalues b = 1/18 {
+        local lw = 19.5*(`b' - .5)*.05*`sc'
+        local op = round(25 + 60*min(1, (`b' - .5)/6))
+        quietly count if bin == `b' & w > 0 & w < .
+        if r(N) local pl `pl' (pcspike y1 x1 y2 x2 if bin == `b' & w > 0 & w < ., lwidth(`lw'pt) lcolor("107 106 102%`op'"))
+        quietly count if bin == `b' & w < 0
+        if r(N) local pl `pl' (pcspike y1 x1 y2 x2 if bin == `b' & w < 0, lwidth(`lw'pt) lpattern(dash) lcolor("228 70 71%80"))
+    }
+    * the circles: gray, then eight colors, which repeat from the ninth factor on
+    local c0 82 81 78
+    local c1 37 125 224
+    local c2 244 114 48
+    local c3 0 184 148
+    local c4 242 166 0
+    local c5 138 84 201
+    local c6 222 84 156
+    local c7 122 148 28
+    local c8 134 92 62
+    forvalues f = 0/`top' {
+        quietly count if fs == `f'
+        if !r(N) continue
+        local c = cond(`f' == 0, 0, mod(`f' - 1, 8) + 1)
+        local light 240 239 236
+        if `f' {
+            local light ""
+            foreach v of local c`c' {
+                local light `light' `=round(.38*`v' + .62*255)'
+            }
+        }
+        local pl `pl' (area fy fx if fs == `f', nodropbase cmissing(n) fcolor("`light'") fintensity(100) lwidth(none))
+        local pl `pl' (line oy ox if os == `f', cmissing(n) lcolor("`c`c''") lwidth(`=2*`sc''pt))
+    }
+    local pl `pl' (scatter ny nx, msymbol(none) mlabel(lab) mlabposition(0) mlabsize(`labsize'pt) mlabcolor(black))
+    quietly count if let != ""
+    if r(N) local pl `pl' (scatter ly nx, msymbol(none) mlabel(let) mlabposition(0) mlabsize(`letsize'pt) mlabcolor(black))
+    local pl `pl' (scatter ty tx, msymbol(none) mlabel(tit) mlabposition(0) mlabsize(12pt) mlabcolor(black))
+    local more ""
+    if `"`note'"' != "" local more `"`more' note(`note')"'
+    if `"`name'"' != "" local more `"`more' name(`name')"'
+    if `"`saving'"' != "" local more `"`more' saving(`saving')"'
+    local x0 = -`one'/2
+    local y1 = `yhi' + .17
+    twoway `pl', legend(off) xscale(off range(`x0' `=`x0' + `wide'')) yscale(off range(`=`y1' - `high'' `y1')) ///
+        xlabel(none) ylabel(none, nogrid) xtitle("") ytitle("") plotregion(margin(zero) lstyle(none)) ///
+        graphregion(color(white)) aspectratio(`asp') xsize(`xs') ysize(`ys') `more'
+
+    local cs = subinstr(strtrim(string(`cutoff', "%9.0g")), "0.", ".", 1)
+    if strpos("`cs'", ".") == strlen("`cs'") - 1 local cs `cs'0
+    display as text _n "{p 0 2 2}Graph: an item has the color and letter of each factor on which its loading is `cs' or more in absolute value. An item below that on every factor is gray, without a letter. A circle with several colors is divided in proportion to those loadings, signs ignored: it shows their balance, not how large they are. The loadings with their signs are in r(loadings_#).{p_end}"
+    local r 0
+    foreach m of local ms {
+        local ++r
+        local w ""
+        * in the order of the letters
+        forvalues q = 1/`m' {
+            forvalues k = 1/`m' {
+                if el(`slots', `r', `k') == `q' {
+                    mata: st_local("lt", dwlsmv_net_letters(`q'))
+                    local w "`w', `lt' = F`k'"
+                }
+            }
+        }
+        display as text "{p 2 4 2}`m' factor`=cond(`m' == 1, "", "s")': `=substr("`w'", 3, .)'{p_end}"
+    }
+    if `: word count `ms'' > 1 {
+        display as text "{p 0 2 2}A letter goes to the factor whose loadings are most like those of that letter in the panel before. F1, F2, ... are dwlsmv's names at that number of factors.{p_end}"
+    }
+    display as text "{p 0 2 2}The colors come from the loadings of each factor solution. The links are the same for every number of factors, and the network was not used to choose one.{p_end}"
+    display as text "{p 0 2 2}The width of a line shows the size of a link, in 18 steps of .05; the widest is for .85 and above. Negative links are dashed. A thick line can mean similar wording or two very strong items. Position is only layout.{p_end}"
+    local heavy ""
+    foreach m of local ms {
+        if el(`tab', `m', 14) == 1 local heavy `heavy' `m'
+    }
+    if "`heavy'" != "" {
+        local heavy : subinstr local heavy " " ", ", all
+        display as text "{p 0 2 2}An item's communality is above 1 at m = `heavy': inadmissible, so read the colors there with care.{p_end}"
+    }
+    local unl ""
+    forvalues i = 1/`p' {
+        local any 0
+        forvalues j = 1/`p' {
+            if el(`links', `i', `j') != 0 local any 1
+        }
+        if !`any' local unl "`unl', `: word `i' of `items''"
+    }
+    if "`unl'" != "" {
+        display as text "{p 0 2 2}Warning: no links in the network, and removed from the graph: `=substr("`unl'", 3, .)'.{p_end}"
+    }
+    if `nbehind' {
+        local w ""
+        forvalues q = 1/`=min(3, `nbehind')' {
+            local a : word `=3*`q' - 2' of `behind'
+            local b : word `=3*`q' - 1' of `behind'
+            local c : word `=3*`q'' of `behind'
+            local w "`w'; `: word `a' of `items'' - `: word `b' of `items'' behind `: word `c' of `items''"
+        }
+        local tail = cond(`nbehind' > 3, "; and `=`nbehind' - 3' more", "")
+        display as text "{p 0 2 2}A link passes behind the circle of an item it does not join: `=substr("`w'", 3, .)'`tail'.{p_end}"
     }
 end

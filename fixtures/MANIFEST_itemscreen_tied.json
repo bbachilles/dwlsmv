@@ -1,0 +1,10 @@
+{
+    "generated_utc": "2026-12-30 14:34:14 UTC",
+    "r_version": "R version 4.3.3 (2024-02-29)",
+    "platform": "x86_64-pc-linux-gnu",
+    "seeds": "none: no random numbers",
+    "files": {
+      "fixtures/expected/itemscreen_tied.csv": "a6bcfa047b11d29d79fde5f5ea9c6112"
+    },
+    "packages": ["R version 4.3.3 (2024-02-29)", "Matrix 1.6.5 (nearPD)", "methods_a.R md5 1165c9124052e99bf3daa65baa143714", "rules_b.R md5 aff04b4cefb298e40008d3c281cd7014"]
+  }

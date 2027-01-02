@@ -128,7 +128,8 @@ void dwlsmv_dtfront_c6(real scalar k)
 }
 
 void dwlsmv_dtfront(string scalar touse, string scalar indlist, real scalar kb,
-                    string scalar gvar, string scalar gvals)
+                    string scalar gvar, string scalar gvals,
+                    | string scalar clvar, real scalar jk)
 {
     struct dwlsmv_dtm colvector M, Mo
     struct dwlsmv_stage1 scalar st
@@ -150,7 +151,7 @@ void dwlsmv_dtfront(string scalar touse, string scalar indlist, real scalar kb,
     real colvector df, ord
     real rowvector b1, base, fi, r
     real matrix V1, A, Bd, info, FI, steps, models, Om
-    real scalar match, n, k, a, c, N, rc, w
+    real scalar match, n, k, a, c, N, rc, w, clus
 
     M = *findexternal("dwlsmv_dtfront_M")
     n = rows(M)
@@ -158,17 +159,35 @@ void dwlsmv_dtfront(string scalar touse, string scalar indlist, real scalar kb,
         _error("difftest: need at least two models")
     }
 
+    // vce(cluster), with the method of the fits (jk): Gamma_C, and the deleted estimates kept or computed
+    clus = 0
+    if (args() >= 6) {
+        clus = (clvar != "")
+    }
+
     // ---- one shared Stage 1 ------------------------------------------------
     // (G > 1: one per group, as dwlsmv's invariance() flow builds it)
     if (gvar == "") {
-        dwlsmv_m11_stage1(touse, indlist, kb)
+        if (clus) {
+            dwlsmv_m11_stage1(touse, indlist, kb, "", clvar)
+            dwlsmv_m11_cl_jack(jk, indlist, clvar, "", "")
+        }
+        else {
+            dwlsmv_m11_stage1(touse, indlist, kb)
+        }
         st  = *findexternal("dwlsmv_m11_st")
         sts = dwlsmv_stage1(1, 1)
         sts[1] = st
     }
     else {
         dwlsmv_m11_gsupport(touse, indlist, gvar, gvals)
-        dwlsmv_m11_stage1_g(kb)
+        if (clus) {
+            dwlsmv_m11_stage1_g(kb, touse, clvar, gvar, gvals)
+            dwlsmv_m11_cl_jack(jk, indlist, clvar, gvar, gvals)
+        }
+        else {
+            dwlsmv_m11_stage1_g(kb)
+        }
         sts = *findexternal("dwlsmv_m11_st")
     }
     G    = rows(sts)
@@ -298,7 +317,8 @@ void dwlsmv_dtfront(string scalar touse, string scalar indlist, real scalar kb,
     // ---- checks 10-11 and the statistic, pair by pair ------------------------
     Om    = dwlsmv_omega(sts)
     c     = N - G
-    steps = J(n - 1, 6, .)
+    // vce(cluster): F, df1, df2 and nu follow the six columns
+    steps = J(n - 1, (clus ? 10 : 6), .)
     notes = J(n - 1, 1, "")
     for (k = 1; k < n; k++) {
         a = ord[k]
@@ -307,11 +327,14 @@ void dwlsmv_dtfront(string scalar touse, string scalar indlist, real scalar kb,
         r = dwlsmv_dtpair(pars[a], fits[a].theta, info[k, 1], info[k, 2],
                           fits[a].T_raw, fits[w].T_raw, c, 1e-12, fits[a].D_stat,
                           ccs[a], *Kp[a], invs[a], invs[w], names[a], names[w],
-                          fits[w].Delta, fits[a].Delta, Om, note)
+                          fits[w].Delta, fits[a].Delta, Om, note, sts)
         steps[k, 1] = r[2]
         steps[k, 2] = r[5]
         steps[k, 3] = r[6]
         steps[k, 6] = r[1]
+        if (clus) {
+            steps[k, 7..10] = r[9..12]
+        }
         notes[k]    = note
     }
 
@@ -328,6 +351,10 @@ void dwlsmv_dtfront(string scalar touse, string scalar indlist, real scalar kb,
     // ---- output -----------------------------------------------------------------------
     printf("\n{txt}Difference test (DIFFTEST) between nested dwlsmv models\n")
     printf("{txt}Number of obs = {res}%g{txt}; models refitted over one shared Stage 1\n", N)
+    if (clus) {
+        printf("{txt}Clustered in {res}%s{txt}: %s clusters; %s\n", clvar, strofreal(dwlsmv_dtfront_nc(sts)),
+               (jk ? "tests by the jackknife" : "tests without the jackknife"))
+    }
     printf("\n{txt}Models, most restricted first\n")
     printf("{hline 78}\n")
     printf("{txt}%-20s %6s %12s %6s %10s %10s %10s\n", "Model", "npar", "T3", "df",
@@ -341,21 +368,26 @@ void dwlsmv_dtfront(string scalar touse, string scalar indlist, real scalar kb,
     printf("{hline 78}\n")
     printf("\n{txt}Steps (H0 against H1)\n")
     printf("{hline 78}\n")
-    printf("{txt}%-30s %4s %12s %10s %8s %9s\n", "H0 -> H1", "d", "T_d3", "Prob>chi2",
-           "dCFI", "dRMSEA")
-    printf("{hline 78}\n")
-    for (k = 1; k < n; k++) {
-        lab = dwlsmv_dtfront_lab(names[ord[k]], 14) + " -> " + dwlsmv_dtfront_lab(names[ord[k + 1]], 12)
-        if (steps[k, 6] == 1) {
-            cell = sprintf("{res}%4.0f %12.3f %10.4f", steps[k, 1], steps[k, 2], steps[k, 3])
+    if (clus) {
+        dwlsmv_dtfront_clsteps(steps, names, ord)
+    }
+    else {
+        printf("{txt}%-30s %4s %12s %10s %8s %9s\n", "H0 -> H1", "d", "T_d3", "Prob>chi2",
+               "dCFI", "dRMSEA")
+        printf("{hline 78}\n")
+        for (k = 1; k < n; k++) {
+            lab = dwlsmv_dtfront_lab(names[ord[k]], 14) + " -> " + dwlsmv_dtfront_lab(names[ord[k + 1]], 12)
+            if (steps[k, 6] == 1) {
+                cell = sprintf("{res}%4.0f %12.3f %10.4f", steps[k, 1], steps[k, 2], steps[k, 3])
+            }
+            else if (steps[k, 6] == 2) {
+                cell = sprintf("{res}%4.0f {txt}%23s", steps[k, 1], "within eps; not tested")
+            }
+            else {
+                cell = sprintf("{res}%4.0f {txt}%23s", steps[k, 1], "skipped (d = 0)")
+            }
+            printf("{txt}%-30s %s {res}%8.4f %9.4f\n", lab, cell, steps[k, 4], steps[k, 5])
         }
-        else if (steps[k, 6] == 2) {
-            cell = sprintf("{res}%4.0f {txt}%23s", steps[k, 1], "within eps; not tested")
-        }
-        else {
-            cell = sprintf("{res}%4.0f {txt}%23s", steps[k, 1], "skipped (d = 0)")
-        }
-        printf("{txt}%-30s %s {res}%8.4f %9.4f\n", lab, cell, steps[k, 4], steps[k, 5])
     }
     printf("{hline 78}\n")
     for (k = 1; k < n; k++) {
@@ -374,9 +406,50 @@ void dwlsmv_dtfront(string scalar touse, string scalar indlist, real scalar kb,
     names = subinstr(names, ".", "_active")
     st_matrixrowstripe("r(models)", (J(n, 1, ""), names[ord]))
     st_matrix("r(steps)", steps)
-    st_matrixcolstripe("r(steps)", (J(6, 1, ""), ("d" \ "T_d3" \ "p" \ "dCFI" \ "dRMSEA" \ "status")))
+    blank = ("d" \ "T_d3" \ "p" \ "dCFI" \ "dRMSEA" \ "status")
+    if (clus) {
+        blank = blank \ ("F" \ "df1" \ "df2" \ "nu")
+    }
+    st_matrixcolstripe("r(steps)", (J(rows(blank), 1, ""), blank))
     st_matrixrowstripe("r(steps)", (names[ord[1..n - 1]], names[ord[2..n]]))
     st_numscalar("r(N)", N)
+}
+
+// the clusters of all groups
+real scalar dwlsmv_dtfront_nc(struct dwlsmv_stage1 vector sts)
+{
+    real scalar g, n
+
+    n = 0
+    for (g = 1; g <= length(sts); g++) {
+        n = n + rows(sts[g].nclus)
+    }
+    return(n)
+}
+
+// the steps with vce(cluster): F and its two degrees of freedom in place of T_d3
+void dwlsmv_dtfront_clsteps(real matrix steps, string colvector names, real colvector ord)
+{
+    real scalar k
+    string scalar lab, cell
+
+    printf("{txt}%-22s %4s %8s %7s %8s %7s %8s %7s\n", "H0 -> H1", "d", "F", "df1", "df2", "Prob>F",
+           "dCFI", "dRMSEA")
+    printf("{hline 78}\n")
+    for (k = 1; k <= rows(steps); k++) {
+        lab = dwlsmv_dtfront_lab(names[ord[k]], 9) + " -> " + dwlsmv_dtfront_lab(names[ord[k + 1]], 9)
+        if (steps[k, 6] == 1) {
+            cell = sprintf("{res}%4.0f %8.3f %7.2f %8.2f %7.4f", steps[k, 1], steps[k, 7], steps[k, 8],
+                           steps[k, 9], steps[k, 3])
+        }
+        else if (steps[k, 6] == 2) {
+            cell = sprintf("{res}%4.0f {txt}%33s", steps[k, 1], "within eps; not tested")
+        }
+        else {
+            cell = sprintf("{res}%4.0f {txt}%33s", steps[k, 1], "skipped (d = 0)")
+        }
+        printf("{txt}%-22s %s {res}%8.4f %7.4f\n", lab, cell, steps[k, 4], steps[k, 5])
+    }
 }
 
 // one printf per line: one %s holding char(10)s lets SMCL wrap mid-word

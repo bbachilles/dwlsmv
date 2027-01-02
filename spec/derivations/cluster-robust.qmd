@@ -1,0 +1,1083 @@
+---
+# SPDX-License-Identifier: CC-BY-4.0 AND GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Erik Ruzek
+# Prose and mathematics: CC BY 4.0. Code chunks: GPL-3.0-or-later.
+title: "dwlsmv: cluster-robust standard errors and test statistic"
+date: 2026-12-28
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    html-math-method: katex
+execute:
+  warning: false
+  message: false
+---
+
+*Drafted 2026-12-28. Built 2026-12-30 and part of 0.11.0:* `vce(cluster id)` in `dwlsmv` and `difftest`, spec Module 12,
+*Clustered data*; tests `test_cluster_ref.do` and `test_cluster.do`. The sections below keep the wording of the draft, written before the build.
+Mplus was run on 2026-12-28 (@sec-cl-mplus). It is a separate file because other derivations were being written at the same time.
+References of the form `@sec-…` that are not defined here are sections of
+`dwlsmv-derivations.qmd`. New chunk names start with `cl-` and R names with `cl_`; the reference
+functions are in `docs/notes/cluster-se/cl_functions.R`. Sampling weights and strata are out of
+scope. Section @sec-cl-open lists the owner's choices, decided 2026-12-28.
+
+## Summary {#sec-cl-summary}
+
+1. Only the covariance of the sample statistics changes. Thresholds, correlations and each person's
+   $\psi_i$ stay as they are; the products are summed by cluster before they are squared.
+2. The weights and the covariance become **two different matrices**. Today one matrix, $\Gamma$, does
+   both jobs, and several routines form $W=\operatorname{diag}(\Gamma)^{-1}$ from it. With clustering that is
+   silently wrong wherever the weights stay at the person level.
+3. The weights need not change. Either choice is valid, but they give different estimates, and the
+   difference need not vanish relative to the standard error. Clustered weights can be more accurate when some items are much more
+   clustered than others. lavaan keeps the person-level weights; Mplus changes them (measured, @sec-cl-mplus).
+4. $\hat\Gamma_C$ has rank at most $J-1$ with $J$ clusters. Nothing in the standard errors or $T_3$
+   inverts it, so both exist for any $J\ge2$. Joint Wald tests of more than $J-1$ restrictions do not.
+5. With few clusters the second trace is biased upward by a known amount, which makes $T_3$ reject too
+   rarely. The bias has a closed-form correction.
+6. A factor $\frac{J}{J-1}\frac{N-1}{N}$ makes one-person clusters reproduce today's $\Gamma$ and standard errors exactly, and today's $T_3$ if
+   the correction in 5 is off.
+7. With several groups, clusters that contain members of more than one group (schools with girls and
+   boys) add cross-group covariance. lavaan 0.7-2 leaves it out.
+
+## Setting {#sec-cl-setting}
+
+Persons $i=1,\dots,N$ fall in clusters $c=1,\dots,J$ of sizes $n_c$, $\sum_cn_c=N$. Clusters are independent;
+persons within a cluster may be dependent in any way. Limits are on $J\to\infty$ with cluster sizes
+bounded. Three assumptions:
+
+1. **The model holds for a randomly drawn person.** $y^*$ is marginally multivariate normal with
+   unit variances and correlations $R(\theta)$. This is a statement about persons pooled over clusters. A
+   normal cluster effect plus a normal person effect satisfies it.
+2. **Cluster size carries no information,** or the target is the person-weighted population. If large
+   clusters differ systematically, $\hat s$ estimates the person-weighted quantities.
+3. **Clusters are the independent units.** Clusters nested in larger dependent units need the larger unit.
+
+This is the aggregated analysis of a multistage sample: one set of parameters, no separation of within
+and between structure.
+
+## Results {#sec-cl-results}
+
+### CL1: what does not change {#sec-cl-1}
+
+$\hat\tau$ and $\hat\rho$ solve sample means of estimating functions, $N^{-1}\sum_ig_i(\hat s)=0$, whose expectation is zero
+for each person under assumption 1, whatever the dependence between persons. So $\hat s$ is
+consistent, and the two-step expansion of @sec-general gives, with the **same** $\psi_i$,
+
+$$\sqrt N(\hat s-\sigma^*)=N^{-1/2}\sum_i\psi_i+o_p(1).$$
+
+That expansion divides by expected derivatives, $A=-E[\partial g_i/\partial\rho]$ and $G_a=E[\partial g_i/\partial a]$.
+Both are averages over persons, so they do not depend on clustering. Production estimates them by the
+outer-product form $\hat I_{\rho\rho}=\sum_{rs}\hat\pi_{rs}u_{rs}^2$ (@sec-normaliser), using the information identity
+$E[g_i^2]=-E[\partial g_i/\partial\rho]$, which is a one-person statement and still holds.
+
+**Trap.** The outer products in the normaliser stay at the person level. Summing the scores by
+cluster there as well replaces $E[g_i^2]$ by $E[(\sum_{i\in c}g_i)^2]/\bar n$, which is not a derivative of
+anything, and shrinks $\psi_\rho$ by about the design effect. Only the outer product that forms $\Gamma$ is
+clustered. `cl-lavaan` shows that lavaan does the same, and `cl-basic` shows what the error costs.
+
+### CL2: the clustered $\Gamma$ {#sec-cl-2}
+
+Write $\Psi_c=\sum_{i\in c}\psi_i$. The $\Psi_c$ are independent with mean zero, so
+
+$$\sqrt N(\hat s-\sigma^*)\to N(0,\Gamma_C),\qquad
+\Gamma_C=\lim\frac1N\sum_cE[\Psi_c\Psi_c'],\qquad
+\boxed{\hat\Gamma_C=\frac{\kappa}{N}\sum_{c=1}^J\hat\Psi_c\hat\Psi_c'}$$
+
+with $\kappa$ a finite-sample factor that tends to 1 (CL3). Splitting the square,
+
+$$\Gamma_C=\Gamma+\lim\frac1N\sum_c\sum_{i\ne i'\in c}E[\psi_i\psi_{i'}'].$$
+
+If the within-cluster covariance of $\psi_k$ is the same for all pairs, with intraclass correlation $\iota_k$,
+
+$$\gamma_{C,kk}=\gamma_{kk}\,[1+(\tilde n-1)\iota_k],\qquad \tilde n=\sum_cn_c^2/N,$$
+
+the usual design effect with the size-weighted mean cluster size. Each statistic has its own $\iota_k$, so
+$\Gamma_C$ is not a multiple of $\Gamma$. $\hat\Gamma_C$ stays on the scale of spec §4.4 ($N$ times a covariance), so
+every formula that takes $\Gamma$ as a covariance takes $\hat\Gamma_C$ unchanged.
+
+### CL3: the finite-sample factor, and one-person clusters {#sec-cl-3}
+
+Because $\sum_c\hat\Psi_c=0$, the outer product has $J-1$ degrees of freedom, and $J/(J-1)$ removes the bias of
+estimating the mean when clusters have equal sizes (with unequal sizes a small bias remains). Today's $e(V)$ is $\operatorname{ACOV}/(N-1)$ with no factor inside
+$\Gamma$ (spec §4.10). At $J=N$ the two must agree if one-person clusters are to give today's results. Three
+candidates:
+
+| | $\kappa$ | one-person clusters | matches |
+|---|---|---|---|
+| K0 | $1$ | today's exactly | no program checked; too small at small $J$ |
+| K1 | $\frac{J}{J-1}\cdot\frac{N-1}{N}$ | today's exactly | Stata's `_robust` convention; Mplus 8.10 at equal weights (@sec-cl-mplus) |
+| K2 | $\frac{J}{J-1}$ | SEs larger by $\sqrt{N/(N-1)}$ | lavaan 0.7-2 |
+
+With K1, $e(V)=\frac{J}{J-1}\,A\big(\sum_cu_cu_c'\big)A'$ for $u_c=\hat\Psi_c/N$, $A=(\Delta'W\Delta)^{-1}\Delta'W$: the form
+Stata uses for `vce(cluster)`. Today's $\operatorname{ACOV}/(N-1)=\frac{N}{N-1}A(\sum_iu_iu_i')A'$ is already Stata's `vce(robust)`
+form. K1 and K2 differ by $1/(2N)$ relative in the SEs, which exceeds the $10^{-5}$ tier, so a comparison with
+lavaan must carry the factor $(N-1)/N$ explicitly.
+
+In $T_3$, $\Gamma\to\kappa\Gamma$ gives $a\to a/\kappa$ and leaves $b$ unchanged.
+
+### CL4: repaired pairs {#sec-cl-4}
+
+$\bar\psi=0$ except at a repaired one-empty-cell pair, where $\bar\psi_\rho\ne0$ at $O(1)$ by construction (spec §4.5.5).
+The uncentred cluster product then contains $\bar\psi_\rho^2\sum_cn_c^2/N=\tilde n\bar\psi_\rho^2$, against $\bar\psi_\rho^2$ today
+(and a cross term $2\bar\psi_\rho\sum_cn_c(\Psi_c-n_c\bar\psi)/N$): the term grows with cluster size although it has nothing to do with clustering. Write instead
+
+$$\hat\Gamma_C=\frac\kappa N\sum_c(\hat\Psi_c-n_c\bar\psi)(\hat\Psi_c-n_c\bar\psi)'+\bar\psi\bar\psi'.$$
+
+It equals CL2's box when $\bar\psi=0$. With one-person clusters and K1 or K0 it equals $\frac{\kappa}{N}\sum\psi_i\psi_i'+(1-\kappa)\bar\psi\bar\psi'$, today's matrix
+since $\kappa=1$. This keeps the decided construction (a) of `@sec-o6` and adds no size-dependent term. Whether
+construction (a) is itself accurate under clustering is not examined here.
+
+### CL5: rank with few clusters {#sec-cl-5}
+
+Let $\bar\psi=0$. The $J$ vectors $\hat\Psi_c$ sum to zero, so
+
+$$\operatorname{rank}\hat\Gamma_C\le\min(p^*,J-1).$$
+
+Ten three-category items have $p^*=65$, so $\hat\Gamma_C$ is singular below 66 clusters, which covers many real
+studies. What that affects:
+
+| Quantity | With $J-1<p^*$ |
+|---|---|
+| $W$ from the person-level $\Gamma$ | unaffected |
+| $W$ from $\operatorname{diag}(\hat\Gamma_C)$ | exists while every diagonal entry is positive, but each weight is the inverse of a variance estimated on $J-1$ degrees of freedom |
+| $\operatorname{ACOV}$, each SE | exists: only $\Delta'W\Delta$ is inverted |
+| $e(V)$ as a matrix | rank at most $\min(q,J-1)$; singular once $q>J-1$ |
+| Wald test of $r$ restrictions | needs $r\le J-1$ |
+| $T_3$, DIFFTEST | exist: only traces are used |
+| Full WLS, $\Gamma^{-1}$ | does not exist (not offered by dwlsmv) |
+
+So singularity is not an error condition for the command. It matters to a user through `test`: Stata drops
+restrictions when $e(V)$ is singular, and the reported degrees of freedom then differ from what was asked.
+
+### CL6: ACOV and the traces with separate weights {#sec-cl-6}
+
+The expansion behind @sec-gate5 holds for any positive definite $W$ and any covariance. With $W$ and $\Gamma_C$ separate,
+
+$$\operatorname{ACOV}=E^{-1}BE^{-1},\quad E=\Delta'W\Delta,\quad B=\Delta'W\Gamma_CW\Delta,\qquad
+M=U\Gamma_C,\quad U=W-W\Delta E^{-1}\Delta'W,$$
+
+$$\operatorname{Tr}(M)=w'\operatorname{diag}(\Gamma_C)-\operatorname{Tr}(E^{-1}B),\qquad
+\operatorname{Tr}(M^2)=w'(\Gamma_C\circ\Gamma_C)w-2\operatorname{Tr}(E^{-1}C)+\operatorname{Tr}((E^{-1}B)^2),$$
+
+with $C=G'WG$, $G=\Gamma_CW\Delta$. These are @sec-gate5-traces' formulas, which used only that $W$ is diagonal.
+**One shortcut fails:** $w'\operatorname{diag}(\Gamma)=p^*$ holds only when $W=\operatorname{diag}(\Gamma)^{-1}$. $T=(N-1)F$ uses the same $W$ as $U$.
+
+**Tell:** a routine handed $\hat\Gamma_C$ alone, which forms $w=1/\operatorname{diag}(\hat\Gamma_C)$ itself, while the estimates came from
+person-level weights. It runs, and returns SEs of a different estimator (`cl-split`).
+
+### CL7: which weights {#sec-cl-7}
+
+Any fixed positive definite $W$ gives a consistent $\hat\theta$ with the sandwich above, so both candidates are valid:
+
+- **WP:** $W=\operatorname{diag}(\hat\Gamma)^{-1}$, person level. The estimates are those of the unclustered fit.
+- **WC:** $W=\operatorname{diag}(\hat\Gamma_C)^{-1}$. The estimates move.
+
+**How much they move.** With $A_W=(\Delta'W\Delta)^{-1}\Delta'W$, $\hat\theta_P-\hat\theta_C=(A_P-A_C)(\hat s-\sigma^*)+o_p(N^{-1/2})$. If the
+design effects differ across statistics, $A_P\ne A_C$ in the limit and the difference is $O_p(N^{-1/2})$, the
+same order as the standard error. It goes to zero, as the Mplus paper says, but it does not go to zero
+*relative to the standard error*. It is zero in two cases: design effects equal across the correlations,
+and a just-identified model. Single-group thresholds never move, since $\hat\tau=s_\tau$. If the model is wrong, the
+two converge to different values.
+
+**Efficiency.** Neither dominates. The optimum is $\Gamma_C^{-1}$, and WC uses its target's diagonal, so WC gains when design effects differ
+strongly: it gives less weight to correlations among the more clustered items. When all correlations have similar design effects there is nothing to
+gain. In finite samples a WC weight is proportional to the inverse of a variance estimated on $J-1$ degrees of freedom, with relative variance about $2/(J-1)$.
+`cl-weights` and the simulation show both cases.
+
+### CL8: few clusters bias the second trace {#sec-cl-8}
+
+$T_3$ uses estimates $t_1=\operatorname{Tr}(U\hat\Gamma_C)$ and $t_2=\operatorname{Tr}((U\hat\Gamma_C)^2)$ of $\mu_1=\operatorname{Tr}(M)$ and $\mu_2=\operatorname{Tr}(M^2)$. Treat cluster totals as
+normal with a common covariance, so that $\nu\hat\Gamma_C$ is Wishart with $\nu=J-1$ degrees of freedom. For a fixed symmetric
+$U$, the Wishart second moments give
+
+$$E[t_1]=\mu_1,\qquad E[t_1^2]=\mu_1^2+\tfrac2\nu\mu_2,\qquad E[t_2]=\mu_2\big(1+\tfrac1\nu\big)+\tfrac1\nu\mu_1^2 .$$
+
+So $t_2$ is too large by the relative amount
+
+$$\frac{E[t_2]}{\mu_2}-1=\frac{1+\mu_1^2/\mu_2}{\nu},\qquad \mu_1^2/\mu_2\le D .$$
+
+It depends on the *degrees of freedom of the model* against the *number of clusters*. With $\mu_1^2/\mu_2=20$ and 30 clusters, $t_2$
+is 72% too large. Then $a=\sqrt{D/t_2}$ is too small, $T_3$ is compressed toward its mean, and the test rejects too
+rarely: good fit looks better than it is, and misfit is missed. The reference to $J$ is what clustering adds; with persons as units
+$\nu\approx N$ and the effect is small unless the model is very large.
+
+**Correction.** From the three moments, $E[t_2-t_1^2/\nu]=\mu_2\frac{(\nu-1)(\nu+2)}{\nu^2}$, so
+
+$$\boxed{\tilde t_2=\max\!\Big\{\frac{\nu^2}{(\nu-1)(\nu+2)}\Big(t_2-\frac{t_1^2}{\nu}\Big),\ \frac{t_1^2}{D}\Big\}}$$
+
+is unbiased before the maximum is taken. The first argument is never negative, because $U\hat\Gamma_C$ has at most $\nu$
+nonzero eigenvalues, all non-negative, so $t_2\ge t_1^2/\nu$. The second is Cauchy–Schwarz for the true matrix, $\mu_2\ge\mu_1^2/D$;
+it keeps $b\ge0$, and when it binds $T_3$ becomes the mean-adjusted $T_1$. As $J\to\infty$, $\tilde t_2/t_2\to1$. With
+one-person clusters $\tilde t_2\ne t_2$ (relative difference about $(1+D)/N$), so **the correction must be tied to `vce(cluster)` and
+does not nest today's $T_3$ exactly**. At $\nu=1$ the first argument is $0/0$; the rule is then the floor.
+
+**Its limits.** The moments assume equal covariances of the cluster totals. With unequal cluster sizes the effective $\nu$ is below $J-1$ and part of the bias
+remains. Taking the maximum also leaves some upward bias when the floor binds often, which happens when the eigenvalues of $M$ are nearly equal.
+
+This removes bias, not noise: $t_1$ still has relative variance $2\mu_2/(\nu\mu_1^2)$, which fattens the tails of
+$T_3$. Which effect wins is an empirical matter (@sec-cl-sim).
+
+**References for single parameters.** With $\nu$ degrees of freedom in the variance, $t_\nu$ in place of $N(0,1)$ for a
+coefficient, and for one restriction $F(1,\nu)$ in place of $\chi^2_1$, is exact for a mean of balanced normal cluster totals and
+approximate here. For $r$ restrictions Hotelling's scaling refers $\frac{\nu-r+1}{r\nu}W$ to $F(r,\nu-r+1)$.
+
+### CL9: the difference test {#sec-cl-9}
+
+@sec-difftest's Steps 1–3 use $e\sim N(0,\Gamma)$ and a shared $W$. Both fits share one Stage 1, one $W$ and one $\hat\Gamma_C$, so
+$P_1=\Delta_1'W\Delta_1$, $V_1=P_1^{-1}\Delta_1'W\hat\Gamma_CW\Delta_1P_1^{-1}$, $\hat h$ and $M_1$ are as before. Under either weighting:
+
+- the weights used in $P_1$ must be the fits' weights, a separate argument (the trap of CL6);
+- $M_1$ has at most $\min(d,J-1)$ nonzero eigenvalues, and only traces are used;
+- CL8's bias applies to $M_1$ with $d$ in place of $D$, so for large $d$ the uncorrected test is expected to reject too rarely. At $d=1$, $t_2=t_1^2$, the correction's floor binds, and $T_{d3}=(T_0-T_1)/t_1$; the reference is then
+  $F(1,\nu)$ rather than a trace correction;
+- check 10's band is a statement about $F$ and the minimizer, so $\varepsilon=(N-G)\,\mathrm{nrtol}$ is unchanged;
+- **a new validation rule:** both fits must have the same cluster variable, and one clustered with one
+  unclustered fit is refused.
+
+### CL10: several groups, and clusters that cross them {#sec-cl-10}
+
+@sec-multigroup-scaling assumes independent groups. Clusters nested in groups (treated and control schools) keep
+that. **Clusters that contain members of several groups do not,** and that is the usual case for sex or
+ethnicity within schools. Both are covered by stacking. For person $i$ in group $g$ let $v_i\in\mathbb R^{D_\bullet}$ hold
+$\sqrt{\kappa_g}\,(\psi_i-\bar\psi_g)/\pi_g$ in group $g$'s positions and zero elsewhere. Then $\sqrt N(\hat s-\sigma^*)=N^{-1/2}\sum_i\kappa_g^{-1/2}v_i+o_p(1)$ and
+
+$$\boxed{\hat\Omega_C=\frac1N\sum_{c=1}^JV_cV_c'+\operatorname{blockdiag}_g\!\Big(\frac{\bar\psi_g\bar\psi_g'}{\pi_g}\Big),\qquad V_c=\sum_{i\in c}v_i,\qquad
+\kappa_g=\frac{J_g}{J_g-1}\cdot\frac{N_g-1}{N_g}}$$
+
+with $J_g$ the clusters that have a member in group $g$. The centring and the last term are CL4's and vanish without a repaired
+pair. The diagonal block is $\hat\Gamma_{C,g}/\pi_g$, group $g$'s own clustered
+$\Gamma$. Its cross block is $\frac{\sqrt{\kappa_g\kappa_h}}{N\pi_g\pi_h}\sum_c\Psi_{cg}\Psi_{ch}'$, zero when clusters are nested.
+
+- **One-person clusters:** $\kappa_g=1$, cross blocks zero, today's $\Omega$ exactly.
+- **One group:** CL2 with K1.
+- $\hat\Omega_C$ is positive semidefinite because the factor is applied to the vectors, not to the blocks.
+- **Rank** (no repaired pair). Join two groups when a cluster contains members of both, and let $\kappa_0$ be the number of connected sets of groups. Within each
+  set the stacked cluster vectors sum to zero, so $\operatorname{rank}\hat\Omega_C\le J-\kappa_0$: $J-G$ when nested, $J-1$ when every group is linked.
+- **The rank is not CL8's $\nu$.** With nested clusters each group's block has its own $\nu_g=J_g-1$, and only the within-group part of $\operatorname{Tr}(M^2)$ is
+  biased. With $M_{gg}=U_{gg}\hat\Omega_{gg}$, apply CL8 to each group's part:
+  $$\tilde t_2=t_2-\sum_g\Big[q_g-\frac{\nu_g^2}{(\nu_g-1)(\nu_g+2)}\Big(q_g-\frac{r_g^2}{\nu_g}\Big)\Big],\quad q_g=\operatorname{Tr}(M_{gg}^2),\ r_g=\operatorname{Tr}(M_{gg}),$$
+  then the floor $t_1^2/D$. The cross-group terms $\operatorname{Tr}(U_{gh}\hat\Omega_hU_{hg}\hat\Omega_g)$ are products of independent unbiased matrices, so they need nothing. It needs $\nu_g\ge2$
+  (`cl-nested`). When every cluster has members of every group in similar shares, $\nu=J-1$ is the analogue of one group. **Partly
+  crossed designs are not derived.**
+- The traces are CL6's with the full $\hat\Omega_C$. **MG4's group-by-group sums do not apply** when clusters cross groups.
+- $T=(N-G)F$, $e(V)=\operatorname{ACOV}/(N-G)$ and the pooled weights stay as decided.
+
+**Direction of the error if cross blocks are dropped.** Shared cluster effects usually make the groups' statistics
+positively correlated, so $\operatorname{Var}(\hat s_1-\hat s_2)$ is overstated. Invariance tests and latent mean differences, which
+are about differences between groups, then lose power. lavaan 0.7-2 drops them without a message (`cl-lavaan-mg`).
+
+### CL14: covariates, and more than two linked groups {#sec-cl-14}
+
+*Added 2026-12-28, after a question from the owner. The number is out of order; the result builds on CL10.*
+
+**(a) A covariate needs no cross block, for any number of covariates.** In the conditional mode (@sec-condx) there is one sample, one statistic vector $s=(\tau,b,\rho)$ and one
+$\psi_i$ per person, whatever that person's $x$. CL1 and CL2 use only that $\sqrt N(\hat s-s_0)=N^{-1/2}\sum_i\psi_i+o_p(1)$, so
+$\hat\Gamma_C=\frac{\kappa}{N}\sum_c\Psi_c\Psi_c'$ with $\Psi_c$ summed over **everyone** in the cluster. The products between members with $x=0$ and $x=1$ are in that sum already. Several
+or continuous covariates lengthen $\psi_i$ (one slope per item and covariate) and change nothing else.
+
+**(b) Covariates and groups give the same answer where both apply.** With binary items and saturated 0/1 covariates, thresholds by group are a linear map of $(\tau,b)$:
+$\tau_g=\tau-\sum_kb_kx_{gk}$. Then $\Gamma_C$ of $(\tau,b)$ equals $A\hat\Omega_CA'$ with CL10's **full** matrix, before the finite-sample factors. It fails when the cross blocks are dropped (`cl-cov`).
+
+**(c) More linked groups.** CL10 holds for any $G$. There is a block for every pair of groups that share a cluster, at most $G(G-1)/2$: 1 for two groups, 6 for four, 28 for eight. They are
+not separate formulas, since one cross-product of the stacked cluster sums gives them all. What grows is the matrix ($G$ times as many statistics) and the demand on the data. Crossing $k$ 0/1
+variables gives $2^k$ groups, each needing enough persons for its own thresholds and correlations, and the rank stays at most $J-1$.
+
+**(d) What a covariate does not replace.** The covariate mode assumes one set of thresholds up to a shift and one residual correlation matrix for all values of $x$. It tests mean differences and direct
+effects on items, not equality of loadings, which needs groups.
+
+**(e) Cluster-level covariates.** A covariate that is constant within clusters (a school's type) needs no other formula, but its slope is estimated from clusters, not persons: ordinary standard errors are about half
+the right size in the check below. With few clusters at one of its values the clustered SE will be unreliable too; that case was not studied.
+
+**Scope.** The shipped mode takes one 0/1 covariate in one group. Several covariates are planned after 1.0.0. A covariate together with `group()` would need CL10's cross blocks for linked groups, for the slopes as well.
+
+*Simulation* (E-133, 1,200 samples each, bound 11% fixed before the full run). Mean SE over the actual standard deviation:
+
+| Case | Clustered, full | Wrong version |
+|---|---|---|
+| Four covariates, 60 clusters of 20: slopes of two 0/1 covariates mixed within clusters | .99, .99 | .99, .82 (ordinary) |
+| the same: a continuous covariate, partly between clusters | .97 | .73 (ordinary) |
+| the same: a cluster-level 0/1 covariate | 1.01 | .51 (ordinary) |
+| Four linked groups, 40 clusters of 40: threshold differences, all six pairs | .98–1.00 | 1.50–1.53 (cross blocks dropped) |
+| the same: the difference in differences | .99 | 1.51 (cross blocks dropped) |
+
+For the four groups, $T_3$ (36 df) rejects 2.0% uncorrected and 5.8% with CL8's correction at $\nu=J-1$. Every cluster had equal numbers from all four groups; uneven mixes remain underived (CL10).
+
+### CL15: unequal clusters {#sec-cl-15}
+
+*Added 2026-12-28. CL8 assumes that all cluster totals have the same covariance. Large clusters have larger totals, so with unequal sizes a few of them carry
+most of the information and $J-1$ overstates the degrees of freedom.*
+
+**Setup.** Let cluster $c$'s total be $\Psi_c=\sqrt{h_c}\,z_c$ with $z_c$ independent, mean 0, covariance $\Sigma_0$, and let $K=E[(z'Uz)^2]-\mu_1^2-2\mu_2$ be the excess kurtosis of the form
+$z'Uz$ (0 if normal), with $\mu_1,\mu_2$ the traces for $\Sigma_0$. The estimates centre: $\sum_c\Psi_c=0$ holds in the sample, which amounts to $\tilde\Psi=C z$ with $C=(I-p\mathbf 1')\operatorname{diag}(\sqrt h)$ and
+$p_c=n_c/N$. Put $B=C'C$, $b_1=\operatorname{Tr}B$, $b_2=\operatorname{Tr}B^2$, $v_c=(CC')_{cc}$, $G=\tilde\Psi U\tilde\Psi'$, and $Q=\sum_cG_{cc}^2$. Counting the pairings of the independent $z$'s gives, without normality,
+
+$$\begin{aligned}
+E[t_1]&=b_1\mu_1, & E[t_1^2]&=b_1^2\mu_1^2+2b_2\mu_2+K\textstyle\sum_aB_{aa}^2,\\
+E[t_2]&=(b_1^2+b_2)\mu_2+b_2\mu_1^2+K\textstyle\sum_aB_{aa}^2, & E[Q]&=\textstyle\sum_cv_c^2(\mu_1^2+2\mu_2)+K\sum_{c,a}C_{ca}^4 .
+\end{aligned}$$
+
+**(B) Effective degrees of freedom.** With $K=0$ these are CL8's moments with
+
+$$\boxed{\nu=\frac{b_1^2}{b_2}=\frac{(\operatorname{Tr}B)^2}{\operatorname{Tr}(B^2)}}$$
+
+in place of $J-1$, and $\nu=J-1$ exactly when sizes are equal. So CL8's formula stays and only $\nu$ changes.
+
+**(C) Three moments.** The three equations for $t_1^2$, $t_2$ and $Q$ are linear in $(\mu_1^2,\mu_2,K)$. Their solution for $\mu_2$ is unbiased **without assuming normal totals**. With equal clusters it is the known
+estimator of $\operatorname{Tr}(\Sigma^2)$ under non-normality (Himeno and Yamada, 2014).
+
+**The weights $h_c$.** If members of a cluster correlate alike, $h_c\propto n_c\{1+(n_c-1)r\}$. No new input is needed: summing over clusters, the design effect of the traces is $t_1^C/(\kappa\,t_1^P)=1+r\sum_cn_c(n_c-1)/N$, with $t_1^P$ the
+person-level trace. Solve for $r$ and clamp it to $[0,1]$. Each test has its own $r$, since $U$ differs. With several groups that share no cluster, all of this is applied to each group's own block, as in CL10.
+
+**What is approximate:** one $r$ for all directions, $h_c$ estimated and then treated as known, and the floor $t_1^2/D$. Half the clusters of 5 and half of 35 persons, with $r=.05$: $\nu=16$ for 30 clusters. One in five of 60 and the rest of 10: $\nu=9$.
+
+### CL16: a reference for the difference test {#sec-cl-16}
+
+CL8 corrects bias. The noise in $t_1$ remains, and it matters most when a few directions dominate. Under the null $T$ is close to $\mu_1\chi^2_e/e$ with $e=\mu_1^2/\mu_2$, and $t_1$ is close to $\mu_1\chi^2_f/f$ with $f$ matching its variance, $2\mu_2/\nu$
+in one group and $2\sum_gq_g/\nu_g$ over separate groups. Treating the two as independent,
+
+$$\boxed{\frac{T}{t_1}\ \dot\sim\ F(e,f),\qquad e=\frac{t_1^2}{\tilde t_2},\qquad f=\frac{t_1^2}{\sum_g\tilde q_g/\nu_g}\ (=e\,\nu\text{ in one group})}$$
+
+which is the second-order Rao–Scott reference that survey tabulations use. At $d=1$, $e=1$ and it is $F(1,\nu)$, the reference CL9 already recommends, so one rule covers every $d$. It does not replace $T_3$ as the test of
+fit: the spec fixes that. Whether CL15 or CL16 is worth using is an empirical question.
+
+**What the simulation showed** (E-133: 50 cells, 4,000 samples each, criteria set before the run). No candidate met both criteria everywhere.
+
+- **Test of fit:** CL8 with $\nu=J-1$ rejects true models 1.3–8.5% of the time and stays within 5 points of the oracle's power; it misses the 2.5–7.5% band in 6 of 38 cells. Uncorrected: 0.1–3.0%, 36 misses. **CL15's (B) and (C) are worse** (up to 28% and 31%),
+  although their traces are less biased: CL8's leftover bias offsets other errors that make the test liberal. So CL8's form stays, partly by cancellation.
+- **Difference tests with 9 to 45 df:** the $F$ reference is the best form but misses in 19 of 76 cases with $\nu=J-1$ and 32 with the effective $\nu$.
+- **The effective $\nu$ is useful elsewhere.** Every difference test with an $F$ reference was in the band when it was at least 20 (cutoff chosen after seeing). Intervals from $t_\nu$ with the coefficient's own $\nu$ cover 92–96%, against
+  86–96% with $J-G$ (follow-up, planned after seeing).
+
+### CL17: the scale is too small, and a jackknife that corrects it {#sec-cl-17}
+
+*Added 2026-12-29. CL8 and CL15 correct $t_2$ and take $t_1$ as unbiased. With few clusters it is not: @sec-cl-16's simulation had $t_1$ at .63–.98 of its true value for difference tests with 10 to 25 clusters per group, and the false rejections
+followed it.*
+
+**Why.** $\Psi_c$ is evaluated at $\hat s$, which was estimated with cluster $c$ in the sample. Let $g_c(s)$ be cluster $c$'s sum of estimating functions, so $\sum_cg_c(\hat s)=0$, and $A_c=-\partial g_c/\partial s'$. Removing cluster $c$ gives
+
+$$\hat s_{(c)}-\hat s\approx-\Big(\sum_{d\ne c}A_d\Big)^{-1}g_c(\hat s)=-(I-A^{-1}A_c)^{-1}\,\frac{\Psi_c}{N},\qquad A=\sum_dA_d .$$
+
+$H_c=A^{-1}A_c$ is the cluster's leverage: the share of the estimate that the cluster itself determines. $\Psi_c$ understates how far the cluster lies from the *others* by the factor $I-H_c$.
+
+- **Thresholds.** The cumulative proportions are means, $H_c=(n_c/N)I$, and the identity is exact: $\hat q_{(c)}-\hat q=-\Psi^q_c/(N-n_c)$.
+- **Correlations.** $H_c$ is not $n_c/N$. $\hat\rho$ is computed at the estimated thresholds, and with a large cluster effect a cluster's own table can be far more or less informative than its size. Dividing by $1-n_c/N$ therefore repairs only part of the bias.
+
+**The correction.** Use the deleted estimates themselves. In group $g$, with $J_g$ clusters and $\bar s_{(\cdot)}$ the mean of the $\hat s_{(c)}$,
+
+$$\boxed{\hat\Gamma_{J}=N_g\,\frac{J_g-1}{J_g}\sum_{c}(\hat s_{(c)}-\bar s_{(\cdot)})(\hat s_{(c)}-\bar s_{(\cdot)})'}$$
+
+in place of $\hat\Gamma_C$ (with K1), everywhere: standard errors, $t_1$, $t_2$ and the tests. In CL10's stack, group $g$'s rows are $\sqrt{N_g(J_g-1)/J_g}\,(\hat s_{(c)}-\bar s_{(\cdot)})/\sqrt{\pi_g}$.
+
+- **Only Stage 1 is repeated**, from the pair tables minus one cluster's, starting at $\hat\rho$. The model is not refitted: with $U$ from the sample and the true $\Gamma$, $t_1$ is within 2% of its target in all eight cells looked at, so nearly all the bias is in $\hat\Gamma_C$.
+- **Direction.** For a symmetric function of independent clusters the jackknife variance is biased upward for the variance at $J-1$ clusters (Efron and Stein, 1981). So it errs toward too large where $\hat\Gamma_C$ errs toward too small. This is exact for independent, identically distributed clusters and unequal sizes drawn at random; it is a guide otherwise.
+- **Many clusters:** $H_c\to0$ and $\hat\Gamma_J/\hat\Gamma_C\to1$. With one-person clusters it is **not** exactly today's $\Gamma$ (the difference is of order $1/N$), so it belongs to `vce(cluster)` only, as CL8 does.
+- **Rank** is still at most $J_g-1$ per group.
+- **Repaired pairs** (CL4). The deletions are centred, so a repaired pair's $\bar\psi\bar\psi'$ is not in them. The owner chose to add it, as in $\hat\Gamma_C$ (2026-12-30). Not simulated; zero without such a pair.
+- **It can fail** where $\hat\Gamma_C$ does not: when only one cluster uses a category, its deletion leaves a threshold undefined. A build needs a rule for that.
+- **Clusters that span groups** need the deletion in all groups at once, one stacked row per cluster. Not studied.
+
+A quick version divides $\Psi_c$ by $1-n_c/N$ and uses the factor $(J-1)/J$, which needs no refits. With equal clusters it is $\hat\Gamma_C$ with K1, up to $(N-1)/N$, so it cannot help there.
+
+**Pilot** (E-133, 14 cells, rule set before the run). It **failed its preset rule**: the $F$ reference with $\hat\Gamma_J$ and the effective $\nu$ rejected true models 3.1–7.2% of the time in all 24 cases with many df (now 3.4–12.2%, 12 of
+them outside 2.5–7.5%), but its power was up to 12.8 points below the oracle's, against a limit of 5. At equal false-rejection rates its power equals today's (chosen after seeing). $\hat\Gamma_J$ is **not** for the test of fit: $T_3$ with it rejects true models 0–3.8% of the time.
+
+**Full run** (E-133, 59 cells, 4,000 samples each, rule set before the run; metric, partial, scalar, strict, one loading, CFA against ESEM). The same
+version **missed the rule on false rejections and met the one on power**. It rejected true restrictions 1.5–5.1% of the time (now 4.1–15.8%): 13 of 167 cases below 2.5%, all with an effective $\nu$
+below 17, none above 7.5%. At equal false-rejection rates its power is at most 3.7 points below today's $F$ (limit 5). So its fault is caution. $T_3$ with $\hat\Gamma_J$ and the effective $\nu$
+stayed in the band here (2.6–7.4%) but not in the pilot (up to 9.2%). Intervals with the jackknife SE and $t$ on the effective $\nu$ cover 94.4–97.3%, against 85.6–95.5% with today's SE and $J_g-1$.
+**Decided 2026-12-30:** see @sec-cl-open.
+
+**When it is needed** (E-133; both simulations split again, cutoffs looked at after seeing the results). With $\hat\Gamma_C$, $F$ with $J_g-1$ and $t$ on the effective $\nu$ stayed in their bands in every case where
+CL15's $\nu$ at $r=1$, which depends on the cluster sizes only, was above 20. With 20 to 30 *actual* clusters of very unequal sizes they did not. **The owner chose that switch on 2026-12-30:** the jackknife below 20, counted as $\nu+1$.
+
+### CL18: parameters and restrictions that draw on several groups {#sec-cl-18}
+
+Let the groups share no cluster. With $E=\Delta'W\Delta$ and $\hat\Omega$ block diagonal, a parameter's variance is a sum over groups, $\hat v=\sum_g\hat v_g$ with $\hat v_g=(E^{-1})_k(\Delta'W)_g\hat\Omega_g(W\Delta)_g(E^{-1})_k'$. The parts are
+independent. Taking $\hat v_g\sim v_g\chi^2_{\nu_g}/\nu_g$ and matching the variance of the sum to that of $v\chi^2_\nu/\nu$ gives Satterthwaite's rule,
+
+$$\boxed{\nu=\frac{(\sum_gv_g)^2}{\sum_gv_g^2/\nu_g}}$$
+
+It lies between the smallest $\nu_g$ and $\sum_g\nu_g$. A group with $v_g=0$ is left out.
+
+The difference test needs the same split of $M_1$. With $P_1=\Delta_1'W\Delta_1$ and $\Delta_0=\Delta_1\hat h$,
+
+$$U_0-U_1=W\Delta_1E_1\Delta_1'W,\qquad E_1=P_1^{-1}-\hat h(\hat h'P_1\hat h)^{-1}\hat h',$$
+
+so $t_1=\sum_gr_g$ with $r_g=\operatorname{Tr}(E_1A_g)$, $A_g=(W\Delta_1)_g'\hat\Omega_g(W\Delta_1)_g$, and $q_g=\operatorname{Tr}((E_1A_g)^2)$ is group $g$'s own term of $t_2$.
+
+**What the simulation showed** (E-133, 15 cells, 2,000 samples each, rule set before the run). With two groups, intervals for loadings held equal and for group 2's factor SD and response scale cover 93.3–97.5%: the combined $\nu$ works.
+**The preset rule was missed by rotated ESEM parameters:** 13 primary loadings and 3 factor correlations fall below 92.5% (lowest 89.9%). Without any clustering the same model covers 89.2–90.3% there, because the rotated estimates are biased
+(@sec-cl-esem). So clustering adds no loss of its own (read this way after seeing the result). Paths and loadings outside the block are covered 92.8–95.9%.
+
+### CL11: the baseline and the fit indices {#sec-cl-11}
+
+**Baseline.** FI2's $\operatorname{Tr}(M_B)=D_B$ used $W=\operatorname{diag}(\Gamma)^{-1}$. With WP it fails, and
+
+$$\operatorname{Tr}(M_B)=\sum_kw_k\,\omega_{C,kk},\qquad \operatorname{Tr}(M_B^2)=\sum_{k,l}w_kw_l\,\omega_{C,kl}^2,$$
+
+sums over all correlation coordinates of all groups. $T_B$ is unchanged. **CL8's bias affects $\operatorname{Tr}(M_B^2)$ too**, and more strongly because $D_B>D$:
+if the model's trace is corrected, the baseline's must be, or CFI and TLI are distorted through $a/a_B$. The baseline still needs Stage 1 only.
+
+**The scaled indices change meaning.** FI1 notes that $(T_3-D)/n\to aF_0$. Under WP, $F_0$ does not depend on clustering, but
+$a=\sqrt{D/\operatorname{Tr}(M^2)}$ falls as the design effects rise. Exactly, $T_3-D=a\,(T-\operatorname{Tr}(M))$. So **the same misfit gives a
+smaller scaled RMSEA in clustered data.** The scaled CFI is $1-\frac{a\,(T-\operatorname{Tr}(M))}{a_B\,(T_B-\operatorname{Tr}(M_B))}$ and moves with
+$a/a_B$, which can go either way; in `cl-indices` it falls, so the two indices move in opposite directions (RMSEA better, CFI
+worse) with no change in misfit. This is a property of the scaled family, not an error, but it makes cutoffs harder to compare with
+those of unclustered studies. The version without $a$, $\big(T-\operatorname{Tr}(M)\big)/(nD)\to F_0/D$, is free of it; it is family R1, which
+@sec-fit-indices defers.
+
+### CL12: `efa()` blocks, from a pure EFA to full ESEM {#sec-cl-12}
+
+**Claim.** For every model class whose rotated inference is derived in the main file, the clustered covariance is the same formula with
+$\hat\Gamma_C$ in the middle and the weights $W$ unchanged:
+$$V^*_C=J\,\mathrm{ACOV}_{u,C}\,J',\qquad \mathrm{ACOV}_{u,C}=(\Delta_u'W\Delta_u)^{-1}\Delta_u'W\hat\Gamma_CW\Delta_u(\Delta_u'W\Delta_u)^{-1}.$$
+This covers a pure EFA (@sec-rot-se), one exogenous block with outside factors (ES5), several exogenous blocks (ES-MB3) and
+predicted blocks (ES-MB6), each on the domain stated there.
+
+*Proof.* In all four results $J=(I-G_T(RG_T)^{-1}R)G_u$. $G_u$ and $G_T$ are derivatives of the rotation map at the estimate, and $R$ is the derivative of the
+criterion's stationarity condition there. They are functions of $\hat\theta_u$, the rotation $\hat T$, the criterion and the model, and of nothing else: no $\Gamma$ and
+no $W$. The delta method needs only that $\hat\theta_u$ is asymptotically normal with some covariance; CL6 supplies $\mathrm{ACOV}_{u,C}$ for clustered data. $\square$
+
+Consequences:
+
+- **The bordered form** $V\Delta^{*\prime}W\Gamma W\Delta^*V$ takes $\hat\Gamma_C$ in the inner place only (RS3(i) and its extensions hold for any $\Gamma$). Production
+  forms $J\,e(V)\,J'$ from the covariance it receives, so the clustered $e(V)$ is all it needs.
+- **Standardized estimates** ($J_{\mathrm{std}}=J_gJ$; ES-MB6(e) for a predicted block) follow in the same way, since $J_g$ also depends on the estimates only.
+- **Under WP** the unrotated estimates, the chosen rotation, and the order and signs of the factors are those of the unclustered fit. Under WC they move.
+- **$T_3$ and the fit indices** do not depend on the rotation, for any $W$ and $\Gamma$ (ES7).
+- **Rank.** $V^*_C$ has rank at most $\min(n_u,J-1)$, and ESEM has many parameters: a joint test of a whole block's loadings soon needs more clusters than there are.
+- **What clustering does not repair.** Cross-loadings near zero are badly covered under geomin without any clustering (release A's units A3 and A6). The clustered
+  formula inherits that; see @sec-cl-esem.
+
+Several groups with `efa()` are not covered here.
+
+### CL13: degenerate cluster counts {#sec-cl-13}
+
+- **One cluster:** $\hat\Psi_1=\sum_i\hat\psi_i=0$, so $\hat\Gamma_C=0$ and $\kappa=\infty$. No information about between-cluster variation. Must be
+  refused, as lavaan does.
+- **A group with one cluster:** the same, for that group's block. Must be refused.
+- **Two clusters:** $\hat\Psi_2=-\hat\Psi_1$, rank 1. Every quantity exists; CL8's correction reduces to its floor ($\nu=1$).
+- **One-person clusters:** all of them gives today's $\Gamma$ and standard errors (CL3). A mixture needs no special handling.
+- **Missing cluster id:** the person leaves the sample before Stage 1, or $N$ and the weights would not match.
+- **A diagonal entry of zero** in $\hat\Gamma_C$ (each cluster total zero for one statistic) is possible only by coincidence. Under
+  WP it gives a zero contribution; under WC it is a division by zero.
+
+## Verification {#sec-cl-verify}
+
+```{r cl-setup}
+cl_dir <- file.path("..", "..", "docs", "notes", "cluster-se"); source(file.path(cl_dir, "cl_functions.R"))
+cl_n <- 0L
+cl_check <- function(what, ok) {
+  if (!isTRUE(ok)) stop("FAILED: ", what); cl_n <<- cl_n + 1L; cat("ok  ", what, "\n", sep = "")
+}
+cl_rel <- function(x, y) max(abs(x - y)) / max(abs(y))
+cl_U <- function(w, D) { W <- diag(w); W - W %*% D %*% solve(t(D) %*% W %*% D) %*% t(D) %*% W }
+cl_tr <- function(A) sum(diag(A))
+set.seed(20261230)
+cl_nc <- rpois(40, 14) + 1
+cl_d <- cl_data(cl_nc, rep(.7, 6), c(-.6, .5), .3, .1); cl_s <- cl_stage1(cl_d$Y, 3)
+cl_G <- cl_gamma(cl_s$psi); cl_Gc <- cl_gammacl(cl_s$psi, cl_d$id); cl_ir <- cl_s$nt + seq_along(cl_s$rho)
+c(N = cl_s$N, J = length(cl_nc), statistics = length(cl_s$s))
+```
+
+### Stage 1, $\hat\Gamma_C$, the factor and the rank
+
+```{r cl-basic}
+N <- cl_s$N; J <- length(cl_nc); psi <- cl_s$psi; id <- cl_d$id
+cl_check("psi has mean zero (no repaired pair here)", max(abs(colMeans(psi))) < 1e-9)
+# CL2: the split into person-level Gamma and within-cluster cross products, formed pair by pair for one entry
+k <- cl_ir[3]; l <- 2; cross <- 0
+for (c in unique(id)) { v <- which(id == c); O <- outer(psi[v, k], psi[v, l]); cross <- cross + sum(O) - sum(diag(O)) }
+raw <- cl_gammacl(psi, id, "none")
+cl_check("CL2: Gamma_C = Gamma + within-cluster cross products", abs(raw[k, l] - cl_G[k, l] - cross / N) < 1e-10)
+cl_check("CL2: clustering changes the diagonal (not a vacuous case)", max(diag(raw) / diag(cl_G)) > 1.5)
+# CL3
+cl_check("CL3: one-person clusters give today's Gamma", cl_rel(cl_gammacl(psi, seq_len(N)), cl_G) < 1e-13)
+cl_check("CL3 control: with J/(J-1) alone they do not", cl_rel(cl_gammacl(psi, seq_len(N), "lavaan"), cl_G) > .5 / N)
+# CL4: an artificial nonzero mean in one correlation entry
+p4 <- psi; p4[, k] <- p4[, k] + .4; nt <- sum(cl_nc^2) / N
+cl_check("CL4: with a nonzero mean, one-person clusters still give today's Gamma",
+         cl_rel(cl_gammacl(p4, seq_len(N)), cl_gamma(p4)) < 1e-13)
+cl_check("CL4: the mean adds .4^2 once", abs(cl_gammacl(p4, id)[k, k] - cl_Gc[k, k] - .16) < 1e-9)
+un <- crossprod(rowsum(p4, id)) / N; cr <- 2 * .4 * sum(cl_nc * rowsum(psi[, k], id)) / N
+cl_check("CL4 control: the uncentred product adds it n-tilde times",
+         abs(un[k, k] - raw[k, k] - cr - .16 * nt) < 1e-9 && nt > 10)
+# CL5
+few <- (id - 1) %% 9 + 1; Gf <- cl_gammacl(psi, few)
+cl_check("CL5: rank J - 1 with 9 clusters and 27 statistics", qr(Gf, tol = 1e-9)$rank == 8 && ncol(Gf) == 27)
+# CL1: the person-level normaliser. Clustering the scores in it as well shrinks psi_rho.
+g <- cl_s$u[cbind(cl_d$Y[, cl_s$pairs[3, 1]] + 3 * (cl_d$Y[, cl_s$pairs[3, 2]] - 1), 3)]
+cl_check("CL1: person-level outer product is the information used", abs(mean(g^2) - cl_s$Irr[3]) < 1e-12)
+c(design_effect_of_the_score = sum(rowsum(g, id)^2) / N / cl_s$Irr[3])
+```
+
+The last figure is the factor by which $\psi_\rho$ would be too small for that pair if the normaliser were
+clustered too.
+
+### Against lavaan 0.7-2, one group
+
+lavaan added this case in 0.7-1 (issue 254, closed June 2026). Read from the installed 0.7-2 code: `muthen1984()` sums the scores
+by cluster in the meat only, `lav_samp_from_data()` multiplies by $J/(J-1)$ within each group, and the DWLS weights
+stay at the person level (WP with K2).
+
+```{r cl-lavaan}
+library(lavaan)
+dat <- as.data.frame(cl_d$Y); names(dat) <- paste0("y", 1:6); dat$cl <- id
+mod <- paste("f =~", paste0("y", 1:6, collapse = " + "))
+fit <- cfa(mod, dat, ordered = paste0("y", 1:6), estimator = "WLSMV", std.lv = TRUE, cluster = "cl")
+kap <- N / (N - 1)                                   # K1 to K2
+cl_check("lavaan's Gamma is ours times N/(N-1)", max(abs(cl_Gc * kap - lavInspect(fit, "gamma"))) < 1e-6)
+cl_check("lavaan's weights are person level", max(abs(diag(lavInspect(fit, "wls.v")) * diag(cl_G) - 1)) < 1e-6)
+cl_check("control: they are not 1/diag of the clustered Gamma",
+         max(abs(diag(lavInspect(fit, "wls.v")) * diag(cl_Gc) - 1)) > .2)
+w <- 1 / diag(cl_G)[cl_ir]; f1 <- cl_fit1f(cl_s$rho, w, cl_s$pairs, 6); g1 <- cl_Gc[cl_ir, cl_ir]
+t1 <- cl_traces(f1$Delta, w, g1); D <- 15 - 6; T <- (N - 1) * f1$F
+se <- c(sqrt(diag(t1$acov) / (N - 1)), sqrt(diag(cl_Gc)[1:12] / (N - 1)))
+cl_check("loadings agree", max(abs(f1$lam - coef(fit)[1:6])) < 1e-5)
+cl_check("SEs agree after the factor", max(abs(se * sqrt(kap) / sqrt(diag(vcov(fit))) - 1)) < 1e-5)
+T3 <- cl_T3(T, D, t1$t1 * kap, t1$t2 * kap^2)
+cl_check("T3 agrees with scaled.shifted after the factor", abs(T3[["T3"]] / fit@test$scaled.shifted$stat - 1) < 1e-5)
+c(T3 = T3[["T3"]], lavaan = fit@test$scaled.shifted$stat)
+```
+
+### Separate weights, traces and the baseline
+
+```{r cl-split}
+U <- cl_U(w, f1$Delta); M <- U %*% g1
+cl_check("CL6: trace formulas equal the explicit U Gamma_C",
+         abs(t1$t1 / cl_tr(M) - 1) < 1e-10 && abs(t1$t2 / sum(M * t(M)) - 1) < 1e-10)
+wrong <- cl_traces(f1$Delta, 1 / diag(g1), g1)
+cl_check("CL6 control: weights rebuilt from Gamma_C change the SEs by over 1%",
+         max(abs(sqrt(diag(wrong$acov) / diag(t1$acov)) - 1)) > .01)
+cl_check("CL6: w'diag(Gamma_C) is not p*", abs(sum(w * diag(g1)) - 15) > 1)
+cl_check("CL6: cond. of one-person clusters gives today's traces",
+         abs(cl_traces(f1$Delta, w, cl_gammacl(psi, seq_len(N))[cl_ir, cl_ir])$t2 /
+             cl_traces(f1$Delta, w, cl_G[cl_ir, cl_ir])$t2 - 1) < 1e-12)
+# CL11 baseline: thresholds free, correlations fixed at 0
+Gall <- cl_Gc; wall <- 1 / diag(cl_G); DB <- rbind(diag(12), matrix(0, 15, 12)); MB <- cl_U(wall, DB) %*% Gall
+cl_check("CL11: baseline traces in closed form",
+         abs(sum(w * diag(g1)) / cl_tr(MB) - 1) < 1e-10 && abs(drop(w %*% g1^2 %*% w) / sum(MB * t(MB)) - 1) < 1e-10)
+```
+
+### CL7 in the limit
+
+One very large sample stands in for the population: 5,000 clusters of 20, first with equal residual ICCs, then with ICCs that
+differ by item. The third population was added after an independent review found one where WC wins.
+
+```{r cl-weights}
+set.seed(20261231)
+Aw <- function(w, D) solve(t(D) %*% (w * D)) %*% t(w * D)
+lim <- function(ice, lam0 = rep(c(.5, .7, .9), 2), icf = .3, n = 20) {
+big <- cl_data(rep(n, 5000), lam0, c(-.6, .5), icf, ice); sb <- cl_stage1(big$Y, 3)
+ib <- sb$nt + seq_along(sb$rho); GP <- cl_gamma(sb$psi)[ib, ib]; GC <- cl_gammacl(sb$psi, big$id)[ib, ib]
+D0 <- cl_fit1f(lam0[sb$pairs[, 1]] * lam0[sb$pairs[, 2]], rep(1, 15), sb$pairs, 6)$Delta
+AP <- Aw(1 / diag(GP), D0); AC <- Aw(1 / diag(GC), D0); AO <- solve(t(D0) %*% solve(GC, D0)) %*% t(solve(GC, D0))
+sdv <- function(A) sqrt(diag(A %*% GC %*% t(A)))
+tab <- data.frame(loading = lam0, SE_WC_over_WP = sdv(AC) / sdv(AP), SE_optimal_over_WP = sdv(AO) / sdv(AP),
+                  SD_of_difference_over_SE = sdv(AP - AC) / sdv(AP))
+list(tab = tab, de = diag(GC) / diag(GP), GP = GP, GC = GC, D0 = D0, sb = sb)
+}
+same <- lim(.1); uneven <- lim(c(0, .4, .1, .4, 0, .1)); GP <- same$GP; GC <- same$GC; D0 <- same$D0
+null <- cl_gammacl(same$sb$psi, sample(rep(1:5000, 20)))[ib0 <- same$sb$nt + 1:15, ib0]   # same data, clusters scrambled: sampling noise only
+nz <- max(sqrt(diag((Aw(1 / diag(GP), D0) - Aw(1 / diag(null), D0)) %*% GC %*% t(Aw(1 / diag(GP), D0) - Aw(1 / diag(null), D0)))) /
+          sqrt(diag(Aw(1 / diag(GP), D0) %*% GC %*% t(Aw(1 / diag(GP), D0)))))
+cl_check("CL7: with uneven ICCs the difference is over 10 times what sampling noise gives", max(uneven$tab[[4]]) > 10 * nz)
+strong <- lim(c(0, 0, 0, .4, .4, .4), rep(.5, 6), .05, 30)
+cl_check("CL7: WC can be more accurate: over 5% smaller SEs on the clustered items", max(strong$tab[4:6, 2]) < .95)
+cl_check("CL7: a constant design effect leaves the estimator unchanged", cl_rel(Aw(1 / diag(GP), D0), Aw(1 / (3 * diag(GP)), D0)) < 1e-10)
+cl_check("CL2: design effects differ across the correlations", diff(range(same$de)) > .1)
+cat("equal residual ICCs (.1); design effects", round(range(same$de), 2), "\n"); print(round(same$tab, 3))
+cat("residual ICCs 0, .4, .1, .4, 0, .1; design effects", round(range(uneven$de), 2), "\n"); print(round(uneven$tab, 3))
+cat("loadings .5, factor ICC .05, residual ICCs 0 and .4, clusters of 30; design effects", round(range(strong$de), 2), "\n"); print(round(strong$tab, 3))
+cat("largest difference over SE from sampling noise alone:", signif(nz, 2), "\n")
+```
+
+### CL8: the Wishart moments and the correction
+
+```{r cl-wishart}
+set.seed(20270101)
+g0 <- GC; D <- 9; w0 <- 1 / diag(GP); U0 <- cl_U(w0, D0); M0 <- U0 %*% g0; m1 <- cl_tr(M0); m2 <- sum(M0 * t(M0)); L <- chol(g0)
+sim <- function(nu, R = 20000) t(replicate(R, { X <- matrix(rnorm(nu * 15), nu) %*% L; A <- X %*% U0 %*% t(X) / nu
+  c(cl_tr(A), sum(A * A)) }))
+for (nu in c(5, 19)) {
+  z <- sim(nu); un <- cl_t2unb(z[, 1], z[, 2], nu)
+  zs <- function(x, m) (mean(x) - m) / (sd(x) / sqrt(length(x)))
+  cat(sprintf("nu = %d: E[t2]/mu2 = %.3f, formula %.3f; corrected %.3f\n", nu, mean(z[, 2]) / m2, 1 + (1 + m1^2 / m2) / nu, mean(un) / m2))
+  cl_check(paste("CL8: three moments and the correction within 4 MC SE, nu =", nu),
+    max(abs(c(zs(z[, 1], m1), zs(z[, 1]^2, m1^2 + 2 * m2 / nu), zs(z[, 2], m2 * (1 + 1 / nu) + m1^2 / nu), zs(un, m2)))) < 4)
+  cl_check(paste("CL8 control: the uncorrected trace fails the same check, nu =", nu), abs(zs(z[, 2], m2)) > 20)
+  cl_check(paste("CL8: cl_t2adj is the larger of the unbiased form and t1^2 / D, and the floor binds in some draws, nu =", nu), {
+    a <- mapply(cl_t2adj, z[, 1], z[, 2], nu, D); fl <- a > un * (1 + 1e-12); any(fl) && !all(fl) && max(abs(a[fl] * D / z[fl, 1]^2 - 1)) < 1e-12 && max(abs(a[!fl] / un[!fl] - 1)) < 1e-12 })
+  cl_check(paste("CL8: the unbiased form is never negative, nu =", nu), min(un) > -1e-10)
+}
+```
+
+```{r cl-nested}
+# CL10: two groups with nested clusters, 5 and 100 of them, loadings equal across groups; Wishart blocks.
+set.seed(20270106); pg <- c(.3, .7); nug <- c(5, 100) - 1; bl <- list(1:15, 16:30); D2 <- 30 - 6
+Om0 <- rbind(cbind(g0 / pg[1], matrix(0, 15, 15)), cbind(matrix(0, 15, 15), g0 / pg[2])); w2 <- c(pg[1] * w0, pg[2] * w0)
+U2 <- cl_U(w2, rbind(D0, D0)); tru <- { M <- U2 %*% Om0; sum(M * t(M)) }
+z <- t(replicate(4000, { O <- matrix(0, 30, 30)
+  for (g in 1:2) { X <- matrix(rnorm(nug[g] * 15), nug[g]) %*% L / sqrt(nug[g] * pg[g]); O[bl[[g]], bl[[g]]] <- crossprod(X) }
+  M <- U2 %*% O; t1 <- cl_tr(M); t2 <- sum(M * t(M)); c(t2, cl_t2unb(t1, t2, sum(nug)), cl_t2unb_nested(U2, O, bl, nug)) }))
+zz <- (colMeans(z) - tru) / (apply(z, 2, sd) / sqrt(nrow(z)))
+cl_check("CL10: the groupwise correction is unbiased for nested clusters (within 4 MC SE)", abs(zz[3]) < 4)
+cl_check("CL10 control: the pooled correction with nu = J - G is not", zz[2] > 20)
+round(c(uncorrected = mean(z[, 1]), pooled_nu = mean(z[, 2]), groupwise = mean(z[, 3])) / tru, 3)
+```
+
+### CL9: the difference test
+
+```{r cl-difftest}
+H <- rbind(c(1, 0, 0, 0, 0), diag(5)); fr <- cl_fit1f(cl_s$rho, w, cl_s$pairs, 6, H)
+Hq <- matrix(1, 6, 1); fe <- cl_fit1f(cl_s$rho, w, cl_s$pairs, 6, Hq)
+dd <- cl_diff(f1$Delta, fe$Delta, w, g1, (N - 1) * (fe$F - f1$F), J - 1)
+hh <- solve(crossprod(f1$Delta), crossprod(f1$Delta, fe$Delta)); MU <- (cl_U(w, f1$Delta %*% hh) - cl_U(w, f1$Delta)) %*% g1
+cl_check("CL9: M1's traces equal those of (U0 - U1) Gamma_C",
+         abs(dd[["t1"]] / cl_tr(MU) - 1) < 1e-9 && abs(dd[["t2"]] / sum(MU * t(MU)) - 1) < 1e-9)
+d1 <- cl_diff(f1$Delta, fr$Delta, w, g1, (N - 1) * (fr$F - f1$F), J - 1)
+cl_check("CL9: at d = 1 b = 0 and the correction changes nothing", abs(d1[["b"]]) < 1e-9 && abs(d1[["adj"]] - d1[["T3"]]) < 1e-9)
+fitq <- cfa(paste("f =~", paste0("a*y", 1:6, collapse = " + ")), dat, ordered = paste0("y", 1:6), estimator = "WLSMV", std.lv = TRUE, cluster = "cl")
+lr <- suppressWarnings(lavTestLRT(fitq, fit, method = "satorra.2000", A.method = "delta", scaled.shifted = TRUE))
+lrs <- lr[["Chisq diff"]][2]; ours <- cl_T3((N - 1) * (fe$F - f1$F), 5, dd[["t1"]] * kap, dd[["t2"]] * kap^2)[["T3"]]
+cl_check("CL9: agrees with lavaan's clustered difference test after the factor", abs(ours / lrs - 1) < 1e-5)
+c(ours = ours, lavaan = lrs)
+```
+
+### CL10: groups
+
+```{r cl-groups}
+set.seed(20270102)
+dg <- cl_data(rpois(30, 24) + 4, rep(.7, 4), c(-.6, .5), .3, .1); NG <- length(dg$id)
+cross <- rbinom(NG, 1, .4) + 1; nest <- (dg$id > 13) + 1
+run <- function(grp) { s <- lapply(1:2, function(a) cl_stage1(dg$Y[grp == a, ], 3)); list(s = s, psi = lapply(s, `[[`, "psi")) }
+X <- run(cross); Z <- run(nest); m <- ncol(X$psi[[1]]); b1 <- 1:m; b2 <- m + b1
+OX <- cl_omega(X$psi, cross, dg$id); OZ <- cl_omega(Z$psi, nest, dg$id)
+G1 <- cl_gammacl(X$psi[[1]], dg$id[cross == 1])
+cl_check("CL10: diagonal block is the group's own Gamma_C over pi_g", cl_rel(OX[b1, b1], G1 * NG / sum(cross == 1)) < 1e-10)
+cl_check("CL10: nested clusters give exactly zero cross blocks", all(OZ[b1, b2] == 0))
+cl_check("CL10: crossing clusters do not", max(abs(cov2cor(OX)[b1, b2])) > .2)
+O1 <- cl_omega(X$psi, cross, seq_len(NG)); OT <- matrix(0, 2 * m, 2 * m)
+OT[b1, b1] <- cl_gamma(X$psi[[1]]) * NG / sum(cross == 1); OT[b2, b2] <- cl_gamma(X$psi[[2]]) * NG / sum(cross == 2)
+cl_check("CL10: one-person clusters give today's Omega", cl_rel(O1, OT) < 1e-13)
+rk <- function(A) sum(eigen(A, TRUE, TRUE)$values > 1e-9 * max(diag(A)))
+idf <- (dg$id - 1) %% 10 + 1; nestf <- (idf > 5) + 1; ZF <- run(nestf)
+p5 <- X$psi; p5[[1]][, m] <- p5[[1]][, m] + .4
+O5 <- cl_omega(p5, cross, dg$id)
+cl_check("CL10: with a nonzero mean the block is still CL4's Gamma_C over pi_g, and one-person clusters give today's",
+         cl_rel(O5[b1, b1], cl_gammacl(p5[[1]], dg$id[cross == 1]) * NG / sum(cross == 1)) < 1e-10 &&
+         cl_rel(cl_omega(p5, cross, seq_len(NG))[b1, b1], cl_gamma(p5[[1]]) * NG / sum(cross == 1)) < 1e-13)
+cl_check("CL10: rank J - 1 when groups are linked, J - 2 when nested",
+         rk(cl_omega(X$psi, cross, idf)) == 9 && rk(cl_omega(ZF$psi, nestf, idf)) == 8 && 2 * m == 28)
+```
+
+CL14(b): covariates against groups, exactly, for binary items.
+
+```{r cl-cov}
+source(file.path(cl_dir, "cov_functions.R")); set.seed(11); Jv <- 40; iv <- rep(1:Jv, each = 30); Nv <- length(iv)
+x1 <- rbinom(Nv, 1, .45); x2 <- rbinom(Nv, 1, .3 + .4 * (iv %% 2)); ev <- sqrt(.3) * rnorm(Jv)[iv] + sqrt(.7) * rnorm(Nv)
+Yv <- sapply(1:3, function(j) 1L + (.7 * (ev + .3 * x1 - .2 * x2 + .2 * x1 * x2) + sqrt(.51) * rnorm(Nv) > c(-.3, .1, .4)[j]))
+cv <- function(X, g, D) {                            # D maps the groups' thresholds to (tau, b)
+  z <- cl_cx(Yv, X, 2); G <- max(g); st <- lapply(1:G, function(a) cl_stage1(Yv[g == a, ], 2)); O <- cl_omega(lapply(st, function(v) v$psi[, 1:3]), g, iv, "none")
+  A <- kronecker(D, diag(3)); C <- cl_gammacl(z$psi[, 1:(3 * G)], iv, "none"); O0 <- O * kronecker(diag(G), matrix(1, 3, 3))
+  c(est = max(abs(z$s[1:(3 * G)] - A %*% unlist(lapply(st, `[[`, "tau")))), cov = cl_rel(A %*% O %*% t(A), C), dropped = cl_rel(A %*% O0 %*% t(A), C), mean = max(abs(colMeans(z$psi))))
+}
+v2 <- cv(cbind(x1), x1 + 1, rbind(c(1, 0), c(1, -1)))
+v4 <- cv(cbind(x1, x2, x1 * x2), 1 + x1 + 2 * x2, solve(rbind(c(1, 0, 0, 0), c(1, -1, 0, 0), c(1, 0, -1, 0), c(1, -1, -1, -1))))
+cl_check("CL14: one 0/1 covariate gives the two-group covariance with its cross block", v2[["est"]] < 1e-10 && v2[["cov"]] < 1e-8)
+cl_check("CL14: two 0/1 covariates and their product give the four-group covariance with all six cross blocks", v4[["est"]] < 1e-10 && v4[["cov"]] < 1e-8)
+cl_check("CL14 control: without the cross blocks both miss by over 20%", min(v2[["dropped"]], v4[["dropped"]]) > .2)
+cl_check("CL14: psi has mean zero over persons", max(v2[["mean"]], v4[["mean"]]) < 1e-9)
+signif(rbind(v2, v4), 3)
+```
+
+CL15's moments, by listing all outcomes of a skewed three-point distribution, so there is no simulation error; and CL16 at $d=1$.
+
+```{r cl-unequal}
+source(file.path(cl_dir, "wide_functions.R"))
+local({
+pr <- c(.8, .15, .05); su <- c(-1, 0, 9); su <- su - sum(su * pr); su <- su / sqrt(sum(su^2 * pr))
+L <- matrix(c(1, .4, 0, .8), 2); U <- matrix(c(1, .3, .3, .7), 2); n4 <- c(3, 5, 9, 20); h4 <- c(1, 2.5, 3, 8); Ug <- U %*% tcrossprod(L); mu <- c(sum(diag(Ug)), sum(Ug * t(Ug)))
+E8 <- as.matrix(expand.grid(rep(list(1:3), 8))); pE <- apply(matrix(pr[E8], nrow(E8)), 1, prod); Rc <- diag(4) - outer(n4 / sum(n4), rep(1, 4)); zc <- cl_const(n4, h4)
+E2 <- as.matrix(expand.grid(1:3, 1:3)); Kz <- sum(apply(matrix(pr[E2], 9), 1, prod) * apply(E2, 1, function(i) { v <- L %*% su[i]; drop(t(v) %*% U %*% v)^2 })) - mu[1]^2 - 2 * mu[2]
+mo <- colSums(pE * t(apply(E8, 1, function(i) { S <- Rc %*% (sqrt(h4) * matrix(su[i], 4) %*% t(L)); G <- S %*% U %*% t(S); a <- c(sum(diag(G)), sum(G^2), sum(diag(G)^2)); c(a[1], a[1]^2, a[2], a[3], cl_t2three(a[1], a[2], a[3], n4, h4)) })))
+ex <- c(zc$b1 * mu[1], zc$b1^2 * mu[1]^2 + 2 * zc$b2 * mu[2] + Kz * zc$k, (zc$b1^2 + zc$b2) * mu[2] + zc$b2 * mu[1]^2 + Kz * zc$k, zc$v2 * (mu[1]^2 + 2 * mu[2]) + Kz * zc$k4, zc$b1^2 * mu[2])
+cl_check("CL15: the four moments, exactly, for skewed and unequal clusters", max(abs(mo[1:4] / ex[1:4] - 1)) < 1e-12)
+cl_check("CL15 (C): the three-moment estimate is unbiased, exactly", abs(mo[5] / ex[5] - 1) < 1e-12)
+cl_check("CL15 control: the kurtosis term matters (dropping it moves E[t2] by over 1%)", abs(Kz * zc$k / ex[3]) > .01)
+cl_check("CL15 (B): equal clusters give nu = J - 1", abs(cl_nu(rep(7, 12), rep(3, 12)) - 11) < 1e-12)
+set.seed(21); Sx <- scale(matrix(rexp(60), 20), scale = FALSE); Gx <- tcrossprod(Sx) / 19; tx <- c(sum(diag(Gx)), sum(Gx^2), sum(diag(Gx)^2))
+cl_check("CL15 (C): equal clusters give Himeno and Yamada's estimator", abs(cl_t2three(tx[1], tx[2], tx[3], rep(4, 20), rep(1, 20)) / (19 / (20 * 18 * 17) * (19 * 18 * tx[2] + tx[1]^2 - 20 * 19 * tx[3])) - 1) < 1e-12)
+g1 <- tcrossprod(rnorm(12)); n1 <- rep(c(5, 35), 6); w1 <- cl_wide(g1, rep(1, 12), n1, sum(diag(g1)) / 1.5, 1, 1)
+cl_check("CL16: at one df the reference is F(1, nu)", abs(cl_pwide(3, 1, w1)[["p.FB"]] - pf(3 / w1[["t1"]], 1, w1[["nu"]], lower.tail = FALSE)) < 1e-12)
+print(round(c(kurtosis = Kz, nu_mix = cl_nu(rep(c(5, 35), 15), { a <- rep(c(5, 35), 15); a * (1 + (a - 1) * .05) }), nu_skew = cl_nu(rep(c(60, rep(10, 4)), 6), { a <- rep(c(60, rep(10, 4)), 6); a * (1 + (a - 1) * .05) })), 2))
+})
+```
+
+CL17: the deleted estimates against direct refits, and the exact parts.
+
+```{r cl-jack}
+source(file.path(cl_dir, "scale_functions.R"))
+local({
+set.seed(31); nj <- rep(c(5, 35), 8); dj <- cl_data(nj, rep(.7, 4), c(-.6, .5), .3, .1); sj <- cl_stage1(dj$Y, 3); Dj <- cl_deleteone(dj$Y, dj$id, sj); J <- length(nj); N <- sj$N
+cl_check("CL17: Stage 1 from the reduced tables equals a direct fit without the cluster", max(vapply(1:J, function(c) max(abs(cl_stage1(dj$Y[dj$id != c, ], 3)$s - Dj[c, ])), 0)) < 1e-8)
+Pq <- rowsum(sj$psi[, 1:8], dj$id) * rep(dnorm(sj$s[1:8]), each = J); dq <- pnorm(Dj[, 1:8]) - rep(pnorm(sj$s[1:8]), each = J)      # on the probability scale
+cl_check("CL17: for cumulative proportions the deletion formula is exact", max(abs(dq + Pq / (N - nj))) < 1e-12)
+eqn <- rep(20, 16); cl_check("CL17: with equal clusters the quick version is K1 up to (N - 1)/N", max(abs(cl_mult("C3", eqn) / cl_mult("K1", eqn) * sqrt((320 - 1) / 320) - 1)) < 1e-12)
+lev <- (Dj[, 9:14] - rep(sj$s[9:14], each = J)) * (N - nj) / rowsum(sj$psi[, 9:14], dj$id)
+cl_check("CL17 control: for correlations the size share is not the leverage", max(abs(lev + 1)) > .05)
+rj <- function(J, n) { d <- cl_data(rep(n, J), rep(.7, 4), c(-.6, .5), .3, .1); s <- cl_stage1(d$Y, 3); Q <- cl_deleteone(d$Y, d$id, s); mean(diag((J - 1) / J * s$N * crossprod(sweep(Q, 2, colMeans(Q)))) / diag(cl_gammacl(s$psi, d$id))) }
+a <- c(J15 = rj(15, 20), J400 = rj(400, 20)); cl_check("CL17: the two matrices agree with many clusters", abs(a[2] - 1) < .02); print(round(a, 3))
+})
+```
+
+```{r cl-lavaan-mg}
+dg2 <- as.data.frame(dg$Y); names(dg2) <- paste0("y", 1:4); dg2$cl <- dg$id; dg2$g <- nest
+fg <- cfa("f =~ y1 + y2 + y3 + y4", dg2, ordered = paste0("y", 1:4), estimator = "WLSMV", std.lv = TRUE, cluster = "cl", group = "g",
+          group.equal = "thresholds")
+lab <- as.integer(lavInspect(fg, "group.label")); a1 <- which(lab == 1); n1 <- sum(nest == 1); G1n <- cl_gammacl(Z$psi[[1]], dg$id[nest == 1]); LG <- lavInspect(fg, "gamma")[[a1]]
+cl_check("lavaan: each group's block is ours times N_g/(N_g - 1)", max(abs(G1n * n1 / (n1 - 1) - LG)) < 1e-6)
+cl_check("control: with J/(J - 1) pooled over groups they are not", max(abs(G1n * n1 / (n1 - 1) * (30 / 29) / (13 / 12) - LG)) > 1e-3)
+dg2$gx <- cross; fx <- cfa("f =~ y1 + y2 + y3 + y4", dg2, ordered = paste0("y", 1:4), estimator = "WLSMV", std.lv = TRUE, cluster = "cl", group = "gx")
+cl_check("lavaan accepts clusters that cross the groups", lavInspect(fx, "converged"))
+cat("lavaan stores one Gamma per group and no cross block:", length(lavInspect(fg, "gamma")), "matrices\n")
+```
+
+Does the cross block matter? Two groups of 10 in each of 60 clusters, thresholds equal in the population. The
+standard deviation of $\hat\tau_{1}-\hat\tau_{2}$ over 3,000 samples against both formulas:
+
+```{r cl-crossmc}
+set.seed(20270103); JJ <- 60; nn <- 20; gg <- rep(rep(1:2, each = 10), JJ); ii <- rep(1:JJ, each = nn)
+one <- function() {
+  y <- (sqrt(.2) * rnorm(JJ)[ii] + sqrt(.8) * rnorm(JJ * nn)) <= -.3
+  q <- tapply(y, gg, mean); ps <- (y - q[gg]) / dnorm(qnorm(q))[gg]
+  V <- cbind(ps * (gg == 1), ps * (gg == 2)) * sqrt(cl_factor(JJ, JJ * nn / 2)) * 2; O <- crossprod(rowsum(V, ii)) / (JJ * nn)
+  c(diff(qnorm(q)), sqrt(c(O[1, 1] + O[2, 2] - 2 * O[1, 2], O[1, 1] + O[2, 2]) / (JJ * nn - 2)))
+}
+mc <- t(replicate(3000, one())); r <- c(full = mean(mc[, 2]), no_cross_block = mean(mc[, 3])) / sd(mc[, 1])
+cl_check("CL10: the full Omega gives the right SE of a group difference (within 4 MC SE)", abs(r[[1]] - 1) < 4 / sqrt(2 * 3000) + .01)
+cl_check("CL10 control: without the cross block it is over 20% too large", r[[2]] > 1.2)
+round(r, 3)
+```
+
+The .01 added to the bound allows for the bias of a standard deviation estimated from 60 clusters; it was set before running.
+
+### CL11 and CL12
+
+The misfit is the same in both rows: two factors correlated .8, fitted with one. A first version of this chunk required the
+scaled RMSEA to fall by 15%, a guess that failed (it falls by about 9%); the exact identity replaces it.
+
+```{r cl-indices}
+set.seed(20270104)
+two <- function(icf, ice) {                           # two correlated factors, fitted with one
+  Jn <- 5000; idt <- rep(1:Jn, each = 20); Nn <- length(idt); lat <- function(R) matrix(rnorm(R * 2), R) %*% chol(matrix(c(1, .8, .8, 1), 2))
+  f <- sqrt(icf) * lat(Jn)[idt, ] + sqrt(1 - icf) * lat(Nn)
+  e <- sqrt(ice) * matrix(rnorm(Jn * 6), Jn)[idt, ] + sqrt(1 - ice) * matrix(rnorm(Nn * 6), Nn)
+  Y <- matrix(findInterval(.7 * f[, rep(1:2, each = 3)] + sqrt(.51) * e, c(-.6, .5)) + 1L, Nn); s <- cl_stage1(Y, 3)
+  ir <- s$nt + 1:15; w <- 1 / diag(cl_gamma(s$psi))[ir]; g <- cl_gammacl(s$psi, idt)[ir, ir]; ft <- cl_fit1f(s$rho, w, s$pairs, 6)
+  t <- cl_traces(ft$Delta, w, g); n <- Nn - 1; TB <- n * sum(w * s$rho^2); b1 <- sum(w * diag(g)); b2 <- drop(w %*% g^2 %*% w)
+  E <- cl_T3(n * ft$F, 9, t$t1, t$t2)[["T3"]] - 9; EB <- cl_T3(TB, 15, b1, b2)[["T3"]] - 15
+  c(F = ft$F, a = cl_T3(1, 9, t$t1, t$t2)[["a"]], RMSEA_scaled = sqrt(E / (n * 9)), RMSEA_R1 = sqrt((n * ft$F - t$t1) / (n * 9)), CFI_scaled = 1 - E / EB, CFI_R1 = 1 - (n * ft$F - t$t1) / (TB - b1))
+}
+ix <- rbind(independent = two(0, 0), clustered = two(.3, .1))
+cl_check("CL11: scaled RMSEA = sqrt(a) times the R1 form, exactly", max(abs(ix[, 3] / (sqrt(ix[, 2]) * ix[, 4]) - 1)) < 1e-10)
+cl_check("CL11: the R1 form moves by under 5% between the two populations", abs(ix[2, 4] / ix[1, 4] - 1) < .05)
+round(ix, 4)
+```
+
+```{r cl-efa}
+# RS2's bordered form against the delta method, with W and Gamma unrelated. Synthetic, as in @sec-gate5: a full-rank
+# Delta_u, an extra null direction pair G_T, and a constraint Jacobian R.
+set.seed(20270105)
+nu_ <- 7; nr <- 2; ns <- 15; G <- matrix(rnorm((nu_ + nr)^2), nu_ + nr); Du <- matrix(rnorm(ns * nu_), ns)
+Ds <- cbind(Du, matrix(0, ns, nr)) %*% solve(G); R <- matrix(rnorm(nr * (nu_ + nr)), nr); Z <- svd(R, nv = nu_ + nr)$v[, -(1:nr)]
+Vz <- Z %*% solve(t(Z) %*% t(Ds) %*% (w * Ds) %*% Z) %*% t(Z); GT <- G[, nu_ + 1:nr]; JJ_ <- (diag(nu_ + nr) - GT %*% solve(R %*% GT) %*% R) %*% G[, 1:nu_]
+A1 <- Vz %*% t(w * Ds) %*% g1 %*% (w * Ds) %*% Vz; A2 <- JJ_ %*% cl_traces(Du, w, g1)$acov %*% t(JJ_)
+cl_check("CL12: bordered and delta-method covariances agree with clustered Gamma, person weights", cl_rel(A1, A2) < 1e-8)
+A3 <- JJ_ %*% cl_traces(Du, 1 / diag(g1), g1)$acov %*% t(JJ_)
+cl_check("CL12 control: not when W is rebuilt from Gamma_C", cl_rel(A3, A2) > 1e-3)
+```
+
+Full ESEM, on fitted models with clustered data: one block with an outside factor, two blocks, and a predicted block. The deciding comparison is lavaan 0.7-2, which
+computes the rotated covariance by its own bordered system. Its settings follow the repository's fixtures: `std_ov = FALSE`, because its default rescales oblique solutions wrongly
+in 0.7-2 (E-112, 2026-11-16; fixed in 0.7-3), and Gauss-Newton with tight tolerances.
+
+```{r cl-esem}
+source(file.path(cl_dir, "esem_functions.R")); library(lavaan)
+cl_syn <- c(outside = 'efa("a")*f1 + efa("a")*f2 =~ y1+y2+y3+y4+y5+y6
+  f3 =~ y7+y8+y9
+  f3 ~ f1 + f2',
+ two = 'efa("a")*f1 + efa("a")*f2 =~ y1+y2+y3+y4+y5+y6
+  efa("b")*f3 + efa("b")*f4 =~ y7+y8+y9+y10+y11+y12',
+ predicted = 'efa("a")*f1 + efa("a")*f2 =~ y1+y2+y3+y4+y5+y6
+  efa("b")*f3 + efa("b")*f4 =~ y7+y8+y9+y10+y11+y12
+  f3 + f4 ~ f1 + f2')
+cl_key <- function(q) { f <- function(x) as.integer(sub("f", "", x)); y <- function(x) sub("y", "", x)
+  ifelse(q$op == "=~", paste0("l", y(q$rhs), "_", sub("f", "", q$lhs)), ifelse(q$op == "~", paste0("b", sub("f", "", q$lhs), "_", sub("f", "", q$rhs)),
+    ifelse(q$op == "~~" & grepl("^f", q$lhs), paste0("p", pmax(suppressWarnings(f(q$lhs)), suppressWarnings(f(q$rhs))), "_", pmin(suppressWarnings(f(q$lhs)), suppressWarnings(f(q$rhs)))), ""))) }
+cl_esem <- lapply(names(cl_syn), function(nm) {
+  z <- cl_es_models()[[nm]]; m <- z$m; set.seed(20270121); d <- cl_es_data(m, z$th, rep(c(20, 40, 60), each = 14), c(-.6, .5), .2, rep(c(.05, .15, .3), length.out = m$p))
+  s <- cl_stage1(d$Y, 3); N <- s$N; ir <- s$nt + seq_along(s$rho); G <- cl_gamma(s$psi)[ir, ir]; Gc <- cl_gammacl(s$psi, d$id)[ir, ir]; w <- 1 / diag(G)
+  f <- cl_es_fit(m, s$rho, w, rep(.3, length(m$E$names)), tol = 1e-22); Ts <- cl_es_rotate(m, f$th, cl_es_mat(m, m$F, z$th)$L)
+  R <- cl_es_map(m, f$th, Ts); est <- cl_es_vec(m$F, R); J <- cl_es_J(m, f$th, Ts); h <- 1e-4
+  Jn <- vapply(seq_along(f$th), function(i) { e <- 0 * f$th; e[i] <- h; g <- function(t) cl_es_vec(m$F, cl_es_map(m, t, cl_es_rotate(m, t, R$L, 3))); (g(f$th + e) - g(f$th - e)) / (2 * h) }, est)
+  t <- cl_traces(f$Delta, w, Gc); V <- J %*% t$acov %*% t(J) / (N - 1); Js <- cl_es_dstd(m, est) %*% J; D <- length(ir) - length(f$th)
+  y <- as.data.frame(d$Y); names(y) <- paste0("y", 1:m$p); y$id <- d$id
+  lv <- function(...) suppressWarnings(sem(cl_syn[[nm]], y, ordered = paste0("y", 1:m$p), estimator = "WLSMV", std.lv = TRUE, auto.cov.lv.x = TRUE, cluster = "id", rotation = "geomin", optim.method = "GN", gn.args = list(max_iter = 500L, tol_x = 1e-12, tol_g = 1e-12), ...))
+  fit <- lv(rotation.args = list(geomin_epsilon = .001, rstarts = 5, std_ov = FALSE, gpa_tol = 1e-7, max_iter = 3000)); fd <- lv(rotation.args = list(geomin_epsilon = .001, rstarts = 5))
+  pe <- parameterEstimates(fit); ss <- standardizedSolution(fit); pd <- parameterEstimates(fd); at <- function(p) match(m$F$names, cl_key(p)); k <- sqrt((N - 1) / N)   # K1 to K2
+  se <- sqrt(diag(V)); sst <- sqrt(diag(Js %*% t$acov %*% t(Js)) / (N - 1)); wr <- cl_traces(f$Delta, 1 / diag(Gc), Gc)$acov
+  c(J = cl_rel(J, Jn), DJ = max(abs(cl_es_delta(m, m$F, est) %*% J - f$Delta)), est = max(abs(est - pe$est[at(pe)])), se = max(abs(se / pe$se[at(pe)] / k - 1)),
+    std = max(abs(cl_es_std(m, est) - ss$est.std[at(ss)])), sst = max(abs(sst / ss$se[at(ss)] / k - 1)), T3 = abs(cl_T3((N - 1) * f$F, D, t$t1 / k^2, t$t2 / k^4)[["T3"]] / fit@test$scaled.shifted$stat - 1),
+    ctl_w = max(abs(sqrt(diag(J %*% wr %*% t(J)) / (N - 1)) / se - 1)), ctl_std_ov = max(abs(se / pd$se[at(pd)] / k - 1)), ctl_person = max(abs(sqrt(diag(J %*% cl_traces(f$Delta, w, G)$acov %*% t(J)) / (N - 1)) / se - 1)), rank = qr(V, tol = 1e-9)$rank - length(f$th))
+}); cl_esem <- do.call(rbind, cl_esem); rownames(cl_esem) <- names(cl_syn)
+signif(cl_esem, 3)
+cl_check("CL12: J equals the derivative of the re-rotated solution (central differences)", max(cl_esem[, "J"]) < 1e-4)
+cl_check("CL12: Delta* J = Delta_u", max(cl_esem[, "DJ"]) < 1e-12)
+cl_check("CL12: rotated estimates agree with lavaan", max(cl_esem[, "est"]) < 1e-6)
+cl_check("CL12: rotated clustered SEs agree with lavaan after the factor, all three models", max(cl_esem[, "se"]) < 1e-5)
+cl_check("CL12: standardized estimates and SEs agree with lavaan", max(cl_esem[, "std"]) < 1e-6 && max(cl_esem[, "sst"]) < 1e-5)
+cl_check("CL12: T3 agrees with lavaan", max(cl_esem[, "T3"]) < 1e-5)
+cl_check("CL12: the rank is the number of free parameters when J is large enough", all(cl_esem[, "rank"] == 0))
+cl_check("CL12 controls: person-level Gamma and weights from Gamma_C each miss by over 1%", min(cl_esem[, c("ctl_w", "ctl_person")]) > .01)
+if (packageVersion("lavaan") < "0.7.3") {   # the default's error is a bug of 0.7-2; 0.7-3 fixed it
+  cl_check("CL12 control: lavaan 0.7-2's default misses by over 1%", min(cl_esem[, "ctl_std_ov"]) > .01)
+} else cat("lavaan's default std_ov = TRUE, largest relative difference by model:", signif(cl_esem[, "ctl_std_ov"], 3), "\n")
+```
+
+The columns `ctl_*` are the largest relative differences of three wrong versions: weights rebuilt from $\hat\Gamma_C$, lavaan's default `std_ov = TRUE`, and ordinary standard errors. In 0.7-2 that default is wrong for every
+model. In 0.7-3 it agrees for the two models without a predicted block (below $10^{-6}$); for the predicted block it still differs by 17%, because lavaan then rotates
+standardized loadings and the criterion reads something else than ours, not because of the clusters.
+
+```{r cl-degenerate}
+cl_check("CL13: one cluster gives a zero matrix before the factor", max(abs(crossprod(colSums(psi)) / N)) < 1e-12)
+cl_check("CL13: two clusters give rank 1", qr(cl_gammacl(psi, rep(1:2, length.out = N)), tol = 1e-9)$rank == 1)
+cat(cl_n, "checks passed\n")
+```
+
+CL18: the parts of two groups, and Satterthwaite's rule.
+
+```{r cl-groupparts}
+local({
+  set.seed(18); p <- c(8, 7); D1 <- matrix(rnorm(15 * 5), 15); W <- diag(runif(15, .5, 2)); h <- matrix(rnorm(15), 5, 3); D0 <- D1 %*% h
+  O <- lapply(p, function(k) crossprod(matrix(rnorm(k * (k + 2)), k + 2))); Om <- matrix(0, 15, 15); at <- list(1:8, 9:15); for (g in 1:2) Om[at[[g]], at[[g]]] <- O[[g]]
+  U <- function(D) W - W %*% D %*% solve(t(D) %*% W %*% D, t(D) %*% W); M <- (U(D0) - U(D1)) %*% Om; P <- t(D1) %*% W %*% D1
+  E1 <- solve(P) - h %*% solve(t(h) %*% P %*% h, t(h)); WD <- W %*% D1; A <- lapply(1:2, function(g) t(WD[at[[g]], ]) %*% O[[g]] %*% WD[at[[g]], ]); tr <- function(x) sum(diag(x))
+  cl_check("CL18: the groups' parts add up to t1 and t2", abs(tr(E1 %*% A[[1]]) + tr(E1 %*% A[[2]]) - tr(M)) < 1e-12 * tr(M) * 100 && abs(tr((E1 %*% (A[[1]] + A[[2]])) %*% (E1 %*% (A[[1]] + A[[2]]))) - tr(M %*% M)) < 1e-10 * tr(M %*% M))
+  v <- c(1, .4); nu <- c(6, 15); n <- 2e5; x <- v[1] * rchisq(n, nu[1]) / nu[1] + v[2] * rchisq(n, nu[2]) / nu[2]; z <- (x - sum(v))^2; ns <- sum(v)^2 / sum(v^2 / nu)
+  cl_check("CL18: Satterthwaite's nu gives the variance of the sum (4 Monte Carlo SE)", abs(mean(z) - 2 * sum(v)^2 / ns) < 4 * sd(z) / sqrt(n) && abs(mean(z) - 2 * sum(v)^2 / sum(nu)) > 20 * sd(z) / sqrt(n))
+})
+```
+
+## Simulation: results by number of clusters {#sec-cl-sim}
+
+The design was committed before the first run (E-133, commit `ebf47299`). It is descriptive and
+decides no default. A coding error in one restriction was found in the first run and corrected; all other columns were
+identical in the rerun (amendment in the same file). Persons per cluster average 20; the factor has ICC .3 and residuals .1 unless stated.
+The population model is true throughout, so every rejection rate should be 5% and every coverage 95%. 2,000 samples per cell, Monte Carlo SE about half a
+point. Samples with an empty pair cell were dropped: 10% at 10 clusters with 6 items, 26% at 10 clusters with 10 items, at most 1% elsewhere. (dwlsmv would fit many of these, so the 10-cluster cells describe the easier samples.) The last four
+rows, with uneven ICCs or loadings, were added after an independent review showed that the first 18 cells could not favor WC.
+
+```{r cl-sim}
+S <- rbind(read.csv(file.path(cl_dir, "sim-summary.csv")), read.csv(file.path(cl_dir, "sim-supp-summary.csv"))); S$cell <- with(S, paste(p, J, size, icc_f))
+P <- S[S$arm == "P", ]; Nn <- S[S$arm == "N", ]; C <- S[S$arm == "C", ]
+lab <- data.frame(items = P$p, df = P$D, J = P$J, sizes = P$size, ICC = as.character(P$icc_f), residual = ifelse(is.na(P$icc_e), "uneven", P$icc_e))
+trueeq <- !(P$p == 10 & is.na(P$icc_e))              # equal loadings are false in the last two cells
+knitr::kable(cbind(lab, unclustered = Nn$T3, clustered = P$T3, corrected = P$T3adj, `mean-adjusted T1` = P$T1, `at floor, %` = P$floor_pct, `corrected, WC` = C$T3adj), digits = 1,
+             caption = "T3: percent rejected at .05", row.names = FALSE)
+knitr::kable(cbind(lab[trueeq, ], with(P[trueeq, ], data.frame(`d = p-1` = diff_d, corrected = diff_d_adj, `d = 1, chi2` = diff1_chi, `d = 1, F` = diff1_F,
+  `Wald, chi2` = Wald_chi, `Wald, F` = Wald_F, check.names = FALSE))), digits = 1, caption = "Tests of equal loadings, clustered, person-level weights: percent rejected at .05", row.names = FALSE)
+knitr::kable(cbind(lab, `loading, unclustered` = Nn$load_z, `loading, z` = P$load_z, `loading, t` = P$load_t,
+  `threshold, unclustered` = Nn$thr_z, `threshold, z` = P$thr_z, `threshold, t` = P$thr_t, `RMSE, WC / WP` = C$rmse_vs_P, `same, clustered items` = C$rmse_even), digits = c(0, 0, 0, 0, 2, 0, 1, 1, 1, 1, 1, 1, 3, 3),
+  caption = "Coverage of 95% intervals, and the error of WC loadings relative to WP", row.names = FALSE)
+```
+
+```{r cl-simread}
+# These assertions only guard the text below against a changed table. Every bound except the 2.5-7.5 band was set after seeing the results.
+Q <- P[trueeq, ]; un <- is.na(P$icc_e)
+guard <- c(max(Nn$thr_z[Nn$icc_f == .3 & !un]) < 76, max(P$T3[P$D == 35 & P$J <= 50]) < 2.5, all(P$T3adj > 2.5 & P$T3adj < 7.5), any(C$T3adj > 7.5),
+  all(Q$diff_d > 2.5 & Q$diff_d < 7.5), any(Q$diff_d_adj > 7.5), max(C$rmse_vs_P[!un]) < 1.017, min(C$rmse_vs_P[!un]) > .999,
+  all(C$rmse_even[un & P$p == 6] < .95), all(Q$diff1_F > 2.5 & Q$diff1_F < 7.5))
+stopifnot(guard)
+```
+
+**Reading.**
+
+1. **Ignoring clusters is harmful, most of all for thresholds.** At factor ICC .3 and residual ICC .1, nominal 95% intervals cover 63–75% for a threshold and 88–91% for a loading,
+   and $T_3$ rejects a true model 6–15% of the time. With strongly clustered residuals on half the items it rejects 26–27%.
+2. **Clustered SEs work from about 20 clusters.** With $z$, coverage is 92–96% from 20 clusters up. $t_{J-1}$ adds 3 to 4 points at 10 clusters, about 1.5 at 20 and under 1.1 at 30.
+3. **Uncorrected $T_3$ rejects too rarely unless clusters greatly outnumber the model's degrees of freedom.** At 35 df it rejects 1.3% with 30 clusters, 2% with 50 and
+   2.5% with 100; at 90 df and 50 clusters, 0.6%. CL8 predicts this. lavaan's $T_3$ equals ours, so it behaves the same. Mplus's also has no few-cluster correction (@sec-cl-mplus), but its weights are WC, so its rejection rates are those of WC, uncorrected.
+4. **The corrected $T_3$ stays between 3.6% and 6.8% in all 22 cells** with person-level weights. Two cautions: the floor binds in up to 48% of samples when eigenvalues are nearly
+   equal, and the simpler mean-adjusted $T_1$ does nearly as well there (4.7–8.7% overall).
+5. **The difference test looks different, and the reason is not established.** Uncorrected it is at 3.9–6.3% in all 20 cells where equality is true, for $d$ from 5 to 14, and corrected it rejects too often below about 30 clusters. An
+   independent check found that $t_1$ falls below the mean of $T_0-T_1$ with few clusters, which would offset the bias of $t_2$. That is a cancellation, not a property to rely on: for large $d$,
+   as in invariance tests, CL8 predicts under-rejection. For $d=1$, $F(1,J-1)$ is better than $\chi^2_1$ below about 30 clusters.
+6. **Joint Wald tests with $\chi^2$ are unusable with few clusters** (28% at 30 clusters for 9 restrictions, 16% at 50). The $F$ reference repairs them when cluster sizes are equal.
+7. **Clustered weights help in one situation and cost in another.** When only some items have clustered residuals, WC loadings on those items had 5–7% smaller root mean squared error. When all items are
+   alike they were no more accurate (up to 1.6% less). With 20 or fewer clusters WC's corrected tests reject up to 14%.
+8. **Unequal cluster sizes reduce the effective number of clusters,** so the correction with $\nu=J-1$ is incomplete (3.6% at 30 clusters).
+
+ESEM is in @sec-cl-esem. **Not covered:** several groups, binary items, cluster-size effects, ICCs above .3, and more than 15 items. Wrong models are covered for $T_3$ only, next.
+The recommendations below about small $J$ rest on these few families of populations.
+
+### Wrong models {#sec-cl-power}
+
+Added 2026-12-28; the design and its two criteria were committed before the run (E-133, commit `0400a32`). One factor is fitted throughout. The
+populations have one factor (`true`), two factors correlated .9 or .8, or one omitted residual correlation of .3 (`pair`). The **oracle** column is $T_3$ with both
+traces taken from 5,000 clusters, so it shows the power available if $\Gamma$ were known.
+
+```{r cl-power}
+W <- read.csv(file.path(cl_dir, "power-summary.csv"))
+knitr::kable(with(W, data.frame(population = pop, items = p, df = D, J, sizes = size, uncorrected = plain, corrected, `mean-adjusted T1` = T1, oracle,
+  `t2 / true` = t2_ratio, `corrected t2 / true` = t2a_ratio, check.names = FALSE)), digits = c(0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2), caption = "Percent rejected at .05", row.names = FALSE)
+tr <- W$pop == "true"; md <- !tr & W$oracle > 20 & W$oracle < 95
+cl_check("criterion 1: the corrected T3 rejects 2.5% to 7.5% in every true cell", all(W$corrected[tr] > 2.5 & W$corrected[tr] < 7.5))
+cl_check("criterion 2: its power is within 5 points of the oracle's wherever that is 20% to 95%", max(abs(W$corrected - W$oracle)[md]) < 5 && sum(md) >= 5)
+```
+
+1. **Both criteria are met.** The corrected $T_3$ rejects true models 4.1–6.3% of the time. Its power is within 2 points of the oracle's with equal clusters and 4.3 points below it with unequal ones.
+2. **The uncorrected $T_3$ loses much of its power with few clusters.** For two factors correlated .9 it detects the misfit in 26% of samples at 20 clusters against 50% corrected, and 51% against
+   70% at 30. From 100 clusters the two agree here, because power is near 100%.
+3. **The gain comes from the cutoff, not from a better statistic.** With each statistic's cutoff set at its own 95th percentile in true samples, all have about the same power (columns `adj.*` of the file).
+4. **Unequal clusters remain the weak case.** At 30 clusters of 5 or 35, the corrected $t_2$ is still 65% too large. $T_1$ has more power there but rejects 9% of true models.
+
+
+### ESEM {#sec-cl-esem}
+
+Design and criteria were committed before the runs (E-133, commit `64e3bf48`): one block with an outcome factor (20 df), two blocks (40 df) and
+a predicted block (40 df); 26 cells of 2,000 samples; geomin at the default ε. Coverage is judged against the population's own geomin solution. At most 21 samples per cell failed and were dropped.
+
+```{r cl-esem-sim}
+ES <- read.csv(file.path(cl_dir, "esem-sim-summary.csv")); EC <- read.csv(file.path(cl_dir, "esem-cov-summary.csv"))
+est <- ES[ES$rc == 0, ]; esw <- ES[ES$rc > 0 & ES$oracle >= 20 & ES$oracle <= 95, ]
+# These assertions guard the text against a changed table; the 2.5-7.5 band and the 5 points are the preset criteria.
+cl_check("ESEM: corrected T3 is inside 2.5-7.5 in all true cells but one, which is at 7.67", sum(est$corrected < 2.5 | est$corrected > 7.5) == 1 && max(est$corrected) == 7.67)
+cl_check("ESEM: corrected power within 5 points of the oracle's in all six cells the criterion covers", nrow(esw) == 6 && max(abs(esw$corrected - esw$oracle)) < 5)
+print(ES[, c("model", "J", "kind", "rc", "D", "failed", "ordinary", "uncorrected", "corrected", "oracle")], row.names = FALSE)
+eb <- EC[EC$kind %in% c("base", "none"), ]; ag <- aggregate(cbind(t, z, ordinary) ~ J + class, eb, function(v) round(mean(v), 1))
+reshape(ag[, c("class", "J", "t")], idvar = "class", timevar = "J", direction = "wide")
+```
+
+The last table is mean coverage of nominal 95% intervals with $t_{J-1}$, by number of clusters; `t.1000` is the unclustered reference (1,000 persons).
+
+**Against the preset criteria.**
+
+1. *Corrected $T_3$ between 2.5% and 7.5% in every true cell:* **missed in one of 18 cells,** 7.67% with 20 clusters at 40 df. The identical test in the `predicted` model, on other samples, gave 7.18%, so the rate is near
+   7.5% there. All cells from 30 clusters are between 4.0% and 6.7%. Uncorrected, 40 df gives 1.2–2.0% up to 30 clusters.
+2. *Power within 5 points of the oracle's:* **met** in all six cells. With 30 clusters and 40 df, power is 15% uncorrected, 31% corrected and 27% for the oracle; part of the gain over the
+   oracle is the slightly high rejection rate.
+3. *Coverage from 30 clusters, or within 2 points of the unclustered reference:* **met for equal cluster sizes, missed for unequal ones** (half 5, half 35 persons, 30 clusters):
+   outside loadings 91.3%, and cross-loadings 2.4 to 3.4 points below the reference.
+
+**Reading.**
+
+- **Clustered standard errors work for ESEM about as for CFA.** Paths and outside loadings are at 94–95% from 30 clusters. Ignoring the clustering gives 88% and 90%.
+- **Cross-loadings are covered at only 75–78%, with or without clustering** (77–78% unclustered). This is geomin near zero, not the clustered formula: release A's finding, unchanged. Factor
+  covariances have a milder form of it.
+- **Very unequal cluster sizes are the weak point,** as they were for $T_3$ on CFA: the effective number of clusters is lower than $J$.
+- With 20 clusters the correction overshoots a little at 40 df. That supports the warning below 20–30 clusters (CR-7) and leaves CR-3 provisional.
+
+**Not covered:** several groups with `efa()`, blocks of three or more factors, target or other rotations (CL12 covers them in theory), and intervals for standardized estimates.
+
+## What lavaan and Mplus do {#sec-cl-programs}
+
+| | dwlsmv, proposed | lavaan 0.7-2 | Mplus `TYPE=COMPLEX` |
+|---|---|---|---|
+| Evidence | this file | read from the installed code and measured (`cl-lavaan`, `cl-lavaan-mg`) | run of 8.10, one dataset (@sec-cl-mplus) |
+| Estimates change with clustering | no (WP) | no (WP) | yes, "because the weight matrix W changes" (Asparouhov 2005, p. 426); measured: WC |
+| Factor | $\frac{J}{J-1}\frac{N-1}{N}$ | $\frac{J}{J-1}$, per group | $\frac{J}{J-1}$ on $\Gamma_C/N$, one group: the same SEs as K1 at equal weights. Per group when groups share no cluster |
+| $T_3$, few clusters | corrected trace | no correction | no correction |
+| Clusters crossing groups | cross blocks kept | dropped without a message | absent from the SE of a group difference; the within-group part does not match ours either |
+| One cluster | refused | refused | not found |
+| All clusters of one person | today's $\Gamma$ and SEs | refused | not found |
+
+Sources: Asparouhov (2005), *Sampling weights in latent variable modeling*, Structural Equation Modeling 12(3), 411–434
+(<https://www.statmodel.com/download/webnotes/mplusnote72.pdf>); lavaan issue 254 (<https://github.com/yrosseel/lavaan/issues/254>), which records that lavaan
+through 0.6-15 ignored `cluster=` for ordinal data without a warning, that 0.6-16 refused it, and that 0.7-1 supports it. Muthén and Satorra (1995, *Sociological Methodology* 25;
+<https://www.statmodel.com/download/SMMuthenSatorra1995.pdf>) found good behavior with 50 clusters, but for continuous-data methods. The Asparouhov paper's own ordinal
+example has 50 clusters of 20 and reports coverage of .93–.96 with the correction against .68–.79 for thresholds without it, the
+same pattern as here. It adds that $T_3$ rejected correctly there even when clustering was ignored, but that this does not hold in general;
+in that example only the factor varied between clusters. The Mplus paper was read through a text extraction that garbled its equations; the factor above comes from the run.
+
+### The Mplus run {#sec-cl-mplus}
+
+One simulated dataset (1,200 persons, 25 clusters, six items), with expected values for each reading and the rule for choosing among them
+fixed before the run. Details and values: E-133.
+
+- **Unclustered:** ours and Mplus agree on every quantity.
+- **One group, clustered:** exactly one reading fits. Weights are $\operatorname{diag}(\hat\Gamma_C)^{-1}$ (WC), the variance is $\frac{J}{J-1}\Gamma_C/N$, and
+  $T_3$ uses the plain trace. Because $e(V)$ divides by $N-1$, K1 gives $\frac{J}{J-1}\frac{N-1}{N}\Gamma_C/(N-1)$, the same variance.
+- **Two groups sharing clusters:** no preset reading fits. Looked at afterwards, the SE of each threshold difference is $\sqrt{SE_1^2+SE_2^2}$ to
+  $4\times10^{-8}$, so the cross-group covariance is absent. Mplus's within-group threshold variances are 2–8% larger than ours with
+  $J_g/(J_g-1)$, by an amount that varies over items. Seven candidate forms were tried and none fits.
+- **The same two groups with no cluster shared** (only the labels change; predictions written before the run): all 36 SEs match ours with
+  $J_g/(J_g-1)$. The chi-square missed the preset reading by $5\times10^{-4}$; afterwards, putting $J_g/(J_g-1)$ in the weights too brought it within
+  $4\times10^{-6}$. That factor cancels from $T_3$ for one group but not across groups with different $J_g$. So **sharing clusters causes the
+  miss above;** what Mplus computes in that case is still not known.
+- **ESEM, one group** (a block with an outcome factor; a predicted block): one reading fits each run, the same as for CFA, and CL12's covariance equals Mplus's to $10^{-4}$ in the SEs. This needed
+  `CONVERGENCE = 0.0000001`. At Mplus's default nothing matched, the unclustered controls included, because its fit stopped about $10^{-8}$ above the minimum; our formula at Mplus's
+  estimates gave its SEs to $3\times10^{-6}$ (E-133).
+
+**Consequence for validation.** For one group, standard errors and uncorrected $T_3$ can be validated against lavaan to the usual tiers with the known factor. For nested groups
+the factor differs by group ($N_g/(N_g-1)$), and lavaan's $T$ is $\sum_g(N_g-1)F_g$ against dwlsmv's $(N-G)F$ (decided 2026-10-09), so $\Gamma_C$ per group can be compared
+exactly but SEs and $T_3$ only after converting both. Against Mplus, for one group, threshold SEs can be validated directly, since they do not depend on the weights. Loadings, their SEs and $T_3$ differ under WP, so there Mplus is a check of closeness only,
+unless WC is also built; the reference functions with WC reproduce it. The same holds for several groups that share no cluster. When groups share clusters, Mplus is not a usable reference.
+
+## What the code would need {#sec-cl-code}
+
+Read from the source, not run. `Gamma` is used for two purposes; under WP they separate.
+
+| Routine | Uses $\Gamma$ as weights | Uses $\Gamma$ as covariance |
+|---|---|---|
+| `dwls_fit`, `dwlsmv_breaddiag`, `dwlsmv_m11_post_g` (bread ratio) | yes | |
+| `dwlsmv_acov`, `dwlsmv_traces`, `dwlsmv_difftest`, `dwlsmv_mi`, `dwlsmv_sens_t3` | yes | yes |
+| `dwlsmv_m11_efa_se` | yes | through the covariance it receives |
+| `dwlsmv_fitidx_base` | yes | yes, with the $\operatorname{Tr}(M_B)=D_B$ shortcut of CL11 |
+| `dwlsmv_resid` | | yes (the residual $z$) |
+
+- `struct dwlsmv_stage1` holds one `Gamma`. A second field is needed (the clustered matrix, or the vector of weights), so **the locked types and spec §5.1 change**.
+  Keeping `Gamma` as the person-level matrix leaves every unclustered path untouched.
+- With clusters crossing groups, $\hat\Omega_C$ cannot be assembled from per-group matrices. It needs a pooled object above the per-group Stage 1.
+- `dwls_gamma()` returns $\Psi'\Psi/N$; the clustered version sums the rows of the same $\Psi$ within clusters first, with `quadcross()`.
+- `vce()` is refused today (spec D10). Only `vce(cluster id)` would be accepted.
+- `e(N_clust)`, `e(clustvar)` and `e(vce)` are Stata's names for what must be posted. DIFFTEST's data check must include the cluster variable.
+- The routines list above came from a search for `diagonal(Gamma)`; before building, confirm it by running, not by search.
+
+## The owner's choices {#sec-cl-open}
+
+**Decided 2026-12-28: the owner accepted all ten recommendations** (E-138). For CR-10, the first release covers one group, groups with separate clusters, and `efa()`; it refuses clusters that span groups, with a clear
+message, and the cross blocks of CR-6 are built next. CR-3 is provisional, and CR-4 stays open until a wider simulation. The table is kept as it was put to the owner.
+That simulation has since run (@sec-cl-16). It supports CR-3, leaves CR-4 open, and suggests the effective $\nu$ of CL15 in place of $J-1$ in CR-5 and in the warning of CR-7. The jackknife of CL17 has since been tested in a full run (@sec-cl-17); it bears on CR-4, CR-5 and CR-7.
+**Decided 2026-12-30 (owner: "i accept the choice of both"):** CR-4, the $F$ reference with $\hat\Gamma_J$ and the effective $\nu$; CR-5, the SE from $\hat\Gamma_J$ with $t$ on the effective $\nu$;
+CR-7, the warning below 20 uses the effective $\nu$ in place of the count. The preset size rule was missed by caution, and the owner chose with that in view. $T_3$ as the test of fit keeps CR-3.
+
+| | Choice | Options | Recommendation and reason |
+|----|--------|----------------|--------------------------------|
+| CR-1 | Weights | WP: person level, estimates unchanged. WC: from the clustered $\Gamma$, as Mplus | **WP.** `vce()` should not move estimates in Stata, lavaan does the same (Mplus does not, so no choice matches both), and WC's tests are worse with few clusters. The cost: WC is more accurate when some items are far more clustered than others (5–7% in one case here, more in extreme ones) |
+| CR-2 | Factor | K1 $\frac{J}{J-1}\frac{N-1}{N}$; K2 $\frac{J}{J-1}$; none | **K1.** It alone has the small-sample factor and also gives today's $\Gamma$ and SEs for one-person clusters. At equal weights its one-group SEs and uncorrected $T_3$ equal Mplus's |
+| CR-3 | $T_3$ with few clusters | (a) as lavaan; (b) corrected trace always with `vce(cluster)`; (c) lavaan's by default, corrected on request | **(b), provisionally,** with lavaan's version also stored. It met both preset criteria on wrong models (@sec-cl-power). It departs from lavaan and from Mplus, neither of which corrects. For ESEM (@sec-cl-esem) it met the power criterion but rejected 7.67% in one cell of 18 (20 clusters, 40 df). Unequal clusters and several groups still need testing |
+| CR-4 | Difference test | uncorrected; corrected | **Leave open** until the wider simulation covers large $d$. $F(1,J-1)$ at $d=1$ is supported |
+| CR-5 | Coefficient tests and intervals | $z$, as today; $t_{J-1}$ | **$t_{J-1}$.** Clearly better at 10 clusters, slightly at 20–30, the same above. lavaan prints $z$ |
+| CR-6 | Clusters crossing groups | keep cross blocks; refuse; ignore, as lavaan | **Keep them.** Dropping them made the SE of a group difference 57% too large in `cl-crossmc`. Mplus's SEs of group differences omit the link too. If that is too large a build for the first release, refuse; do not ignore |
+| CR-7 | Few clusters | refuse; warn; silent | **Refuse below 2 per group, warn below 20,** and note when $q>J-1$ that joint Wald tests are limited. The 20 was chosen after seeing the results. If CR-3 is (b), nested groups with exactly 2 clusters have no groupwise correction and use the floor |
+| CR-8 | Repaired pairs | CL4's form; the uncentred product; refuse | **CL4's form.** The accuracy of the repair under clustering is untested |
+| CR-9 | Fit indices | scaled family as today; also family R1 | **As today,** with a line in the help that the scaled RMSEA and CFI shift with clustering. If CR-3 is (b), correct the baseline's trace by the same rule (CL11); this is untested |
+| CR-10 | First release | everything; or one group, nested groups and `efa()`, without crossing clusters | **ESEM is in the first release (owner, 2026-12-28).** The rest is the owner's call. Crossing clusters are the largest part of the build and the usual case for groups within schools. For nested groups the correction must be groupwise (CL10) |
+
+## What must be run elsewhere {#sec-cl-owed}
+
+Nothing in this file runs in Stata; the build has its own tests there. An independent reviewer with fresh context re-derived CL1 to CL13 on 2026-12-28; its findings are incorporated.
+
+1. **Mplus 8.10:** one group and two groups without shared clusters are done (@sec-cl-mplus). Not known: what Mplus computes when groups share clusters.
+   Nothing here waits on it.
+2. **Stata 18, desktop:** confirm the `_robust` multiplier that K1 relies on (a one-line `ml` or `sem, vce(cluster)` check), and what `test` does when $e(V)$ is singular.
+3. **R, anywhere:** the wider simulation (@sec-cl-16) and the full run (@sec-cl-17) are done, and so is a small one for rotated and shared parameters (@sec-cl-18). Not covered: clusters shared between groups with uneven mixes, two-group `efa()`, binary items, and a deletion that leaves a category empty.
+4. **Stata, after a build:** the suite, one-person clusters against today's results, and lavaan 0.7-2 fixtures for clustered data.
+
+```{r cl-session}
+cat(cl_n, "checks passed;", R.version.string, "; lavaan", as.character(packageVersion("lavaan")), "\n")
+```

@@ -3,6 +3,7 @@
 *! recovery"; Module 12, "No usable start"; derivation @sec-efa-start.
 *!
 *! Written and executed under StataMP 18 on 2026-12-24.
+*! Part 5 and the calls of dwlsmv_fit_start() adapted to the data-based signs of 0.11.0, executed 2026-12-29.
 *!
 *!   1  start loadings against fixtures/expected/efa_start_ref.csv (Jacobi, determinants, Gram-Schmidt in
 *!      R): both branches of h, m = 1, 2, 3, and a case where the .01 floor is active; the echelon zeros
@@ -17,7 +18,8 @@
 *!      was checked at, exactly; the fit converges to the solution the old start and dwls_fit() reach.
 *!      A shared item, an item in two blocks, residual covariances, marker outside factors, a predicted
 *!      block, two blocks, pure blocks of one and two factors
-*!   5  the .7 rule (dwlsmv_hof_start()) with a block: it fires, the rank was checked after it, and the
+*!   5  the start of a one-item factor's paths (dwlsmv_hof_start()) with a block: .7 with the data's signs, the
+*!      block's loadings read at their new start, the rank checked after it, and the
 *!      optimizer starts from that same vector (owner, 2026-12-24)
 *!   6  efa(F2 F1) and efa(F1 F2) give the same start, exactly, and the same fit
 *!   7  both failure causes through the routine that holds the guard, each with a valid input as control;
@@ -512,16 +514,18 @@ capture quietly dwlsmv (F1 F2 -> y1-y6), efa(F2 F1)
 matrix `L21' = e(Lambda_b1)
 te_ok "_rc == 0 & e(T3) == scalar(`t12') & e(iterations) == `i12' & mreldif(`L12', `L21') == 0" "6: the same fit through the command"
 
-* ---- 5  the .7 rule with a block ----
-* a one-item outside factor G under metric(marker), predicting the block and an outside factor H
+* ---- 5  the start of a one-item factor's paths, with a block ----
+* a one-item outside factor G under metric(marker), predicting the block and an outside factor H; g is negatively
+* related to f2 and to h. The echelon sets F2's direction by y2, which hardly loads on it, so F2's sign in the table
+* is chance and the path's sign must follow it: opposite to the start loading of y5
 clear
 set seed 11
 quietly set obs 2000
 quietly {
     generate double g  = rnormal()
     generate double f1 = .5*g + rnormal()
-    generate double f2 = .3*g + rnormal()
-    generate double h  = .6*g + .8*rnormal()
+    generate double f2 = -.5*g + rnormal()
+    generate double h  = -.6*g + .8*rnormal()
     forvalues j = 1/8 {
         generate double l = cond(`j' <= 4, .8*f1 + .1*f2, .1*f1 + .8*f2) + .7*rnormal()
         generate byte y`j' = (l > 0) + (l > .8)
@@ -541,24 +545,57 @@ void te_hof(string scalar blk)
     struct dwlsmv_stage1 scalar st
     struct dwlsmv_parmap scalar par
     real colvector start, s2, thu, tab
-    real scalar i, sf, n7, nt
+    string rowvector fac
+    real scalar i, sf, n7, nt, l5, k1, k2, kh
     st    = *findexternal("dwlsmv_m11_st")
     par   = dwls_identify(subinstr(st_global("TE_CANON"), ";", char(10)), st.map)
     start = s2 = thu = J(0, 1, .)
     sf    = dwlsmv_efa_start(st, par, st_global("TE_CANON"), blk, start)
     te_ck(sf == 0, "5: status 0")
+    // a factor's number is its place on the canonical factor line, where G comes first here
+    fac = tokens(substr(st_global("TE_CANON"), 1, strpos(st_global("TE_CANON"), ";") - 1))
+    k1  = k2 = kh = 0
+    for (i = 2; i <= cols(fac); i++) {
+        if (fac[i] == "F1") {
+            k1 = i - 1
+        }
+        if (fac[i] == "F2") {
+            k2 = i - 1
+        }
+        if (fac[i] == "H") {
+            kh = i - 1
+        }
+    }
+    te_ck(fac[1] == "factor" & k1 > 0 & k2 > 0 & kh > 0, "5: premise, F1, F2 and H are on the factor line")
     tab = J(par.npar, 1, .)
     n7  = nt = 0
+    l5  = .
+    for (i = 1; i <= par.nall; i++) {
+        if (par.ptype[i] == 1 & par.row[i] == 5 & par.col[i] == k2) {
+            l5 = par.value[i]
+        }
+    }
+    // negative with this seed (seen before asserting): from Module 3's positive default loadings F2's sign would be wrong
+    te_ck(l5 < -.3, "5: premise, y5 loads negatively on F2 in the start (" + strofreal(l5) + ")")
     for (i = 1; i <= par.nall; i++) {
         if (par.free[i]) {
             tab[par.fidx[i]] = par.value[i]
             if (par.ptype[i] == 3) {
-                n7 = n7 + (start[par.fidx[i]] == .7)
-                nt = nt + (par.value[i] == .7)
+                // F1 +, F2 against y5's loading, H -
+                if (par.row[i] == k1) {
+                    n7 = n7 + (start[par.fidx[i]] == .7)
+                }
+                else if (par.row[i] == k2) {
+                    n7 = n7 + (start[par.fidx[i]] == (l5 > 0 ? -.7 : .7))
+                }
+                else if (par.row[i] == kh) {
+                    n7 = n7 + (start[par.fidx[i]] == -.7)
+                }
+                nt = nt + (abs(par.value[i]) == .7)
             }
         }
     }
-    te_ck(n7 == 3 & nt == 0, "5: the rule fires on G's three paths, and the table does not hold the .7")
+    te_ck(n7 == 3 & nt == 0, "5: G's three paths start at .7 with the data's signs (" + strofreal(n7) + " do), and the table does not hold the .7")
     te_ck(sum(start :!= tab) == 3, "5: nothing else differs from the table")
     dwlsmv_fit_uls(st, par, s2, thu)
     te_ck(rows(s2) == par.npar & s2 == start, "5: the optimizer starts from the vector the rank was checked at")
@@ -604,7 +641,7 @@ te_ok "e(converged) == 1" "5: the command converges"
 te_model "`hof'" "" marker "F1 F2"
 mata:
 mata drop dwlsmv_hof_start()
-real scalar dwlsmv_hof_start(struct dwlsmv_parmap scalar par, real colvector start)
+real scalar dwlsmv_hof_start(struct dwlsmv_stage1 vector sts, struct dwlsmv_parmap scalar par, real colvector start)
 {
     real scalar i
     for (i = 1; i <= par.nall; i++) {
@@ -929,7 +966,7 @@ struct dwlsmv_fit scalar dwlsmv_fit_noretry(struct dwlsmv_stage1 vector sts, str
 {
     external real colvector TE_S1
     real colvector start, thu
-    TE_S1 = dwlsmv_fit_start(par)
+    TE_S1 = dwlsmv_fit_start(sts, par)
     start = thu = J(0, 1, .)
     dwlsmv_fit_uls(sts, par, start, thu)
     return(dwlsmv_fit_from(sts, par, thu))
@@ -941,7 +978,7 @@ void te_want()
     external real colvector TE_W1, TE_W0, TE_S1
     st    = *findexternal("dwlsmv_m11_st")
     par   = dwls_identify(subinstr(st_global("TE_CANON"), ";", char(10)), st.map)
-    TE_W0 = dwlsmv_fit_start(par)
+    TE_W0 = dwlsmv_fit_start(st, par)
     TE_W1 = TE_S1 = J(0, 1, .)
     te_ck(dwlsmv_efa_start(st, par, st_global("TE_CANON"), "F1 F2", TE_W1) == 0, "10: a start for the comparison")
 }

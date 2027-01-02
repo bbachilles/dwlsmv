@@ -135,7 +135,6 @@ void dwlsmv_m11_std_gc(real rowvector b, real matrix V, string matrix cs, string
     real rowvector seen
     string rowvector fac, tags, w, lines
     string colvector ln
-    string scalar eq, nm, head, x, y
     real scalar q, nI, nf, G, i, j, f, h, c, gr, m, kd, r, cc, a, nfree, nextra, first, pos, gc, gi, Vjj
     pointer(real matrix) rowvector Lp, Pp
     pointer(real colvector) rowvector omp, alp
@@ -176,109 +175,9 @@ void dwlsmv_m11_std_gc(real rowvector b, real matrix V, string matrix cs, string
         _error("dwlsmv: internal error, e(V) is not symmetric")
     }
 
-    // ---- factors, from the psi_ff rows --------------------------------------
-    fac = J(1, 0, "")
-    for (i = 1; i <= q; i++) {
-        if (cs[i, 1] == "/" & substr(cs[i, 2], 1, 4) == "var(") {
-            gr = dwlsmv_sg_tag(cs[i, 2], tags, head)
-            if (gr == 1) {
-                x = substr(head, 5, strlen(head) - 5)
-                fac = fac, x
-            }
-        }
-    }
+    // ---- factors, and one group and one kind per row (dwlsmv_m11_ptab_g) ------
+    dwlsmv_m11_ptab_g(cs, ind, tags, fac, tab)
     nf = cols(fac)
-    if (nf == 0) {
-        _error("dwlsmv: internal error, no factor variance row in e(b)")
-    }
-    for (f = 1; f <= nf; f++) {
-        if (dwlsmv_sg_at(fac[f], fac) == 0 | anyof(ind, fac[f])) {
-            _error("dwlsmv: internal error, ambiguous factor name in e(b)")
-        }
-    }
-
-    // ---- one group and one kind per row ------------------------------------
-    tab = J(q, 4, 0)
-    for (i = 1; i <= q; i++) {
-        eq = cs[i, 1]
-        nm = cs[i, 2]
-        gr = dwlsmv_sg_tag(nm, tags, head)
-        if (gr == 0) {
-            _error("dwlsmv: internal error, e(b) row has no group")
-        }
-        if (eq == "/") {
-            if (substr(head, 1, 4) == "var(" | substr(head, 1, 4) == "cov(") {
-                x = substr(head, 5, strlen(head) - 5)
-                y = x
-                if (substr(head, 1, 4) == "cov(") {
-                    a = strpos(x, ",")
-                    if (a == 0) {
-                        _error("dwlsmv: internal error, e(b) cov row not recognized")
-                    }
-                    y = substr(x, a + 1, .)
-                    x = substr(x, 1, a - 1)
-                }
-                r  = dwlsmv_sg_at(x, fac)
-                cc = dwlsmv_sg_at(y, fac)
-                if (r == 0 | cc == 0) {
-                    _error("dwlsmv: internal error, e(b) psi row not recognized")
-                }
-                tab[i, .] = (3, gr, max((r, cc)), min((r, cc)))
-            }
-            else if (substr(head, 1, 6) == "scale(") {
-                r = dwlsmv_sg_at(substr(head, 7, strlen(head) - 7), ind)
-                if (r == 0) {
-                    _error("dwlsmv: internal error, e(b) omega row not recognized")
-                }
-                tab[i, .] = (5, gr, r, 1)
-            }
-            else if (substr(head, 1, 5) == "mean(") {
-                r = dwlsmv_sg_at(substr(head, 6, strlen(head) - 6), fac)
-                if (r == 0) {
-                    _error("dwlsmv: internal error, e(b) alpha row not recognized")
-                }
-                tab[i, .] = (6, gr, r, 1)
-            }
-            else {
-                _error("dwlsmv: internal error, e(b) row not recognized")
-            }
-        }
-        else if (substr(eq, 1, 1) == "/") {
-            r = dwlsmv_sg_at(substr(eq, 2, .), ind)
-            if (r == 0 | substr(head, 1, 5) != "c.cut") {
-                _error("dwlsmv: internal error, e(b) threshold row not recognized")
-            }
-            cc = strtoreal(substr(head, 6, .))
-            if (cc >= . | cc != floor(cc) | cc < 1) {
-                _error("dwlsmv: internal error, e(b) threshold row not recognized")
-            }
-            tab[i, .] = (1, gr, r, cc)
-        }
-        else if (anyof(fac, eq)) {
-            _error("dwlsmv: internal error, a structural path reached standardization")
-        }
-        else {
-            r = dwlsmv_sg_at(eq, ind)
-            if (r == 0) {
-                _error("dwlsmv: internal error, e(b) row not recognized")
-            }
-            if (head == "") {
-                tab[i, .] = (4, gr, r, 1)
-            }
-            else {
-                cc = (substr(head, 1, 2) == "c." ? dwlsmv_sg_at(substr(head, 3, .), fac) : 0)
-                if (cc == 0) {
-                    _error("dwlsmv: internal error, e(b) loading row not recognized")
-                }
-                tab[i, .] = (2, gr, r, cc)
-            }
-        }
-        if (i > 1) {
-            if (dwlsmv_sg_find(tab[1..i - 1, .], tab[i, 1], tab[i, 2], tab[i, 3], tab[i, 4])) {
-                _error("dwlsmv: internal error, e(b) has a row twice")
-            }
-        }
-    }
 
     // ---- the rows make the complete table -----------------------------------
     m = 0

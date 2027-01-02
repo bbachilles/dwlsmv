@@ -1,0 +1,237 @@
+---
+# SPDX-License-Identifier: CC-BY-4.0 AND GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Erik Ruzek
+# Prose and mathematics: CC BY 4.0. Code chunks: GPL-3.0-or-later.
+title: "The start of a one-item outside factor's paths"
+format: html
+---
+
+*Drafted 2026-12-28 for 0.11.0 (cloud thread). In its own file because other derivations are being written at the same time; it continues
+`@sec-so-hof` (SO7) of `dwlsmv-derivations.qmd` and replaces only SO7.4's ".7". **Executed in R 4.3.3 only**, by the drafting thread; `hs-verify: 28 of 28`; eleven deliberate errors were tried and each was caught by a failing check. No Stata was run for these checks.
+Evidence from simulated data is separate: E-135.*
+
+## Setting
+
+$G$ is measured by one item $y_0$ with loading 1, $\psi_G$ is free, and $G$ has free paths $b_k$ to $K\ge2$ factors $F_k$ (the children). $r_{0i}$ is the Stage 1 correlation of $y_0$ with item $i$; $\Lambda$ holds
+the loadings of the other items at the start; $c_k=\operatorname{Cov}(G,F_k)$. With no other predictor of $F_k$, $c_k=b_k\psi_G$. Today every free $b_k$ starts at $\beta=.7$ and $\psi_G$ at 1 (Module 3's default, moved by up to .05 at its second point).
+$b_k^*,\psi_G^*,c_k^*$ are the values at an exact solution.
+
+## HS1. Two regions that a small step cannot join
+
+**Derived.** For $\psi_G\ne0$ put $u=1/\psi_G$. By SO7.1 the implied correlations are polynomials in $(c,u)$:
+$\sigma_{0i}=\lambda_ic_k$, $\sigma_{ij}=\lambda_i\lambda_jc_kc_lu$ between $F_k$ and $F_l$, and $\lambda_i\lambda_j(\psi_k+c_k^2u)$ within $F_k$. SO7's ridge is $u=0$, an ordinary point in these coordinates, with $\psi_G>0$ on one side and $\psi_G<0$ on the other.
+In the fitted coordinates $(b,\psi_G)$ the two sides are separated: $\psi_G$ can change sign only through infinity ($u=0$) or through $\psi_G=0$, where every $c_k$ is 0 while the $b_k$ stay finite.
+
+**What follows.** A step that lands at $\psi_G<0$ when the solution has $\psi_G>0$ puts the optimizer on the wrong side of a barrier. It can still jump back, so this explains failures; it does not prove one.
+
+## HS2. What the one item says about the signs
+
+**Derived.** For an item $i$ other than $y_0$, with no residual covariance with it, $\rho_{0i}=\sum_k\lambda_{ik}c_k$, whatever the rest of the structural model is (the sum is over all factors with items). So
+$$\hat c=\arg\min_c\sum_{i\ne0}\Bigl(r_{0i}-\sum_k\lambda_{ik}c_k\Bigr)^2$$
+gives $c$ exactly when the correlations and loadings are exact. $\hat c_k$ is a **total** covariance. With one predictor its sign is that of $b_k\psi_G$, so of $b_k$ when $\psi_G>0$.
+
+**Separate sums can give the wrong sign.** $\sum_i\lambda_{ik}r_{0i}$ is the $k$-th entry of $\Lambda'\Lambda c$. It has $c_k$'s sign when no item loads on two factors, but not always in an `efa()` block (example in `hs-2`). The two agree outside blocks.
+
+**Which way a factor points.** The start loadings must point the way the solution does. A block's do: they come from the data. A child with a marker is oriented by it, and its other free loadings start at +.7 even when the item is reverse-coded. So for $\hat c$ only, such a loading takes the sign of $r_{im}$, $m$ the marker:
+$\rho_{im}=\lambda_i\operatorname{Var}(F_k)$. A child with no fixed loading can point either way, and needs no adjustment.
+
+## HS3. The first step
+
+Take the children's loadings as known, so that the unknowns are $b$ and $\psi_G$, and let the targets be exact: $c_k^*$ for the pairs with $y_0$, $m_{kl}=c_k^*c_l^*/\psi_G^*$ between children, $\psi_G^*>0$, all $c_k^*\ne0$. (The within-factor pairs are fitted by $\psi_k$, which is free here.) The start is $b_k=\beta v_k$, $\psi_G=1$.
+
+**(a) Derived. Signs only ($v_k=\pm1$).** If the step fits the linearized equations for $c$, then $\delta b_k=c_k^*-\beta v_k-\beta v_k\delta\psi$. Putting this into the equations for $m_{kl}$ leaves one unknown, $\psi_1=1+\delta\psi$:
+$$\beta^2v_kv_l\,\psi_1=\beta(v_lc_k^*+v_kc_l^*)-m_{kl}\quad\text{for every pair, so}\quad
+\psi_1=\operatorname*{mean}_{k<l}\Bigl[\frac{v_kc_k^*+v_lc_l^*}{\beta}-\frac{v_kv_lm_{kl}}{\beta^2}\Bigr],$$
+a mean with the pairs' weights.
+
+- *Every sign wrong:* then $v_kc_k^*<0$ and $v_kv_lm_{kl}>0$ throughout, so **$\psi_1<0$ always.** The first step crosses HS1's barrier.
+- *Every sign right:* $\psi_1>0$ whenever every pair has $1/|b_k^*|+1/|b_l^*|>1/\beta$, in particular when every $|b_k^*|<2\beta=1.4$.
+- *Some right:* either can happen.
+
+**(b) Derived. Signs and proportions, $v_k=c_k^*/\max_j|c_j^*|$.** Every pair now gives the same equation, so the linearized system is solved exactly, whatever the weights. With $q=\max_k|b_k^*|/\beta$,
+$$\psi_1=\psi_G^*\,(2q-q^2),\qquad 1-\psi_1/\psi_G^*=(1-q)^2 .$$
+This is Newton's iteration for a reciprocal. $\psi_1>0$ exactly when $\max_k|b_k^*|<1.4$, and it never exceeds $\psi_G^*$.
+
+**Not covered.** Loadings are not known in a fit, the targets are not exact, and only the first step is described. When $\max|b_k^*|\ge1.4$ (a strong effect and a weak item), even the right signs can start with a step to $\psi_G\le0$.
+
+## HS4. The result should not depend on how the item is coded
+
+**Derived.** Reverse the coding of $y_0$. Its thresholds and every $r_{0i}$ change sign; $\operatorname{diag}\Gamma$ keeps its values (in matching order). The model absorbs this by $b\mapsto-b$. A Gauss–Newton step commutes with such a sign change, so if the start changes in the same way,
+every iterate is mirrored and convergence, $T$ and the iteration count are the same. A start built from $\hat c$ changes in that way. **+.7 does not:** with all paths positive its signs are all right, and after reverse-coding they are all wrong, HS3(a)'s failing case. Today two codings of the same item can therefore give a fit and a failure.
+The same holds for a block column whose orientation changes.
+
+*Limit.* The mirroring is exact when no other start tied to $G$ is off 0. A free covariance of $G$ with another factor starts within ±.05 of 0 at Module 3's second point and does not change sign.
+
+## HS5. No clear sign
+
+**Derived.** With signs only, the start jumps when a $\hat c_k$ crosses 0. With HS3(b)'s start $b_k$ goes through 0, so nothing has to be decided, and one path near 0 does not put the start on the ridge, because the largest path is .7. Only $\hat c=0$ in every entry leaves the start undefined; then +.7 is kept, as today.
+If every $c_k^*$ is 0 and $\psi_G^*\ne0$, every $b_k^*$ is 0 and $\psi_G$ enters no fitted correlation: the solution itself is then not identified, and no start can mend that. Near that point slow or failed fits are to be expected from any start.
+
+## HS6. Two one-item factors
+
+$G_1$ and $G_2$, both of this kind, predict the same children and covary freely.
+
+**Derived. If the starting columns are equal or opposite, $b_{\cdot2}=\pm b_{\cdot1}$, then $\Delta$ is rank deficient there.** Let $\delta\psi_{11}=1$, $\delta\psi_{22}=-1$, $\delta\psi_{12}=0$ and $\delta B=-B\,\delta\Psi\,\Psi^{-1}$. The covariances $B\Psi$ of the one-item factors with the children do not change; the children's change by
+$-B\,\delta\Psi B'=-(b_{\cdot1}b_{\cdot1}'-b_{\cdot2}b_{\cdot2}')=0$. So **today's +.7 is always deficient with two such factors on the same children**, and so are signs alone when the two factors' signs agree or are all opposite.
+
+**Derived. With an `efa()` block, agreement on the block's factors is enough.** Let $e$ be the block's rows and $H$ an outside child. A change of the block's own factor covariance is absorbed by its loadings: replace $\Lambda_e$ by $\Lambda_e(I-A)$ and $B_e\Psi$ by $(I+A)B_e\Psi$ (to first order), where $A$ is chosen
+to make the change in $\Phi_{ee}$ and to keep the echelon zero. What is left to satisfy is only $B_e\,\delta\Psi\,b_H'=0$: $b_{k1}b_{H1}\delta\psi_{11}+b_{k2}b_{H2}\delta\psi_{22}=0$ for each block factor $k$. With entries $\pm.7$ this has a solution exactly when the two columns are equal or opposite **on the block**, whatever they are on $H$.
+(The argument needs an $A$ to exist; `hs-6b` checks the count at all sign patterns.)
+
+**Consequence.** In a model with an `efa()` block the rank is checked at this start (spec §4.8), so by this result the command stops with rc 3498 on a model that is identified. (Seen in Stata 18, 2026-12-28, 10 of 10 datasets.) In a model without one, the first step is taken at a singular point.
+
+With HS3(b)'s start, applied to each factor, the two columns are equal or opposite only when the data's own $\hat c$ are proportional.
+
+**Total or partial.** $\hat c_{\cdot g}$ mixes in the other factor's effect, so its sign can differ from the path's. The partial value needs $\Psi^{-1}$, so the items' reliabilities, which the start does not have. At a start with $\Psi$ near $I$, the total is what fits the $y_0$ correlations.
+
+## HS7. Can a fit that converges today change?
+
+**Derived.** The start changes neither $F$ nor its stationary points. A fit that converges today can therefore only (i) reach the same point, (ii) reach another stationary point, or (iii) not converge. Nothing derived here rules out (ii) or (iii). With signs only, a model whose $\hat c$ are all positive keeps exactly today's start, so exactly today's result; with HS3(b)'s start
+every fit the rule touches starts elsewhere. How often (ii) and (iii) happen is measured in E-135. A model without a one-item factor of this kind is not touched.
+
+## HS8. The factor's variance fixed at 1 {#sec-hs-uv}
+
+*Added 2026-12-28, after the owner accepted extending the rule to this form.* Now $\psi_G=1$ is fixed and $y_0$'s loading $\lambda_0$ is free, starting at $\beta=.7$ (SO7.3(b)). $c_k=\lambda_0b_k$ and $m_{kl}=b_kb_l$. Loadings of the children are taken as known and the targets as exact, as in HS3. The start is $b_k=\epsilon v_k$, $v_k=\pm1$.
+
+**(a) Derived. The first step.** Fitting the linearized equations for $c$ gives $\delta b_k=(c_k^*-\beta\epsilon v_k-\epsilon v_k\delta\lambda)/\beta$. The children's pairs then give, with weights averaging over pairs,
+$$\lambda_1=\beta+\delta\lambda=\operatorname*{mean}_{k<l}\Bigl[\frac{v_kc_k^*+v_lc_l^*}{2\epsilon}+\frac{\beta}{2}-\frac{\beta\,v_kv_lm_{kl}^*}{2\epsilon^2}\Bigr].$$
+
+**(b) Derived. Why today's start fails.** Today $\epsilon\le.05$. The last term grows like $1/\epsilon^2$: with $m^*=.2$ and $\epsilon=.05$ it is 28 in size, so **the first step throws $\lambda_0$ far out along SO7's ridge**, where the $b_k$ are near 0. At exactly 0 paths, $\lambda_0$ has no effect on the correlations at all.
+
+**(c) Derived. The data's signs at $\epsilon=\beta$.** With $v_k=\operatorname{sign}c_k^*$ and $\lambda_0^*>0$, $v_kv_lm_{kl}^*=|b_k^*b_l^*|$ and
+$$\lambda_1=\operatorname*{mean}_{k<l}\frac{\lambda_0^*(|b_k^*|+|b_l^*|)+\beta^2-|b_k^*b_l^*|}{2\beta},$$
+positive whenever every $|b_k^*b_l^*|<\beta^2+\lambda_0^*(|b_k^*|+|b_l^*|)$, in particular when every $|b_k^*|\le.7$.
+
+**(d) Derived. Only the relative signs matter for reaching a solution.** $(\lambda_0,b)\mapsto(-\lambda_0,-b)$ leaves every correlation unchanged, so there are two mirrored solutions. If every sign is wrong, the start has the right signs for the mirrored one, up to $\lambda_0$'s own sign. That is why +.7 on every path does well when all paths share a sign, and badly when they do not.
+There is no barrier of HS1's kind, since $\psi_G$ is fixed.
+
+*HS4 holds in this form:* reverse-coding $y_0$ maps $\lambda_0^*b$ to its negative; the start's $b$ changes sign while $\lambda_0$ starts at +.7, and $(\lambda_0,b)\mapsto(\lambda_0,-b)$ is what the reversed correlations need. The iterates are mirrored.
+
+## Checks
+
+```{r hs-core}
+# Base R only. Everything new starts with hs_.
+hs_n <- new.env(); hs_n$n <- hs_n$ok <- 0
+hs_check <- function(label, cond) { cond <- length(cond) > 0 && isTRUE(all(cond)); hs_n$n <- hs_n$n + 1; hs_n$ok <- hs_n$ok + cond; cat(if (cond) "ok   " else "FAIL ", label, "\n", sep = ""); invisible(cond) }
+hs_off <- function(M) M[lower.tri(M)]
+# Items: three per child, then the one-item factors' items. Unknowns x: free loadings, b (children x q), psi children, Psi of the q factors (lower triangle)
+hs_K <- 3; hs_L <- cbind(rep(1:9, 1), rep(1:3, each = 3)); hs_fl <- c(2, 3, 5, 6, 8, 9)
+hs_mat <- function(x, q) { L <- matrix(0, 9 + q, 3 + q); L[cbind(c(1, 4, 7), 1:3)] <- 1; L[cbind(hs_fl, rep(1:3, each = 2))] <- x[1:6]; L[cbind(9 + 1:q, 3 + 1:q)] <- 1
+  B <- matrix(0, 3 + q, 3 + q); B[1:3, 3 + 1:q] <- x[6 + 1:(3 * q)]; P <- diag(3 + q); diag(P)[1:3] <- x[6 + 3 * q + 1:3]; W <- matrix(0, q, q); W[lower.tri(W, TRUE)] <- x[9 + 3 * q + seq_len(q * (q + 1) / 2)]
+  W <- W + t(W) - diag(diag(W), q); P[3 + 1:q, 3 + 1:q] <- W; list(L = L, B = B, P = P) }
+hs_sig <- function(x, q = 1) { m <- hs_mat(x, q); A <- solve(diag(3 + q) - m$B); hs_off(m$L %*% A %*% m$P %*% t(A) %*% t(m$L)) }
+hs_jac <- function(f, x) vapply(seq_along(x), function(i) { z <- as.complex(x); z[i] <- z[i] + 1e-30i; Im(f(z)) / 1e-30 }, numeric(length(f(x))))
+hs_lam <- c(.9, 1.1, .8, 1.2, 1, .7); hs_psi <- c(.35, .4, .3)
+hs_x <- function(b, psi) c(hs_lam, b, hs_psi, psi)
+hs_fac <- c(rep(1:3, each = 3), 0); hs_li <- c(1, hs_lam[1:2], 1, hs_lam[3:4], 1, hs_lam[5:6], 1)
+```
+
+```{r hs-1}
+# HS1: the polynomial form, written pair by pair and not from the matrices
+hs_poly <- function(cc, u) { S <- matrix(0, 10, 10); for (i in 1:10) for (j in 1:10) { a <- hs_fac[i]; b <- hs_fac[j]
+  S[i, j] <- hs_li[i] * hs_li[j] * (if (a == 0 || b == 0) c(cc, NA)[max(a, b, 1)] else if (a == b) hs_psi[a] + cc[a]^2 * u else cc[a] * cc[b] * u) }; hs_off(S) }
+hs_c <- c(.25, -.2, -.3); hs_t <- c(.3, 5, 1e4, -1e4, -5, -.3)
+hs_check("HS1 sigma is the polynomial in (c, u), for both signs of psi_G", vapply(hs_t, function(t) max(abs(hs_sig(hs_x(hs_c / t, t)) - hs_poly(hs_c, 1 / t))), 0) < 1e-12)
+hs_check("HS1 both sides meet at u = 0 (psi_G = +-1e4: within 1e-4 of the point u = 0)", vapply(c(1e4, -1e4), function(t) max(abs(hs_sig(hs_x(hs_c / t, t)) - hs_poly(hs_c, 0))), 0) < 1e-4)
+```
+
+```{r hs-2}
+# HS2: regression recovers c; separate sums can miss a sign in a block
+hs_Lb <- cbind(c(.8, .7, .6, .5, .5, .4), c(0, .5, .4, .7, .6, .5)); hs_cb <- c(.5, -.15); hs_r <- as.vector(hs_Lb %*% hs_cb)
+hs_check("HS2 the joint regression returns c exactly", max(abs(qr.solve(hs_Lb, hs_r) - hs_cb)) < 1e-14)
+hs_check("HS2 separate sums: wrong sign for the second factor in this block", sign(crossprod(hs_Lb, hs_r)) == c(1, 1))
+hs_S <- diag(10); hs_S[lower.tri(hs_S)] <- hs_sig(hs_x(hs_c / .3, .3)); hs_S <- hs_S + t(hs_S) - diag(10)
+hs_check("HS2 from the implied correlations of a model with other covariances among the children", max(abs(qr.solve(cbind(hs_li[1:9] * outer(hs_fac[1:9], 1:3, "==")), hs_S[1:9, 10]) - hs_c)) < 1e-12)
+# reverse-coded items behind a marker: +.7 for all gives the wrong sign, the marker adjustment the right one
+hs_l <- c(1, -1.1, -.9); hs_ph <- .5; hs_r0 <- hs_l * .3; hs_rm <- hs_l * hs_ph; hs_w <- c(1, .7, .7); hs_wa <- hs_w * c(1, sign(hs_rm[-1]))
+hs_check("HS2 marker adjustment: without it the sign is wrong, with it right", sum(hs_w * hs_r0) < 0 && sum(hs_wa * hs_r0) > 0)
+```
+
+```{r hs-3}
+# HS3: the first Gauss-Newton step of the reduced problem (b, psi), from the Jacobian and not from the closed form
+hs_pr <- t(combn(3, 2)); hs_red <- function(y) { b <- y[1:3]; p <- y[4]; c(b * p, b[hs_pr[, 1]] * b[hs_pr[, 2]] * p) }
+hs_beta <- .7
+hs_step <- function(v, cs, ps, w, exact) { y0 <- c(hs_beta * v, 1); J <- hs_jac(hs_red, y0); e <- c(cs, cs[hs_pr[, 1]] * cs[hs_pr[, 2]] / ps) - hs_red(y0)
+  if (exact) { A <- J[1:3, ]; H <- crossprod(J[4:6, ], w[4:6] * J[4:6, ]); k <- rbind(cbind(H, t(A)), cbind(A, matrix(0, 3, 3))); d <- solve(k, c(crossprod(J[4:6, ], w[4:6] * e[4:6]), e[1:3]))[4] } else
+    d <- solve(crossprod(J, w * J), crossprod(J, w * e))[4]
+  1 + d }
+set.seed(20261228); hs_o <- t(replicate(2000, { ps <- runif(1, .1, 1); bs <- runif(3, .05, 1.39) * sample(c(-1, 1), 3, TRUE); cs <- bs * ps; w <- runif(6, .3, 3); s <- sign(cs); m <- cs[hs_pr[, 1]] * cs[hs_pr[, 2]] / ps
+  cf <- function(v) { z <- (v[hs_pr[, 1]] * cs[hs_pr[, 1]] + v[hs_pr[, 2]] * cs[hs_pr[, 2]]) / hs_beta - v[hs_pr[, 1]] * v[hs_pr[, 2]] * m / hs_beta^2; sum(w[4:6] * z) / sum(w[4:6]) }
+  one <- c(1, 1, 1); q <- max(abs(bs)) / hs_beta
+  c(right = hs_step(s, cs, ps, w, TRUE), wrong = hs_step(-s, cs, ps, w, TRUE), plus = hs_step(one, cs, ps, w, TRUE), cr = cf(s), cw = cf(-s), cp = cf(one), prop = hs_step(cs / max(abs(cs)), cs, ps, w, FALSE), pcf = ps * (2 * q - q^2), ps = ps) }))
+hs_check("HS3(a) closed form of psi_1 for right, wrong and all-plus signs", abs(hs_o[, c("right", "wrong", "plus")] - hs_o[, c("cr", "cw", "cp")]) < 1e-9)
+hs_check("HS3(a) every sign wrong: psi_1 < 0 in all 2000 draws", hs_o[, "wrong"] < 0)
+hs_check("HS3(a) every sign right and |b*| < 1.4: psi_1 > 0 in all 2000 draws", hs_o[, "right"] > 0)
+hs_check("HS3(a) all plus: both outcomes occur", any(hs_o[, "plus"] < 0) && any(hs_o[, "plus"] > 0))
+hs_check("HS3(b) proportional start: psi_1 = psi*(2q - q^2) for any weights, positive and at most psi*", abs(hs_o[, "prop"] - hs_o[, "pcf"]) < 1e-9 & hs_o[, "prop"] > 0 & hs_o[, "prop"] <= hs_o[, "ps"] + 1e-9)
+hs_cs <- c(1.8, .5, .4) * .2; hs_check("HS3(b) control: max|b*| above 1.4 gives psi_1 < 0", hs_step(hs_cs / max(hs_cs), hs_cs, .2, rep(1, 6), FALSE) < 0)
+```
+
+```{r hs-4}
+# HS4: reverse-coding y_0. Full item model, noisy s, random weights; plain Gauss-Newton with halving
+hs_gn <- function(s, w, x, n = 60, q = 1) { f <- sum(w * (s - hs_sig(x, q))^2); P <- list(x); for (i in 1:n) { J <- hs_jac(function(z) hs_sig(z, q), x); e <- s - hs_sig(x, q); H <- crossprod(J, w * J)
+    d <- tryCatch(as.vector(solve(H, crossprod(J, w * e), tol = 1e-30)), error = function(e) NULL); if (is.null(d)) break
+    t <- 1; repeat { f1 <- sum(w * (s - hs_sig(x + t * d, q))^2); if ((is.finite(f1) && f1 <= f) || t < 1e-10) break; t <- t / 2 }; if (t < 1e-10) break; x <- x + t * d; f <- f1; P <- c(P, list(x)) }
+  J <- hs_jac(function(z) hs_sig(z, q), x); list(x = x, F = f, g = max(abs(crossprod(J, w * (s - hs_sig(x, q))))), P = P) }
+hs_scale <- function(S, q = 1) { Lw <- c(1, .7, .7) * outer(hs_fac[1:9], 1:3, "=="); for (k in 1:3) { i <- 3 * k - 1:0; Lw[i, k] <- Lw[i, k] * sign(S[i, 3 * k - 2]) }; C <- qr.solve(Lw, S[1:9, 9 + 1:q, drop = FALSE]); .7 * C / rep(apply(abs(C), 2, max), each = 3) }
+hs_full <- function(s, p) { S <- diag(p); S[lower.tri(S)] <- s; S + t(S) - diag(p) }
+set.seed(71); hs_s <- hs_sig(hs_x(c(.6, .5, .55), .4)) + rnorm(45, 0, .02); hs_w1 <- runif(45, .5, 2)
+hs_y0 <- which(row(diag(10))[lower.tri(diag(10))] == 10); hs_s2 <- hs_s; hs_s2[hs_y0] <- -hs_s2[hs_y0]
+hs_st <- function(b) c(rep(.7, 6), b, rep(1, 3), 1); hs_D <- c(rep(1, 6), rep(-1, 3), rep(1, 4))
+hs_a <- hs_gn(hs_s, hs_w1, hs_st(hs_scale(hs_full(hs_s, 10)))); hs_b <- hs_gn(hs_s2, hs_w1, hs_st(hs_scale(hs_full(hs_s2, 10))))
+hs_check("HS4 data-based start: every iterate is mirrored, and both codings reach the minimum", length(hs_a$P) == length(hs_b$P) && max(mapply(function(u, v) max(abs(u - hs_D * v)), hs_a$P, hs_b$P)) < 1e-9 && hs_a$g < 1e-9 && hs_b$g < 1e-9)
+hs_p <- hs_gn(hs_s, hs_w1, hs_st(rep(.7, 3))); hs_r2 <- hs_gn(hs_s2, hs_w1, hs_st(rep(.7, 3)))
+cat("HS4 with +.7: F", hs_p$F, "and, reverse-coded,", hs_r2$F, "; psi_G after the first step", hs_p$P[[2]][13], hs_r2$P[[2]][13], "\n")
+hs_check("HS4 +.7: the first steps are not mirrored, and the reverse-coded one has psi_G < 0", hs_p$P[[2]][13] > 0 && hs_r2$P[[2]][13] < 0)
+hs_z <- hs_s; hs_e <- vapply(c(1e-3, 1e-6, -1e-6, -1e-3), function(e) { z <- hs_full(hs_z, 10); z[1:3, 10] <- z[10, 1:3] <- e * c(1, .7, .7) * c(1, sign(z[2:3, 1])); hs_scale(z)[1] }, 0)
+hs_check("HS5 the scaled start passes through 0 continuously with c_1", all(sign(hs_e) == c(1, 1, -1, -1)) && max(abs(hs_e[2:3])) < 1e-4)
+```
+
+```{r hs-6}
+# HS6: two one-item factors on the same children
+hs_rank <- function(b1, b2, r = .03) { J <- hs_jac(function(z) hs_sig(z, 2), c(rep(.7, 6), b1, b2, rep(1, 3), 1, r, 1)); d <- svd(J)$d; sum(d > 1e-8 * d[1]) }
+hs_np <- 6 + 6 + 3 + 3; s3 <- as.matrix(expand.grid(c(1, -1), c(1, -1), c(1, -1)))
+hs_rk <- apply(s3, 1, function(v) hs_rank(rep(.7, 3), .7 * v)); hs_eq <- abs(rowSums(s3)) == 3
+hs_check("HS6 equal or opposite columns: rank one short", hs_rk[hs_eq] == hs_np - 1); hs_check("HS6 other sign patterns: full rank", hs_rk[!hs_eq] == hs_np)
+hs_check("HS6 also when psi_12 starts at 0 or .5", vapply(c(0, .5), function(r) hs_rank(rep(.7, 3), rep(.7, 3), r) == hs_np - 1, NA))
+hs_x2 <- c(hs_lam, .5, .6, .4, .3, .1, .35, hs_psi, .5, .2, .6); hs_v <- hs_scale(hs_full(hs_sig(hs_x2, 2), 11), 2)
+hs_check("HS6 all paths positive, scaled data-based start: full rank, where +.7 and signs alone are deficient", hs_rank(hs_v[, 1], hs_v[, 2]) == hs_np && all(hs_v > 0))
+hs_check("HS6 the model itself is identified at the true values", { d <- svd(hs_jac(function(z) hs_sig(z, 2), hs_x2))$d; sum(d > 1e-8 * d[1]) == hs_np })
+```
+
+```{r hs-6b}
+# HS6 with an efa() block: F1, F2 (8 items, echelon, Psi = I), H (4 items, marker), two one-item factors
+hs_Le <- cbind(c(.7,.6,.7,.5,.1,-.2,.1,.05), c(0,.2,.1,.05,.7,.6,.7,.5)); hs_fe <- which(col(hs_Le) <= pmin(row(hs_Le), 2))
+hs_sb <- function(x) { L <- matrix(0, 14, 5); Le <- matrix(0, 8, 2); Le[hs_fe] <- x[1:15]; L[1:8, 1:2] <- Le; L[9:12, 3] <- c(1, x[16:18]); L[13, 4] <- L[14, 5] <- 1
+  B <- matrix(0, 5, 5); B[1:3, 4:5] <- x[19:24]; P <- diag(5); P[3, 3] <- x[25]; P[4, 4] <- x[26]; P[5, 5] <- x[28]; P[4, 5] <- P[5, 4] <- x[27]; A <- solve(diag(5) - B); hs_off(L %*% A %*% P %*% t(A) %*% t(L)) }
+hs_rb <- function(b1, b2) { d <- svd(hs_jac(hs_sb, c(hs_Le[hs_fe], rep(.7, 3), b1, b2, 1, 1, .03, 1)))$d; sum(d > 1e-8 * d[1]) }
+hs_kb <- apply(s3, 1, function(v) hs_rb(rep(.7, 3), .7 * v)); hs_eb <- s3[, 1] == s3[, 2]
+hs_check("HS6 with a block: rank one short exactly when the columns agree or are opposite on the block", all(hs_kb[hs_eb] == 27) && all(hs_kb[!hs_eb] == 28))
+hs_check("HS6 with a block: the model is identified at unequal paths", hs_rb(c(.5, .4, .5), c(.3, -.2, .35)) == 28)
+```
+
+```{r hs-8}
+# HS8: psi_G = 1 fixed, lambda_0 free. y = (b, lambda_0)
+hs_redu <- function(y) c(y[1:3] * y[4], y[hs_pr[, 1]] * y[hs_pr[, 2]])
+hs_ustep <- function(v, eps, bs, l0, w) { y0 <- c(eps * v, hs_beta); J <- hs_jac(hs_redu, y0); e <- hs_redu(c(bs, l0)) - hs_redu(y0); A <- J[1:3, ]; H <- crossprod(J[4:6, ], w * J[4:6, ])
+  hs_beta + solve(rbind(cbind(H, t(A)), cbind(A, matrix(0, 3, 3))), c(crossprod(J[4:6, ], w * e[4:6]), e[1:3]), tol = 1e-30)[4] }
+hs_ucf <- function(v, eps, bs, l0, w) { k <- hs_pr[, 1]; l <- hs_pr[, 2]; z <- (v[k] * bs[k] + v[l] * bs[l]) * l0 / (2 * eps) + hs_beta / 2 - hs_beta * v[k] * v[l] * bs[k] * bs[l] / (2 * eps^2); sum(w * z) / sum(w) }
+set.seed(20261229); hs_u <- t(replicate(2000, { bs <- runif(3, .05, .7) * sample(c(-1, 1), 3, TRUE); l0 <- runif(1, .3, .95); w <- runif(3, .3, 3); v <- sample(c(-1, 1), 3, TRUE)
+  c(hs_ustep(v, .7, bs, l0, w), hs_ucf(v, .7, bs, l0, w), hs_ustep(v, .05, bs, l0, w), hs_ucf(v, .05, bs, l0, w), hs_ustep(sign(bs), .7, bs, l0, w)) }))
+hs_check("HS8(a) closed form of lambda_1, any signs, at .7 and at .05", abs(hs_u[, 1] - hs_u[, 2]) < 1e-8 & abs(hs_u[, 3] - hs_u[, 4]) < 1e-6 * (1 + abs(hs_u[, 4])))
+hs_be <- c(.5, .4, .5); hs_g <- vapply(c(.05, 5e-4), function(e) hs_ustep(c(1, 1, 1), e, hs_be, .7, rep(1, 3)), 0); cat("HS8(b) lambda_1 from paths of .05:", hs_g[1], "\n")
+# the 1/eps term's share of the limit is eps mean(c_k + c_l) / (beta mean m) = 4.1 eps here, .0021 at 5e-4
+hs_check("HS8(b) lambda_1 is beyond 20 in size at .05, and eps^2 lambda_1 -> -beta mean(m)/2 (within .003 at 5e-4)", abs(hs_g[1]) > 20 && abs(hs_g[2] * 5e-4^2 / (-hs_beta * mean(hs_be[hs_pr[, 1]] * hs_be[hs_pr[, 2]]) / 2) - 1) < .003)
+hs_check("HS8(c) the data's signs at .7: lambda_1 > 0 in all 2000 draws with |b*| <= .7", hs_u[, 5] > 0)
+hs_bs <- c(3, 3, 3); hs_check("HS8(c) control: very large paths give lambda_1 < 0", hs_ustep(c(1, 1, 1), .7, hs_bs, .3, rep(1, 3)) < 0)
+# (d) and HS4 in this form, full item model: psi_G = 1, y_0's loading free
+hs_sigu <- function(x) { m <- hs_mat(c(x[1:6], x[7:9], x[10:12], 1), 1); m$L[10, 4] <- x[13]; A <- solve(diag(4) - m$B); hs_off(m$L %*% A %*% m$P %*% t(A) %*% t(m$L)) }
+hs_xu <- c(hs_lam, .5, -.4, .3, hs_psi, .6); hs_Du <- c(rep(1, 6), rep(-1, 3), rep(1, 3), -1)
+hs_check("HS8(d) two mirrored solutions", max(abs(hs_sigu(hs_xu) - hs_sigu(hs_Du * hs_xu))) < 1e-15)
+hs_D4 <- c(rep(1, 6), rep(-1, 3), rep(1, 4)); hs_r8 <- hs_sigu(hs_D4 * hs_xu); hs_r8[hs_y0] <- -hs_r8[hs_y0]
+hs_check("HS8 reverse-coding y_0 is absorbed by b -> -b alone", max(abs(hs_r8 - hs_sigu(hs_xu))) < 1e-15)
+```
+
+```{r hs-verify}
+cat(sprintf("hs-verify: %d of %d\n", hs_n$ok, hs_n$n)); stopifnot(hs_n$ok == hs_n$n)
+```

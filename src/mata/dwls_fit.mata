@@ -93,7 +93,7 @@
 *! dwlsmv_fit_from() ask dwlsmv_fit_stack() to accept one conditional group
 *! (dwlsmv_cx1_fit_check()) and call dwlsmv_cx1_check() for the table against the map; several
 *! groups with a covariate, and several covariates, are refused at rc 3498. Start values are the
-*! table's own (gamma and kappa 0 unless given): nothing reads Stage 1's slopes. The diagnostics
+*! table's own (gamma and kappa 0 unless given), but for dwlsmv_hof_start(): nothing reads Stage 1's slopes. The diagnostics
 *! that call dwlsmv_fit_stack() without the flag keep refusing a conditional result.
 *!
 *! Load order: everything dwls_model() and dwls_delta() need, then
@@ -334,10 +334,10 @@ struct dwlsmv_fit scalar dwlsmv_fit_retry(struct dwlsmv_stage1 vector sts,
 }
 
 // The vector the optimizer starts from: par.value over the free rows, and the
-// start of an item-anchored higher-order factor's paths. The one place it is
+// start of a one-item outside factor's paths. The one place it is
 // built, for ULS here and for the rank check of an efa() block's start
 // (dwlsmv_efa_start()), so the two cannot differ (D14e, owner 2026-12-24).
-real colvector dwlsmv_fit_start(struct dwlsmv_parmap scalar par)
+real colvector dwlsmv_fit_start(struct dwlsmv_stage1 vector sts, struct dwlsmv_parmap scalar par)
 {
     real colvector start
     real scalar i
@@ -352,11 +352,11 @@ real colvector dwlsmv_fit_start(struct dwlsmv_parmap scalar par)
         _error("dwls_fit: fidx does not number the free rows 1..npar")
     }
 
-    // An item-anchored higher-order factor's paths start at 0.7, not at Module
-    // 3's 0 (spec Module 7; owner 2026-11-20, A-R; @sec-so-hof). par.value is
+    // A one-item outside factor's paths start at 0.7 with the sign Stage 1's
+    // correlations give them (spec Module 7; owner 2026-12-28). par.value is
     // untouched and Module 3's rank check has already run; the retry's second start
     // inherits it, and the rank check of an efa() block's start is made after it.
-    (void) dwlsmv_hof_start(par, start)
+    (void) dwlsmv_hof_start(sts, par, start)
     return(start)
 }
 
@@ -378,7 +378,7 @@ void dwlsmv_fit_uls(struct dwlsmv_stage1 vector sts,
     dwlsmv_fit_stack(sts, s, w, N, maps, 1)
     (void) dwlsmv_cx1_check(par, maps, "dwls_fit")
 
-    start = dwlsmv_fit_start(par)
+    start = dwlsmv_fit_start(sts, par)
 
     // ULS, W = I: starting values only (spec Section 5, Module 7)
     (void) dwlsmv_minimize(s, J(rows(s), 1, 1), par, maps, start,

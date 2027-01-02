@@ -71,6 +71,16 @@
 #                                  99t_lavaan_srmr.R               (optional)
 #   fixtures/MANIFEST_efa_start_ref.json  tier 1, the start of an efa() block,
 #                                  gen_efa_start_ref.R             (optional)
+#   fixtures/MANIFEST_itemscreen.json  tier 1, itemscreen data and network references,
+#                                  gen_itemscreen.R                (optional)
+#   fixtures/MANIFEST_itemscreen_tied.json  tier 1, itemscreen's last column (SC12),
+#                                  gen_itemscreen_tied.R           (optional)
+#   fixtures/MANIFEST_itemscreen_example.json  tier 1, data of the itemscreen help example,
+#                                  gen_itemscreen_example.R        (optional)
+#   fixtures/MANIFEST_rel_ref.json  tier 1, reliability of a sum score at population parameters,
+#                                  gen_rel_ref.R                   (optional)
+#   fixtures/MANIFEST_cluster_ref.json  clustered data: tier 1 (base R) and lavaan values,
+#                                  gen_cluster_ref.R               (optional)
 #   fixtures/MANIFEST_rescov.json  residual covariances: data, lavaan, tier-1 sigma/Delta,
 #                                  gen_rescov.R                    (optional)
 #   fixtures/MANIFEST_rescov_std.json  lavaan standardized solution, rescov P4/P5,
@@ -270,6 +280,18 @@ optional <- list(
        gen = "gen_mi.R"),
   list(file = "MANIFEST_efa_start_ref.json", label = "tier 1: start loadings of an efa() block (D14e)",
        gen = "gen_efa_start_ref.R"),
+  list(file = "MANIFEST_itemscreen.json", label = "tier 1: itemscreen data and network references",
+       gen = "gen_itemscreen.R"),
+  list(file = "MANIFEST_itemscreen_eganet.json", label = "EGAnet 2.5.0 network and overlap scores for itemscreen",
+       gen = "gen_itemscreen_eganet.R"),
+  list(file = "MANIFEST_itemscreen_tied.json", label = "tier 1: itemscreen's column more strongly tied to the rest (SC12)",
+       gen = "gen_itemscreen_tied.R"),
+  list(file = "MANIFEST_itemscreen_example.json", label = "tier 1: the made-up items of the itemscreen help example",
+       gen = "gen_itemscreen_example.R"),
+  list(file = "MANIFEST_rel_ref.json", label = "tier 1: reliability of a sum score at population parameters (estat reliability)",
+       gen = "gen_rel_ref.R"),
+  list(file = "MANIFEST_cluster_ref.json", label = "clustered data, vce(cluster): data, base-R references, lavaan's values",
+       gen = "gen_cluster_ref.R"),
   # Release C (C4, 2026-12-04): single-block ordinal ESEM, tier 1 data then lavaan 0.7-3. Own manifests.
   list(file = "MANIFEST_esem_data.json", label = "tier 1: single-block ESEM data (cases i, ii, iii, iv, sh, rc)",
        gen = "gen_esem_data.R"),
