@@ -21,6 +21,8 @@ other platforms have not been checked.
 net install dwlsmv, from("https://raw.githubusercontent.com/bbachilles/dwlsmv/v0.11.0/dist/") replace
 ```
 
+**After installing or upgrading, restart Stata.** A session that was already open may not find the new functions.
+
 To get the example datasets, change to the folder where you want them and run:
 
 ```stata
